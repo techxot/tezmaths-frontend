@@ -1,0 +1,340 @@
+import {
+    equalTo, get, off, onDisconnect, onValue, orderByChild, push, query,
+    ref, remove, serverTimestamp, set, update
+} from "firebase/database";
+import { auth, database } from "../firebase/firebaseConfig";
+
+// ==================== FIREBASE REFERENCES ====================
+
+export const getRoomRef = (roomId) => ref(database, `rooms/${roomId}`);
+export const getUserRef = (userId) => ref(database, `users/${userId}`);
+export const getPlayerRef = (roomId, userId) => ref(database, `rooms/${roomId}/players/${userId}`);
+export const getPresenceRef = (userId) => ref(database, `presence/${userId}`);
+export const getQuizzesRef = () => ref(database, "quizzes");
+export const getRoomsRef = () => ref(database, "rooms");
+export const getUserRoomsRef = (userId, roomId = null) => ref(database, `userRooms/${userId}${roomId ? `/${roomId}` : ''}`);
+export const getMatchmakingRef = (roomId) => ref(database, `matchmaking/${roomId}`);
+
+// ==================== AUTHENTICATION ====================
+
+export const waitForAuth = () => {
+    return new Promise((resolve, reject) => {
+        if (auth.currentUser?.uid) {
+            resolve(auth.currentUser);
+            return;
+        }
+
+        const unsubscribe = auth.onAuthStateChanged((user) => {
+            unsubscribe();
+            if (user?.uid) {
+                resolve(user);
+            } else {
+                reject(new Error("User not authenticated"));
+            }
+        });
+
+        setTimeout(() => {
+            unsubscribe();
+            reject(new Error("Authentication timeout"));
+        }, 10000);
+    });
+};
+
+export const getCurrentUserId = async () => {
+    try {
+        const user = await waitForAuth();
+        return user.uid;
+    } catch (error) {
+        throw error;
+    }
+};
+
+export const getCurrentUser = () => auth.currentUser;
+
+// ==================== SAFE FIREBASE OPERATIONS ====================
+
+export const safeGet = async (dbRef) => {
+    try {
+        const snapshot = await get(dbRef);
+        return {
+            snapshot,
+            data: snapshot.val(),
+            exists: snapshot.exists(),
+            success: true,
+            error: null
+        };
+    } catch (error) {
+        console.error("Firebase get error:", error);
+        return {
+            snapshot: null,
+            data: null,
+            exists: false,
+            success: false,
+            error
+        };
+    }
+};
+
+export const safeSet = async (dbRef, data, includeTimestamp = true) => {
+    try {
+        const dataToSet = includeTimestamp
+            ? { ...data, lastActivity: serverTimestamp() }
+            : data;
+        await set(dbRef, dataToSet);
+        return { success: true, error: null };
+    } catch (error) {
+        console.error("Firebase set error:", error);
+        return { success: false, error };
+    }
+};
+
+export const safeUpdate = async (dbRef, data, includeTimestamp = true) => {
+    try {
+        const dataToUpdate = includeTimestamp
+            ? { ...data, lastActivity: serverTimestamp() }
+            : data;
+        await update(dbRef, dataToUpdate);
+        return { success: true, error: null };
+    } catch (error) {
+        console.error("Firebase update error:", error);
+        return { success: false, error };
+    }
+};
+
+export const safeRemove = async (dbRef) => {
+    try {
+        await remove(dbRef);
+        return { success: true, error: null };
+    } catch (error) {
+        console.error("Firebase remove error:", error);
+        return { success: false, error };
+    }
+};
+
+export const safePush = async (dbRef, data, includeTimestamp = true) => {
+    try {
+        const dataToSet = includeTimestamp
+            ? { ...data, createdAt: serverTimestamp(), lastActivity: serverTimestamp() }
+            : data;
+        const newRef = push(dbRef);
+        await set(newRef, dataToSet);
+        return { success: true, ref: newRef, key: newRef.key, error: null };
+    } catch (error) {
+        console.error("Firebase push error:", error);
+        return { success: false, ref: null, key: null, error };
+    }
+};
+
+// ==================== USER OPERATIONS ====================
+
+export const getUserData = async (userId) => {
+    const { data, success } = await safeGet(getUserRef(userId));
+    return success ? (data || {}) : {};
+};
+
+export const updateUserData = async (userId, updates) => {
+    return await safeUpdate(getUserRef(userId), updates);
+};
+
+export const updateUserScore = async (userId, scoreToAdd) => {
+    try {
+        if (scoreToAdd <= 0) return { success: false };
+
+        const { data: userData } = await safeGet(getUserRef(userId));
+        const currentTotalPoints = userData?.totalPoints || 0;
+        const newTotalPoints = currentTotalPoints + scoreToAdd;
+
+        return await safeUpdate(getUserRef(userId), {
+            totalPoints: newTotalPoints
+        });
+    } catch (error) {
+        console.error("Update user score error:", error);
+        return { success: false, error };
+    }
+};
+
+// ==================== PRESENCE OPERATIONS ====================
+
+export const setupUserPresence = async (userId) => {
+    try {
+        const presenceRef = getPresenceRef(userId);
+        await set(presenceRef, {
+            online: true,
+            lastSeen: serverTimestamp()
+        });
+        onDisconnect(presenceRef).remove();
+        return { success: true, presenceRef };
+    } catch (error) {
+        console.warn("Setup presence error:", error);
+        return { success: false, error };
+    }
+};
+
+export const removeUserPresence = async (userId) => {
+    return await safeRemove(getPresenceRef(userId));
+};
+
+// ==================== ROOM OPERATIONS ====================
+
+export const createRoom = async (roomData) => {
+    const result = await safePush(getRoomsRef(), roomData);
+    return result;
+};
+
+export const getRoomData = async (roomId) => {
+    return await safeGet(getRoomRef(roomId));
+};
+
+export const updateRoom = async (roomId, updates) => {
+    return await safeUpdate(getRoomRef(roomId), updates);
+};
+
+export const deleteRoom = async (roomId) => {
+    return await safeRemove(getRoomRef(roomId));
+};
+
+export const getRoomsByStatus = async (status) => {
+    return await safeGet(query(
+        getRoomsRef(),
+        orderByChild("status"),
+        equalTo(status)
+    ));
+};
+
+export const getRoomByCode = async (roomCode) => {
+    return await safeGet(query(
+        getRoomsRef(),
+        orderByChild("code"),
+        equalTo(roomCode.toUpperCase())
+    ));
+};
+
+// ==================== PLAYER OPERATIONS ====================
+
+export const addPlayerToRoom = async (roomId, userId, playerData) => {
+    return await safeUpdate(getPlayerRef(roomId, userId), {
+        ...playerData,
+        joinedAt: serverTimestamp()
+    });
+};
+
+export const updatePlayer = async (roomId, userId, updates) => {
+    return await safeUpdate(getPlayerRef(roomId, userId), updates);
+};
+
+export const removePlayer = async (roomId, userId) => {
+    return await safeRemove(getPlayerRef(roomId, userId));
+};
+
+export const updatePlayerConnection = async (roomId, userId, connected) => {
+    return await safeUpdate(getPlayerRef(roomId, userId), {
+        connected,
+        lastSeen: serverTimestamp()
+    });
+};
+
+// ==================== QUESTION OPERATIONS ====================
+
+export const getQuizzes = async () => {
+    return await safeGet(getQuizzesRef());
+};
+
+// ==================== LISTENER OPERATIONS ====================
+
+export const listenToRoom = (roomId, callback) => {
+    if (!roomId) {
+        console.warn("listenToRoom: No roomId provided");
+        return () => { };
+    }
+
+    const roomRef = getRoomRef(roomId);
+    const handler = (snapshot) => {
+        const roomData = snapshot.val();
+        callback(roomData);
+    };
+
+    onValue(roomRef, handler);
+
+    return () => {
+        off(roomRef, "value", handler);
+    };
+};
+
+export const removeListener = (dbRef, handler) => {
+    try {
+        off(dbRef, "value", handler);
+        return { success: true };
+    } catch (error) {
+        console.warn("Error removing listener:", error);
+        return { success: false, error };
+    }
+};
+
+// ==================== BATCH OPERATIONS ====================
+
+export const batchUpdateRoom = async (roomId, updates) => {
+    return await safeUpdate(getRoomRef(roomId), updates);
+};
+
+export const removeUserFromAllRooms = async (userId) => {
+    try {
+        const { data: userRooms, exists } = await safeGet(getUserRoomsRef(userId));
+
+        if (exists && userRooms) {
+            const removePromises = Object.keys(userRooms).map(roomId =>
+                removePlayer(roomId, userId)
+            );
+            await Promise.allSettled(removePromises);
+        }
+
+        await safeRemove(getUserRoomsRef(userId));
+        return { success: true };
+    } catch (error) {
+        console.error("Remove user from all rooms error:", error);
+        return { success: false, error };
+    }
+};
+
+export const cleanupRoomComplete = async (roomId, playerIds = []) => {
+    try {
+        const cleanupPromises = [
+            deleteRoom(roomId),
+            safeRemove(getMatchmakingRef(roomId))
+        ];
+
+        playerIds.forEach(playerId => {
+            cleanupPromises.push(
+                safeRemove(getUserRoomsRef(playerId, roomId))
+            );
+        });
+
+        await Promise.allSettled(cleanupPromises);
+        return { success: true };
+    } catch (error) {
+        console.error("Cleanup room error:", error);
+        return { success: false, error };
+    }
+};
+
+// ==================== UTILITY OPERATIONS ====================
+
+export const generateUniqueRoomCode = async () => {
+    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+    const maxAttempts = 10;
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        let code = '';
+        for (let i = 0; i < 5; i++) {
+            code += chars.charAt(Math.floor(Math.random() * chars.length));
+        }
+
+        const { exists } = await getRoomByCode(code);
+        if (!exists) {
+            return code;
+        }
+    }
+
+    throw new Error("Failed to generate unique room code");
+};
+
+export const serverTime = () => serverTimestamp();

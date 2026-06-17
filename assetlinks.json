@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.tezmathsteam.tezmaths",
+      "sha256_cert_fingerprints": [
+        "5F:BC:3E:E1:7E:35:23:B7:D7:26:11:19:D9:E0:D3:70:99:55:3B:90:37:83:32:57:9F:35:EE:56:2C:1B:52:90"
+      ]
+    }
+  }
+]

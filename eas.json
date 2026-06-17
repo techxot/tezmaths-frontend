@@ -1,0 +1,53 @@
+{
+    "cli": {
+        "version": ">= 8.0.0"
+    },
+    "build": {
+        "development": {
+            "node": "20.19.4",
+            "developmentClient": true,
+            "distribution": "internal",
+            "android": {
+                "gradleCommand": ":app:assembleDebug",
+                "env": {
+                    "EAS_BUILD_DISABLE_MAVEN_CACHE": "1"
+                }
+            },
+            "ios": {
+                "buildConfiguration": "Debug"
+            }
+        },
+        "preview": {
+            "node": "20.19.4",
+            "distribution": "internal",
+            "android": {
+                "buildType": "apk",
+                "env": {
+                    "EAS_BUILD_DISABLE_MAVEN_CACHE": "1"
+                }
+            }
+        },
+        "production": {
+            "node": "20.19.4",
+            "android": {
+                "credentialsSource": "local",
+                "buildType": "app-bundle",
+                "env": {
+                    "EAS_BUILD_DISABLE_MAVEN_CACHE": "1"
+                }
+            }
+        },
+        "apk": {
+            "node": "20.19.4",
+            "android": {
+                "buildType": "apk",
+                "env": {
+                    "EAS_BUILD_DISABLE_MAVEN_CACHE": "1"
+                }
+            }
+        }
+    },
+    "submit": {
+        "production": {}
+    }
+}

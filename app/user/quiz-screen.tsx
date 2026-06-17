@@ -1,0 +1,1490 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Haptics from "expo-haptics";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { get, ref, update } from "firebase/database";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Animated,
+  AppState,
+  AppStateStatus,
+  BackHandler,
+  Image,
+  ImageBackground,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import Svg, { Circle } from "react-native-svg";
+import GameOverAdPopup from "../../components/gameOverAdPopup";
+import SoundManager from "../../components/soundManager";
+import { auth, database } from "../../firebase/firebaseConfig";
+import { adService } from "../../utils/adService";
+import { updateUserStreak } from "../../utils/streakManager";
+import { useAds } from "../../utils/adContext";
+import { DataManager } from "../../utils/DataManager";
+
+// ##################################################################################
+// CONFIGURATION & CONSTANTS
+// ##################################################################################
+
+const QUIZ_TIME_LIMIT = 15;
+
+// ##################################################################################
+// INTERFACES
+// ##################################################################################
+
+interface Question {
+  id: string;
+  questionText: string;
+  correctAnswer: string;
+  explanation?: string;
+  point: number;
+  timeLimit: number;
+}
+
+// ##################################################################################
+// UTILITY FUNCTIONS
+// ##################################################################################
+
+const shuffleArray = <T,>(array: T[]): T[] => {
+  const shuffled = [...array];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  return shuffled;
+};
+
+// ##################################################################################
+// CIRCULAR PROGRESS COMPONENT
+// ##################################################################################
+
+const CircularProgress = React.memo(
+  ({
+    size,
+    progress,
+    strokeWidth,
+    color,
+    text,
+  }: {
+    size: number;
+    progress: number;
+    strokeWidth: number;
+    color: string;
+    text?: string;
+  }) => {
+    const radius = (size - strokeWidth) / 2;
+    const circumference = radius * 2 * Math.PI;
+    const strokeDashoffset = circumference * (1 - progress);
+
+    return (
+      <View style={{ position: "relative", width: size, height: size }}>
+        <Svg width={size} height={size}>
+          <Circle
+            stroke="#e0e0e0"
+            fill="none"
+            cx={size / 2}
+            cy={size / 2}
+            r={radius}
+            strokeWidth={strokeWidth}
+          />
+          <Circle
+            stroke={color}
+            fill="none"
+            cx={size / 2}
+            cy={size / 2}
+            r={radius}
+            strokeWidth={strokeWidth}
+            strokeDasharray={`${circumference} ${circumference}`}
+            strokeDashoffset={strokeDashoffset}
+            strokeLinecap="round"
+            rotation="-90"
+            origin={`${size / 2}, ${size / 2}`}
+          />
+        </Svg>
+        {text && (
+          <View
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              justifyContent: "center",
+              alignItems: "center",
+            }}
+          >
+            <Text
+              style={{ fontWeight: "bold", fontSize: 14 }}
+              className="text-primary"
+            >
+              {text}
+            </Text>
+          </View>
+        )}
+      </View>
+    );
+  }
+);
+
+const extractPoolFromCachedQuizzes = async (
+  level: number
+): Promise<{ pool: any[]; maxDisplay: number } | null> => {
+  try {
+    const raw = await AsyncStorage.getItem("cachedQuizzes");
+    if (!raw) return null;
+    const allQuizzes = JSON.parse(raw);
+    let maxDisplay = 5;
+    const pool: any[] = [];
+    Object.entries(allQuizzes).forEach(([key, quiz]: [string, any]) => {
+      if (Number(quiz?.level) !== level || !Array.isArray(quiz.questions)) return;
+      if (quiz.maxDisplayQuestions) maxDisplay = Math.max(1, parseInt(quiz.maxDisplayQuestions));
+      quiz.questions.forEach((q: any, idx: number) => {
+        pool.push({
+          id: q.id || `${key}-${idx}`,
+          questionText: q.questionText,
+          correctAnswer: q.correctAnswer?.toString() ?? "",
+          explanation: q.explanation || "",
+          point: level,
+          timeLimit: QUIZ_TIME_LIMIT,
+        });
+      });
+    });
+    return pool.length > 0 ? { pool, maxDisplay } : null;
+  } catch {
+    return null;
+  }
+};
+
+// ##################################################################################
+// MAIN QUIZ SCREEN COMPONENT
+// ##################################################################################
+
+export default function QuizScreen() {
+  const params = useLocalSearchParams();
+  const { level, isSelectedLevel } = params;
+  const currentLevel = Number(level) || 1;
+  const { showAds } = useAds();
+
+  // ================================================================================
+  // STATE: CORE QUIZ DATA
+  // ================================================================================
+
+  const [questions, setQuestions] = useState<Question[]>([]);
+  const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
+  const [userAnswer, setUserAnswer] = useState("");
+  const [quizScore, setQuizScore] = useState(0);
+  const [correctAnswers, setCorrectAnswers] = useState(0);
+  const [timeLeft, setTimeLeft] = useState(QUIZ_TIME_LIMIT);
+  const [maxDisplayQuestions, setMaxDisplayQuestions] = useState(5);
+
+  // ================================================================================
+  // STATE: UI FLAGS
+  // ================================================================================
+
+  const [showExplanation, setShowExplanation] = useState(false);
+  const [isAnswerWrong, setIsAnswerWrong] = useState(false);
+  const [isTimeOut, setIsTimeOut] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [isQuizActive, setIsQuizActive] = useState(false);
+  const [networkError, setNetworkError] = useState(false);
+  const [isScreenFocused, setIsScreenFocused] = useState(true);
+  const [showNumberPad, setShowNumberPad] = useState(false);
+  const [wrongSelection, setWrongSelection] = useState<number | null>(null);
+
+  // ================================================================================
+  // STATE: USER DATA
+  // ================================================================================
+
+  const [username, setUsername] = useState("");
+  const [avatar, setAvatar] = useState(0);
+  const [fullname, setFullname] = useState("");
+  const [currentHighScore, setCurrentHighScore] = useState(0);
+
+  // ================================================================================
+  // STATE: GAME SESSION DATA
+  // ================================================================================
+
+  const [accumulatedScore, setAccumulatedScore] = useState(0);
+  const [gameStartTime, setGameStartTime] = useState<number>(0);
+  const [totalGameTimeMs, setTotalGameTimeMs] = useState<number>(0);
+
+  // ================================================================================
+  // STATE: GAME OVER AD POPUP
+  // ================================================================================
+
+  const [showGameOverPopup, setShowGameOverPopup] = useState(false);
+  const [reviveCount, setReviveCount] = useState(0);
+  const [maxRevives, setMaxRevives] = useState(1);
+
+  // ================================================================================
+  // REFS
+  // ================================================================================
+
+  const timerRef = useRef<number | null>(null);
+  const inputRef = useRef<TextInput>(null);
+  const isMountedRef = useRef(true);
+  const gameStartTimeRef = useRef<number>(0);
+  const appStateRef = useRef<AppStateStatus>(AppState.currentState);
+  const backgroundTimestampRef = useRef<number | null>(null);
+  const remainingTimeRef = useRef<number>(QUIZ_TIME_LIMIT);
+  const scrollViewRef = useRef<ScrollView>(null);
+  const isSwitchingRef = useRef(false);
+
+  // ================================================================================
+  // REFS: TIMER ANIMATION
+  // ================================================================================
+
+  const timerAnimationRef = useRef(new Animated.Value(1));
+  const [timerKey, setTimerKey] = useState(0);
+
+  // ##################################################################################
+  // UTILITY FUNCTIONS: QUIZ MANAGEMENT
+  // ##################################################################################
+
+  const cleanupQuiz = useCallback(() => {
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    timerAnimationRef.current.stopAnimation(); // ← correct instance
+    SoundManager.stopAllSounds();
+  }, []);
+
+  const resetQuizState = useCallback(() => {
+    cleanupQuiz();
+    setCurrentQuestionIndex(0);
+    setUserAnswer("");
+    setQuizScore(0);
+    setCorrectAnswers(0);
+    setShowExplanation(false);
+    setIsAnswerWrong(false);
+    setIsTimeOut(false);
+    setTimeLeft(QUIZ_TIME_LIMIT);
+    setIsProcessing(false);
+    setIsQuizActive(false);
+    setNetworkError(false);
+    setReviveCount(0);
+    setShowGameOverPopup(false);
+    setShowNumberPad(false);
+    setWrongSelection(null);
+    inputRef.current?.clear();
+    if (params.isSelectedLevel === "true") {
+      setAccumulatedScore(0);
+    }
+    setTimerKey((k) => k + 1);
+    backgroundTimestampRef.current = null;
+    remainingTimeRef.current = QUIZ_TIME_LIMIT;
+    isSwitchingRef.current = false;
+  }, [cleanupQuiz, params.isSelectedLevel]);
+
+  const processHighScore = (value: any): number => {
+    if (value === null || value === undefined || isNaN(Number(value))) return 0;
+    const numValue = Number(value);
+    if (numValue < 0) return 0;
+    return numValue % 1 !== 0 ? Math.round(numValue * 10) / 10 : numValue;
+  };
+
+  // ##################################################################################
+  // DATA LOADING FUNCTIONS
+  // ##################################################################################
+
+  const loadUserData = useCallback(async () => {
+    try {
+      const userId = auth.currentUser?.uid;
+      if (!userId) {
+        console.error("No authenticated user");
+        return;
+      }
+
+      const cachedData = await AsyncStorage.getItem("userData");
+      if (cachedData) {
+        const data = JSON.parse(cachedData);
+        setUsername(data.username || "player");
+        setFullname(data.fullName || "Player");
+        setAvatar(data.avatar || 0);
+        setCurrentHighScore(processHighScore(data.highScore));
+      }
+
+      if (params.isSelectedLevel !== "true") return;
+
+      const userRef = ref(database, `users/${userId}`);
+      const snapshot = await get(userRef);
+
+      if (snapshot.exists()) {
+        const userData = snapshot.val();
+        setUsername(userData.username || "player");
+        setFullname(userData.fullName || "Player");
+        setAvatar(userData.avatar || 0);
+
+        const processedHighScore = processHighScore(userData.highScore);
+        setCurrentHighScore(processedHighScore);
+
+        const userDataToCache = {
+          username: userData.username || "player",
+          fullName: userData.fullName || "Player",
+          avatar: userData.avatar || 0,
+          referrals: userData.referrals || 0,
+          totalPoints: userData.totalPoints || 0,
+          highScore: processedHighScore,
+          streak: userData.streak || 0,
+          currentLevel: userData.currentLevel || 1,
+          highestCompletedLevelCompleted:
+            userData.highestCompletedLevelCompleted || 0,
+          completedLevels: userData.completedLevels || {},
+        };
+        await AsyncStorage.setItem("userData", JSON.stringify(userDataToCache));
+      }
+    } catch (error) {
+      console.error("Error loading user data:", error);
+      const cachedData = await AsyncStorage.getItem("userData");
+      if (cachedData) {
+        const data = JSON.parse(cachedData);
+        setCurrentHighScore(processHighScore(data.highScore));
+      }
+    }
+  }, [params.isSelectedLevel]);
+
+  const QUIZ_LEVEL_CACHE_TTL = 7 * 24 * 60 * 60 * 1000; // 7 days
+
+  const loadQuestions = useCallback(async () => {
+    try {
+      setNetworkError(false);
+
+      // ── Anti-repeat: load IDs shown last session (fire in parallel with L1 check) ──
+      // Keeps the fast L1 path near-zero latency while still avoiding repeats.
+      const recentRaw = await AsyncStorage.getItem(`quiz-recent-${currentLevel}`).catch(() => null);
+      const recentIds: Set<string> = new Set(recentRaw ? JSON.parse(recentRaw) : []);
+
+      // Picks `maxDisplay` questions — fresh ones first, seen ones only as fallback.
+      // Guarantees variety without any extra loading time.
+      const pickFresh = (pool: Question[], maxDisplay: number): Question[] => {
+        const fresh = shuffleArray(pool.filter(q => !recentIds.has(q.id)));
+        const seen = shuffleArray(pool.filter(q => recentIds.has(q.id)));
+        return [...fresh, ...seen].slice(0, maxDisplay);
+      };
+
+      // Persists shown IDs for next session (fire-and-forget, never blocks).
+      const saveRecent = (selected: Question[]) => {
+        AsyncStorage.setItem(
+          `quiz-recent-${currentLevel}`,
+          JSON.stringify(selected.map(q => q.id))
+        ).catch(() => { });
+      };
+
+      // ── L1: In-memory pool ───────────────────────────────────────────────────
+      const memPool = DataManager.getQuizQuestions(currentLevel);
+      if (memPool && memPool.length > 0) {
+        const maxDisplay = DataManager.getQuizMaxDisplay(currentLevel);
+        const selected = pickFresh(memPool, maxDisplay);
+        setQuestions(selected);
+        setMaxDisplayQuestions(selected.length);
+        saveRecent(selected);
+        setLoading(false);
+        return;
+      }
+
+      setLoading(true);
+
+      // ── L2: AsyncStorage pool cache ──────────────────────────────────────────
+      const poolKey = `quiz-pool-${currentLevel}`;
+      const poolRaw = await AsyncStorage.getItem(poolKey);
+      const poolTimeRaw = await AsyncStorage.getItem(`${poolKey}-time`);
+      const poolAge = poolTimeRaw ? Date.now() - parseInt(poolTimeRaw, 10) : Infinity;
+
+      if (poolRaw && poolAge < QUIZ_LEVEL_CACHE_TTL) {
+        const payload = JSON.parse(poolRaw) as { pool: Question[]; maxDisplay: number };
+        if (Array.isArray(payload.pool) && payload.pool.length > 0) {
+          DataManager.setQuizQuestions(currentLevel, payload.pool);
+          DataManager.setQuizMaxDisplay(currentLevel, payload.maxDisplay);
+          const selected = pickFresh(payload.pool, payload.maxDisplay);
+          setQuestions(selected);
+          setMaxDisplayQuestions(selected.length);
+          saveRecent(selected);
+          setLoading(false);
+          return;
+        }
+      }
+
+      // ── L2.5: home's cachedQuizzes — safety net if level-select was skipped ──
+      const fromCache = await extractPoolFromCachedQuizzes(currentLevel);
+      if (fromCache) {
+        const { pool, maxDisplay } = fromCache;
+        DataManager.setQuizQuestions(currentLevel, pool);
+        DataManager.setQuizMaxDisplay(currentLevel, maxDisplay);
+        AsyncStorage.setItem(poolKey, JSON.stringify({ pool, maxDisplay })).catch(() => { });
+        AsyncStorage.setItem(`${poolKey}-time`, Date.now().toString()).catch(() => { });
+        const selected = pickFresh(pool, maxDisplay);
+        setQuestions(selected);
+        setMaxDisplayQuestions(selected.length);
+        saveRecent(selected);
+        setLoading(false);
+        return;
+      }
+
+      // ── L3: Firebase ─────────────────────────────────────────────────────────
+      const snapshot = await get(ref(database, "quizzes"));
+      if (!snapshot.exists()) throw new Error("No quizzes found");
+
+      let maxDisplay = 5;
+      const levelQuizzes: Question[] = [];
+      snapshot.forEach((child) => {
+        const quiz = child.val();
+        if (Number(quiz.level) === currentLevel && Array.isArray(quiz.questions)) {
+          if (quiz.maxDisplayQuestions) maxDisplay = Math.max(1, parseInt(quiz.maxDisplayQuestions));
+          quiz.questions.forEach((q: any, idx: number) => {
+            levelQuizzes.push({
+              id: q.id || `${child.key}-${idx}`,
+              questionText: q.questionText,
+              correctAnswer: q.correctAnswer.toString(),
+              explanation: q.explanation || "",
+              point: currentLevel,
+              timeLimit: QUIZ_TIME_LIMIT,
+            });
+          });
+        }
+      });
+
+      if (levelQuizzes.length === 0) {
+        // No questions found for this level — don't crash, show friendly error
+        setNetworkError(true);
+        setLoading(false);
+        Alert.alert(
+          "No Questions",
+          `No questions found for Level ${currentLevel}. Please try another level.`,
+          [
+            { text: "Go Back", onPress: () => router.back() },
+          ]
+        );
+        return;
+      }
+
+      DataManager.setQuizQuestions(currentLevel, levelQuizzes);
+      DataManager.setQuizMaxDisplay(currentLevel, maxDisplay);
+      const payload = { pool: levelQuizzes, maxDisplay };
+      await AsyncStorage.setItem(poolKey, JSON.stringify(payload));
+      await AsyncStorage.setItem(`${poolKey}-time`, Date.now().toString());
+      const selected = pickFresh(levelQuizzes, maxDisplay);
+      setQuestions(selected);
+      setMaxDisplayQuestions(selected.length);
+      saveRecent(selected);
+      setLoading(false);
+    } catch (error) {
+      console.error("Failed to load questions:", error);
+      setNetworkError(true);
+      setLoading(false);
+      Alert.alert("Error", "Failed to load questions. Please try again.", [
+        { text: "Retry", onPress: loadQuestions },
+        { text: "Back", onPress: () => router.back() },
+      ]);
+    }
+  }, [currentLevel, params.isSelectedLevel]);
+
+  const preloadNextLevel = useCallback(async () => {
+    const nextLevel = currentLevel + 1;
+    const nextPoolKey = `quiz-pool-${nextLevel}`;
+    try {
+      // L1: in-memory
+      const memPool = DataManager.getQuizQuestions(nextLevel);
+      if (memPool && memPool.length > 0) return;
+
+      // L2: AsyncStorage pool cache
+      const poolRaw = await AsyncStorage.getItem(nextPoolKey);
+      if (poolRaw) {
+        const payload = JSON.parse(poolRaw) as { pool: Question[]; maxDisplay: number };
+        if (Array.isArray(payload.pool) && payload.pool.length > 0) {
+          DataManager.setQuizQuestions(nextLevel, payload.pool);
+          DataManager.setQuizMaxDisplay(nextLevel, payload.maxDisplay);
+          return;
+        }
+      }
+
+      // L2.5: cachedQuizzes — always try this BEFORE Firebase
+      const fromCache = await extractPoolFromCachedQuizzes(nextLevel);
+      if (fromCache) {
+        const { pool, maxDisplay } = fromCache;
+        DataManager.setQuizQuestions(nextLevel, pool);
+        DataManager.setQuizMaxDisplay(nextLevel, maxDisplay);
+        AsyncStorage.setItem(nextPoolKey, JSON.stringify({ pool, maxDisplay })).catch(() => { });
+        AsyncStorage.setItem(`${nextPoolKey}-time`, Date.now().toString()).catch(() => { });
+        return; // ← was missing! fell through to Firebase unnecessarily
+      }
+
+      // L3: Firebase — only if all caches cold
+      const snapshot = await get(ref(database, "quizzes"));
+      if (!snapshot.exists()) return;
+      let maxDisplay = 5;
+      const levelQuizzes: Question[] = [];
+      snapshot.forEach((child) => {
+        const quiz = child.val();
+        if (Number(quiz.level) === nextLevel && Array.isArray(quiz.questions)) {
+          if (quiz.maxDisplayQuestions) maxDisplay = Math.max(1, parseInt(quiz.maxDisplayQuestions));
+          quiz.questions.forEach((q: any, idx: number) => {
+            levelQuizzes.push({
+              id: q.id || `${child.key}-${idx}`,
+              questionText: q.questionText,
+              correctAnswer: q.correctAnswer.toString(),
+              explanation: q.explanation || "",
+              point: nextLevel,
+              timeLimit: QUIZ_TIME_LIMIT,
+            });
+          });
+        }
+      });
+      if (levelQuizzes.length > 0) {
+        DataManager.setQuizQuestions(nextLevel, levelQuizzes);
+        DataManager.setQuizMaxDisplay(nextLevel, maxDisplay);
+        const payload = { pool: levelQuizzes, maxDisplay };
+        await AsyncStorage.setItem(nextPoolKey, JSON.stringify(payload));
+        await AsyncStorage.setItem(`${nextPoolKey}-time`, Date.now().toString());
+      }
+    } catch (_) { }
+  }, [currentLevel]);
+
+  // ##################################################################################
+  // TIMER MANAGEMENT
+  // ##################################################################################
+
+  const stopTimer = useCallback(() => {
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    timerAnimationRef.current.stopAnimation(); // ← correct instance
+  }, []);
+
+  const handleTimeUp = useCallback(() => {
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    timerAnimationRef.current.stopAnimation();
+    setTimeLeft(0);
+    setIsTimeOut(true);
+    setIsAnswerWrong(true);
+    setShowExplanation(true);
+    setIsQuizActive(false);
+    setIsProcessing(false);
+
+    if (!isScreenFocused) return;
+
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+    SoundManager.playSound("wrongAnswerSoundEffect");
+  }, [timerAnimationRef, isScreenFocused]);
+
+  const startTimer = useCallback(() => {
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    setTimeLeft(QUIZ_TIME_LIMIT);
+    remainingTimeRef.current = QUIZ_TIME_LIMIT;
+
+    timerAnimationRef.current = new Animated.Value(1);
+    setTimerKey((k) => k + 1);
+
+    Animated.timing(timerAnimationRef.current, {
+      toValue: 0,
+      duration: QUIZ_TIME_LIMIT * 1000,
+      useNativeDriver: false,
+    }).start();
+
+    timerRef.current = setInterval(() => {
+      if (!timerRef.current) return;
+      const newTime = remainingTimeRef.current - 1;
+      remainingTimeRef.current = newTime;
+      if (newTime <= 0) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+        handleTimeUp();
+        return;
+      }
+      setTimeLeft(newTime);
+    }, 1000) as unknown as number;
+  }, [handleTimeUp]);
+
+  const resumeTimer = useCallback(() => {
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+
+    const currentTimeLeft = remainingTimeRef.current;
+    if (currentTimeLeft <= 0) {
+      handleTimeUp();
+      return;
+    }
+
+    setTimeLeft(currentTimeLeft);
+    timerAnimationRef.current = new Animated.Value(
+      currentTimeLeft / QUIZ_TIME_LIMIT
+    );
+    setTimerKey((k) => k + 1);
+
+    Animated.timing(timerAnimationRef.current, {
+      toValue: 0,
+      duration: currentTimeLeft * 1000,
+      useNativeDriver: false,
+    }).start();
+
+    timerRef.current = setInterval(() => {
+      if (!timerRef.current) return;
+      const newTime = remainingTimeRef.current - 1;
+      remainingTimeRef.current = newTime;
+      if (newTime <= 0) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+        handleTimeUp();
+        return;
+      }
+      setTimeLeft(newTime);
+    }, 1000) as unknown as number;
+  }, [handleTimeUp]);
+
+  // ##################################################################################
+  // GAME END & LEVEL COMPLETION
+  // ##################################################################################
+
+  const handleGameEnd = useCallback(
+    async (
+      finalScore?: number,
+      finalCorrectAnswers?: number,
+      isGameComplete = false
+    ) => {
+      setIsQuizActive(false);
+      cleanupQuiz();
+
+      const totalScore = finalScore ?? accumulatedScore + quizScore;
+      const totalCorrect = finalCorrectAnswers ?? correctAnswers;
+      const startTime = gameStartTimeRef.current || gameStartTime;
+      const gameEndTime = Date.now();
+      let calculatedTimeMs = 0;
+
+      if (startTime && startTime > 0) {
+        const rawTimeMs = gameEndTime - startTime;
+        const maxReasonableTime = 2 * 60 * 60 * 1000;
+        const minReasonableTime = 1000;
+        if (rawTimeMs >= minReasonableTime && rawTimeMs <= maxReasonableTime) {
+          calculatedTimeMs = rawTimeMs;
+        }
+      }
+
+      setTotalGameTimeMs(calculatedTimeMs);
+
+      const userId = auth.currentUser?.uid;
+      let actualCurrentHighScore = currentHighScore;
+
+      if (userId) {
+        try {
+          const cachedData = await AsyncStorage.getItem("userData");
+          if (cachedData) {
+            const userData = JSON.parse(cachedData);
+            actualCurrentHighScore = processHighScore(userData.highScore);
+            setCurrentHighScore(actualCurrentHighScore);
+          }
+        } catch (error) {
+          console.error("Error fetching current high score:", error);
+        }
+      }
+
+      const isNewHighScore = totalScore > actualCurrentHighScore;
+      const finalHighScore = Math.max(totalScore, actualCurrentHighScore);
+
+      if (isNewHighScore && userId) {
+        try {
+          const userRef = ref(database, `users/${userId}`);
+          await update(userRef, {
+            highScore: totalScore,
+            highScoreTime: calculatedTimeMs,
+          });
+
+          const cachedData = await AsyncStorage.getItem("userData");
+          if (cachedData) {
+            const data = JSON.parse(cachedData);
+            data.highScore = totalScore;
+            data.highScoreTime = calculatedTimeMs;
+            await AsyncStorage.setItem("userData", JSON.stringify(data));
+          }
+        } catch (error) {
+          console.error("Error updating highScore:", error);
+        }
+      }
+
+      router.replace({
+        pathname: "/user/results",
+        params: {
+          quizScore: totalScore.toString(),
+          correctAnswers: totalCorrect.toString(),
+          totalQuestions: questions.length.toString(),
+          currentLevel: currentLevel.toString(),
+          username: username || "player",
+          fullname: fullname || "Player",
+          avatar: avatar.toString(),
+          isPassed: (
+            isGameComplete && totalCorrect === questions.length
+          ).toString(),
+          isGameComplete: isGameComplete.toString(),
+          totalGameTime: calculatedTimeMs.toString(),
+          isNewHighScore: isNewHighScore.toString(),
+          highScore: finalHighScore.toString(),
+        },
+      });
+    },
+    [
+      accumulatedScore,
+      quizScore,
+      correctAnswers,
+      gameStartTime,
+      currentHighScore,
+      questions.length,
+      currentLevel,
+      username,
+      fullname,
+      avatar,
+      cleanupQuiz,
+    ]
+  );
+
+  const handleLevelComplete = useCallback(
+    async (levelScore: number, levelCorrectAnswers: number) => {
+      try {
+        const userId = auth.currentUser?.uid;
+        if (!userId) {
+          handleGameEnd();
+          return;
+        }
+
+        const userRef = ref(database, `users/${userId}`);
+
+        // Fire and forget — don't block level transition
+        updateUserStreak().then((streakResult) => {
+          if (streakResult && !streakResult.alreadyPlayedToday) {
+            AsyncStorage.setItem("showStreakPopup", "true");
+          }
+        }).catch(console.error);
+
+        const nextLevel = currentLevel + 1;
+
+        const snapshot = await get(userRef);
+        const userData = snapshot.val() || {};
+        const currentTotalPoints = userData.totalPoints || 0;
+        const newTotalPoints = currentTotalPoints + levelScore;
+
+        // Await preload to guarantee DataManager is populated before checking.
+        // Eliminates the race between fire-and-forget preload and fast answer submission.
+        await preloadNextLevel();
+        const nextPool = DataManager.getQuizQuestions(nextLevel);
+        const nextLevelExists = !!(nextPool && nextPool.length > 0);
+
+        const updates: any = {
+          totalPoints: newTotalPoints,
+          [`completedLevels/${currentLevel}`]: true,
+          lastPlayedLevel: currentLevel,
+          lastPlayedDate: Date.now(),
+        };
+
+        if (currentLevel >= (userData.currentLevel || 1)) {
+          updates.currentLevel = nextLevel;
+        }
+
+        await update(userRef, updates);
+        await AsyncStorage.setItem("totalPoints", newTotalPoints.toString());
+        if (updates.currentLevel) {
+          await AsyncStorage.setItem(
+            "currentLevel",
+            updates.currentLevel.toString()
+          );
+        }
+
+        const newAccumulatedScore = accumulatedScore + levelScore;
+
+        if (levelCorrectAnswers === questions.length) {
+          SoundManager.stopAllSounds();
+          SoundManager.playSound("levelTransitionSound").catch(console.error);
+
+          if (!nextLevelExists) {
+            // All levels complete — show results screen, never reset to level 1
+            setTimeout(() => {
+              handleGameEnd(newAccumulatedScore, levelCorrectAnswers, true);
+            }, 300);
+            return;
+          }
+
+          setTimeout(() => {
+            router.replace({
+              pathname: "/user/quiz-screen",
+              params: {
+                level: nextLevel.toString(),
+                isSelectedLevel: "false",
+                accumulatedScore: newAccumulatedScore.toString(),
+                gameStartTime: gameStartTimeRef.current.toString(),
+                reload: Date.now().toString(),
+              },
+            });
+          }, 300);
+        } else {
+          handleGameEnd(newAccumulatedScore, levelCorrectAnswers, true);
+        }
+      } catch (error) {
+        console.error("Error handling level completion:", error);
+        handleGameEnd();
+      }
+    },
+    [currentLevel, accumulatedScore, gameStartTime, questions.length, handleGameEnd]
+  );
+
+  // ##################################################################################
+  // ANSWER & QUESTION MANAGEMENT
+  // ##################################################################################
+
+  const moveToNextQuestion = useCallback(() => {
+    setCurrentQuestionIndex((prev) => prev + 1);
+    setUserAnswer("");
+    setIsAnswerWrong(false);
+    setIsProcessing(false);
+    startTimer();
+    scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+    setTimeout(() => {
+      if (!showNumberPad) inputRef.current?.focus();
+    }, 150);
+  }, [startTimer, showNumberPad]);
+
+  const handleSubmitAnswer = useCallback(
+    async (isCorrect: boolean) => {
+      if (isProcessing || !isQuizActive || !questions[currentQuestionIndex]) return;
+      setIsProcessing(true);
+      stopTimer();
+
+      try {
+        if (isCorrect) {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => { });
+          SoundManager.playSound("rightAnswerSoundEffect").catch(() => { });
+
+          const pointsPerQuestion = currentLevel;
+          const newQuizScore = quizScore + pointsPerQuestion;
+          const newCorrectAnswers = correctAnswers + 1;
+
+          setQuizScore(newQuizScore);
+          setCorrectAnswers(newCorrectAnswers);
+          setIsProcessing(false); // ← reset BEFORE navigating
+
+          if (currentQuestionIndex >= questions.length - 1) {
+            handleLevelComplete(newQuizScore, newCorrectAnswers);
+          } else {
+            moveToNextQuestion();
+          }
+        } else {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => { });
+          SoundManager.playSound("wrongAnswerSoundEffect").catch(() => { });
+          setIsAnswerWrong(true);
+          setShowExplanation(true);
+          setIsProcessing(false);
+        }
+      } catch (error) {
+        console.error("handleSubmitAnswer error:", error);
+        setIsProcessing(false);
+      }
+    },
+    [
+      isProcessing,
+      isQuizActive,
+      currentQuestionIndex,
+      questions.length,
+      quizScore,
+      correctAnswers,
+      currentLevel,
+      stopTimer,
+      handleLevelComplete,
+      moveToNextQuestion,
+    ]
+  );
+
+  const handleInputChange = useCallback(
+    (text: string) => {
+      if (!isQuizActive || showExplanation || isProcessing) return;
+      setUserAnswer(text);
+      if (text.trim() !== "") {
+        const normalizedUserAnswer = text.trim().toLowerCase();
+        const normalizedCorrect = questions[currentQuestionIndex]?.correctAnswer
+          .trim()
+          .toLowerCase();
+        if (normalizedUserAnswer === normalizedCorrect) {
+          handleSubmitAnswer(true);
+        }
+      }
+    },
+    [isQuizActive, showExplanation, isProcessing, questions, currentQuestionIndex, handleSubmitAnswer]
+  );
+
+  const handleManualSubmit = useCallback(() => {
+    if (!userAnswer.trim() || isProcessing || showExplanation) return;
+    const normalizedUserAnswer = userAnswer.trim().toLowerCase();
+    const normalizedCorrect = questions[currentQuestionIndex]?.correctAnswer
+      .trim()
+      .toLowerCase();
+    handleSubmitAnswer(normalizedUserAnswer === normalizedCorrect);
+  }, [userAnswer, isProcessing, showExplanation, questions, currentQuestionIndex, handleSubmitAnswer]);
+
+  const handleNumberPadSelect = useCallback(
+    (selectedOption: number) => {
+      if (isProcessing || !isQuizActive || showExplanation) return;
+      const correctAnswer = questions[currentQuestionIndex]?.correctAnswer;
+      const isCorrect = selectedOption === parseInt(correctAnswer);
+
+      if (isCorrect) {
+        setWrongSelection(null);
+        setUserAnswer(selectedOption.toString());
+        setTimeout(() => {
+          handleSubmitAnswer(true);
+        }, 100);
+      } else {
+        setWrongSelection(selectedOption);
+        setTimeout(() => {
+          setWrongSelection(null);
+          handleSubmitAnswer(false); // ← THIS LINE was missing
+        }, 500);
+      }
+    },
+    [isProcessing, isQuizActive, showExplanation, questions, currentQuestionIndex, handleSubmitAnswer]
+  );
+
+  const handleSwitchMode = useCallback(() => {
+    if (isSwitchingRef.current) return;
+    isSwitchingRef.current = true;
+
+    if (!showNumberPad) {
+      inputRef.current?.blur();
+      Keyboard.dismiss();
+      setTimeout(() => {
+        setShowNumberPad(true);
+        setUserAnswer("");
+        isSwitchingRef.current = false;
+      }, 300);
+    } else {
+      setShowNumberPad(false);
+    }
+  }, [showNumberPad]);
+
+  const shuffledOptions = useMemo(() => {
+    const currentQuestion = questions[currentQuestionIndex];
+    if (!currentQuestion) return [];
+
+    const correctAnswer = parseInt(currentQuestion.correctAnswer);
+    const options = [correctAnswer, correctAnswer + 10, correctAnswer - 5, correctAnswer + 20];
+
+    const shuffled = [...options];
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+
+    return shuffled;
+  }, [currentQuestionIndex, questions]);
+
+  // ##################################################################################
+  // GAME OVER & REVIVAL MANAGEMENT
+  // ##################################################################################
+
+  // Uses accumulatedScore + quizScore (not just quizScore) when already revived
+  const handleViewResultsClick = useCallback(async () => {
+    if (reviveCount < maxRevives) {
+      // First game over → show popup with revive/scorecard options
+      setShowGameOverPopup(true);
+    } else {
+      // Second time → no popup, silently play interstitial then go to results
+      const finalScore = accumulatedScore + quizScore;
+      if (!showAds) {                        // ← ADD
+        handleGameEnd(finalScore, correctAnswers);
+        return;
+      }
+      try {
+        await adService.showInterstitialAd({
+          onAdClosed: () => {
+            setTimeout(() => handleGameEnd(finalScore, correctAnswers), 400);
+          },
+          onAdError: () => {
+            handleGameEnd(finalScore, correctAnswers);
+          },
+        });
+      } catch {
+        handleGameEnd(finalScore, correctAnswers);
+      }
+    }
+  }, [reviveCount, maxRevives, accumulatedScore, quizScore, correctAnswers, handleGameEnd, showAds]);
+
+  const handleContinueWithAd = useCallback(() => {
+    setShowGameOverPopup(false);
+    setReviveCount(prev => prev + 1);
+    setShowExplanation(false);
+    setIsAnswerWrong(false);
+    setIsTimeOut(false);
+    setUserAnswer("");
+    setIsQuizActive(true);
+    startTimer();
+    setTimeout(() => {
+      if (!showNumberPad) inputRef.current?.focus();
+    }, 150);
+  }, [startTimer, showNumberPad]);
+
+  const handleSeeScorecard = useCallback(() => {
+    const currentScore = accumulatedScore + quizScore;
+    const currentCorrect = correctAnswers;
+    setShowGameOverPopup(false);
+    setTimeout(() => handleGameEnd(currentScore, currentCorrect), 400);
+  }, [accumulatedScore, quizScore, correctAnswers, handleGameEnd]);
+
+  const handleQuitQuiz = useCallback(() => {
+    Alert.alert("Quit Quiz?", "Are you sure you want to quit? Your progress will be saved.", [
+      { text: "Resume", style: "cancel" },
+      {
+        text: "Quit",
+        style: "destructive",
+        onPress: async () => {
+          cleanupQuiz();
+          setIsQuizActive(false);
+          setIsScreenFocused(false);
+
+          const finalScore = accumulatedScore + quizScore;
+          if (!showAds) {                          // ← ADD
+            handleGameEnd(finalScore, correctAnswers, false);
+            return;
+          }
+          try {
+            await adService.showInterstitialAd({
+              onAdClosed: () => {
+                setTimeout(() => handleGameEnd(finalScore, correctAnswers, false), 400);
+              },
+              onAdError: () => {
+                handleGameEnd(finalScore, correctAnswers, false);
+              },
+            });
+          } catch {
+            handleGameEnd(finalScore, correctAnswers, false);
+          }
+        },
+      },
+    ]);
+  }, [handleGameEnd, accumulatedScore, quizScore, correctAnswers, cleanupQuiz, showAds]);
+
+  // ##################################################################################
+  // INITIALIZATION & LIFECYCLE
+  // ##################################################################################
+
+  const loadReviveSettings = useCallback(async () => {
+    try {
+      const snapshot = await get(ref(database, 'adSettings'));
+      if (snapshot.exists()) {
+        const data = snapshot.val();
+        setMaxRevives(data.revivesPerSession ?? 1);
+      }
+    } catch (_) { }
+  }, []);
+
+  const handleQuizInit = useCallback(async () => {
+    setIsScreenFocused(true);
+
+    const startTime =
+      params.isSelectedLevel === "true" || !params.gameStartTime
+        ? Date.now()
+        : Number(params.gameStartTime);
+    setGameStartTime(startTime);
+    gameStartTimeRef.current = startTime;
+
+    const accScore =
+      params.isSelectedLevel === "true"
+        ? 0
+        : Number(params.accumulatedScore) || 0;
+    setAccumulatedScore(accScore);
+
+    resetQuizState();
+
+    // Only block on questions — revive settings and user data load in background
+    loadReviveSettings().catch(console.error);
+    loadUserData().catch(console.error);
+    await loadQuestions();
+
+    SoundManager.stopAllSounds();
+  }, [
+    params.isSelectedLevel, params.gameStartTime, params.accumulatedScore,
+    resetQuizState, loadUserData, loadQuestions, loadReviveSettings,
+  ]);
+
+  useFocusEffect(
+    useCallback(() => {
+      SoundManager.stopAllSounds();
+      handleQuizInit();
+      return () => {
+        setIsScreenFocused(false);
+        cleanupQuiz();
+      };
+    }, [handleQuizInit, cleanupQuiz])
+  );
+
+
+  useEffect(() => {
+    if (!loading && questions.length > 0 && !isQuizActive && !showExplanation) {
+      setIsQuizActive(true);
+      setTimeout(() => {
+        startTimer();
+        inputRef.current?.focus();
+      }, 200);
+      preloadNextLevel(); // background — no await, no blocking
+    }
+  }, [loading, questions.length, isQuizActive, showExplanation, startTimer, preloadNextLevel]);
+
+  useEffect(() => {
+    const handleAppStateChange = (nextAppState: AppStateStatus) => {
+      if (appStateRef.current.match(/active/) && nextAppState === "background") {
+        backgroundTimestampRef.current = Date.now();
+        if (isQuizActive && !showExplanation) cleanupQuiz();
+      } else if (
+        appStateRef.current.match(/background/) &&
+        nextAppState === "active"
+      ) {
+        const timeInBackground = backgroundTimestampRef.current
+          ? Math.floor((Date.now() - backgroundTimestampRef.current) / 1000)
+          : 0;
+        const adjustedTime = Math.max(
+          0,
+          remainingTimeRef.current - timeInBackground
+        );
+        remainingTimeRef.current = adjustedTime;
+
+        if (isQuizActive && !showExplanation && !isProcessing) {
+          if (adjustedTime > 0) resumeTimer();
+          else handleTimeUp();
+        }
+        backgroundTimestampRef.current = null;
+      }
+      appStateRef.current = nextAppState;
+    };
+
+    const subscription = AppState.addEventListener("change", handleAppStateChange);
+    return () => subscription?.remove();
+  }, [cleanupQuiz, isQuizActive, showExplanation, isProcessing, resumeTimer, handleTimeUp]);
+
+  useEffect(() => {
+    if (!showNumberPad && isQuizActive && !isProcessing && !showExplanation) {
+      const timer = setTimeout(() => {
+        isSwitchingRef.current = false;
+        if (!showNumberPad) inputRef.current?.focus();
+      }, 150);
+      return () => clearTimeout(timer);
+    }
+  }, [showNumberPad, isQuizActive, isProcessing, showExplanation]);
+
+  useEffect(() => {
+    const backAction = () => {
+      if (isQuizActive && isScreenFocused) {
+        handleQuitQuiz();
+        return true;
+      }
+      return false;
+    };
+    const backHandler = BackHandler.addEventListener("hardwareBackPress", backAction);
+    return () => backHandler.remove();
+  }, [isQuizActive, isScreenFocused, handleQuitQuiz]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      cleanupQuiz();
+    };
+  }, [cleanupQuiz]);
+
+  // ##################################################################################
+  // RENDER HELPERS
+  // ##################################################################################
+
+  const getTimerColor = useCallback(() => {
+    const percentage = timeLeft / QUIZ_TIME_LIMIT;
+    if (percentage > 0.6) return "#10B981";
+    if (percentage > 0.3) return "#F59E0B";
+    return "#EF4444";
+  }, [timeLeft]);
+
+  const renderQuestion = useCallback(() => {
+    if (!questions[currentQuestionIndex]) {
+      return (
+        <View className="bg-white overflow-hidden rounded-2xl border border-black min-h-[200px] justify-center items-center">
+          <ActivityIndicator size="large" color="#F97316" />
+        </View>
+      );
+    }
+
+    const question = questions[currentQuestionIndex];
+
+    const isInputEditable =
+      isQuizActive && !showExplanation && isScreenFocused && !showNumberPad;
+
+    return (
+      <View className="bg-white overflow-hidden rounded-2xl border border-black">
+        <Text className="text-2xl font-black bg-light-orange px-2 py-6 text-custom-purple text-center">
+          {question.questionText}
+        </Text>
+        <View className="p-5">
+          <TextInput
+            ref={inputRef}
+            className={`bg-custom-gray p-4 py-2 rounded-xl text-xl text-center border ${isAnswerWrong ? "border-red-500" : "border-gray-100"
+              } ${isProcessing ? "opacity-50" : ""}`}
+            value={userAnswer}
+            onChangeText={handleInputChange}
+            onSubmitEditing={handleManualSubmit}
+            placeholder="Type Your Answer"
+            placeholderTextColor="#555"
+            keyboardType="numeric"
+            returnKeyType="done"
+            editable={isInputEditable}
+            autoFocus={false}
+          />
+        </View>
+      </View>
+    );
+
+  }, [
+    questions,
+    currentQuestionIndex,
+    isQuizActive,
+    showExplanation,
+    isProcessing,
+    isScreenFocused,
+    showNumberPad,
+    userAnswer,
+    isAnswerWrong,
+    handleInputChange,
+    handleManualSubmit,
+  ]);
+
+  const renderExplanation = useCallback(() => {
+    if (!showExplanation || !questions[currentQuestionIndex]) return null;
+
+    const question = questions[currentQuestionIndex];
+
+    return (
+      <View className="bg-white border border-black p-0 rounded-2xl mt-3 overflow-hidden">
+        <View className="flex-row items-center mb-2 p-4 border-b bg-light-orange">
+          <Text className="text-red-600 font-bold text-lg text-center w-full">
+            {isTimeOut ? "Time's Up!" : "Incorrect"}
+          </Text>
+        </View>
+        <View className="flex flex-col items-center gap-2 p-4">
+          <Text className="text-custom-purple text-2xl font-black mb-2">
+            Explanation
+          </Text>
+          {question.explanation && (
+            <View style={{ maxHeight: 150, width: "100%" }}>
+              <ScrollView
+                showsVerticalScrollIndicator={true}
+                nestedScrollEnabled={true}
+                keyboardShouldPersistTaps="handled"
+                persistentScrollbar={true}
+                contentContainerStyle={{
+                  paddingVertical: 10,
+                  paddingRight: 15,
+                  backgroundColor: "#fafafa",
+                }}
+              >
+                <Text className="text-primary text-base font-medium mb-4 text-center p-2">
+                  {question.explanation}
+                </Text>
+              </ScrollView>
+            </View>
+          )}
+          <TouchableOpacity
+            className="bg-primary px-6 py-3 rounded-xl"
+            onPress={handleViewResultsClick}
+          >
+            <Text className="text-white font-bold text-lg">View Results</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }, [showExplanation, questions, currentQuestionIndex, isTimeOut, handleViewResultsClick]);
+
+  // ##################################################################################
+  // RENDER: LOADING STATE
+  // ##################################################################################
+
+  // if (loading && params.isSelectedLevel === "true") {
+  //   return (
+  //     <View className="flex-1 bg-primary justify-center items-center">
+  //       <Text className="text-white text-2xl mb-4 font-bold">
+  //         Loading Level {currentLevel}...
+  //       </Text>
+  //     </View>
+  //   );
+  // }
+
+  // ##################################################################################
+  // RENDER: NETWORK ERROR STATE
+  // ##################################################################################
+
+  if (networkError) {
+    return (
+      <View className="flex-1 bg-primary justify-center items-center p-4">
+        <Text className="text-white text-xl mb-4 text-center">Network Error</Text>
+        <Text className="text-gray-300 text-center mb-6">
+          Please check your internet connection and try again.
+        </Text>
+        <TouchableOpacity className="bg-white px-6 py-3 rounded-xl" onPress={loadQuestions}>
+          <Text className="text-primary font-bold">Retry</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  // ##################################################################################
+  // RENDER: MAIN QUIZ SCREEN
+  // ##################################################################################
+
+  return (
+    <>
+      {/* HEADER */}
+      <ImageBackground
+        source={require("../../assets/gradient.jpg")}
+        style={{ overflow: "hidden", marginTop: 20 }}
+      >
+        <View className="px-4 py-4">
+          <View className="flex-row justify-between items-center">
+            <Text className="text-white text-3xl font-black">
+              Level {currentLevel}
+            </Text>
+            <View className="flex-row items-center gap-4">
+              <View className="flex-row items-center bg-primary px-3 py-1 rounded-full">
+                <Text className="text-white text-sm font-black">
+                  {accumulatedScore + quizScore} pts
+                </Text>
+              </View>
+              <View className="flex-row items-center bg-yellow-500 px-3 py-1 rounded-full">
+                <Text className="text-white text-sm font-black">
+                  Best: {currentHighScore}
+                </Text>
+              </View>
+            </View>
+          </View>
+        </View>
+      </ImageBackground>
+
+      {/* MAIN CONTENT */}
+      <ScrollView
+        className="flex-1 bg-white"
+        ref={scrollViewRef}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ flexGrow: 1 }}
+        scrollEnabled={true}
+        bounces={false}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          className="flex-1 bg-white p-4"
+        >
+          <View className="flex-row justify-between items-center mb-3">
+            <View className="items-center">
+              <CircularProgress
+                size={70}
+                strokeWidth={8}
+                color="#F97316"
+                progress={(currentQuestionIndex + 1) / maxDisplayQuestions}
+                text={`${currentQuestionIndex + 1}/${maxDisplayQuestions}`}
+              />
+            </View>
+            <View className="flex-1 ml-4">
+              <View className="flex-row justify-between mb-1">
+                <Text className="text-primary">Time Remaining:</Text>
+                <Text className="text-primary font-bold">{timeLeft}s</Text>
+              </View>
+              <View className="bg-gray-300 h-4 rounded-full overflow-hidden">
+                <Animated.View
+                  key={timerKey}
+                  style={{
+                    backgroundColor: getTimerColor(),
+                    height: 16,
+                    borderRadius: 8,
+                    width: timerAnimationRef.current.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: ["0%", "100%"],
+                    }),
+                  }}
+                />
+              </View>
+            </View>
+          </View>
+
+          {renderQuestion()}
+
+          {!showExplanation && (
+            <>
+              <View className="items-start mb-4 mt-4">
+                <Text className="text-sm font-bold text-gray-900 mb-1 ml-1">
+                  Switch
+                </Text>
+                <TouchableOpacity
+                  className="bg-primary w-14 h-14 rounded-full items-center justify-center"
+                  onPress={handleSwitchMode}
+                  style={{ elevation: 4 }}
+                >
+                  <Image
+                    source={require("../../assets/icons/switch.png")}
+                    style={{ width: 28, height: 28 }}
+                    tintColor="#FFFFFF"
+                  />
+                </TouchableOpacity>
+              </View>
+
+              {showNumberPad && (
+                <View className="rounded-3xl p-4 border-2 border-gray-300">
+                  <View className="flex-row flex-wrap gap-3">
+                    {shuffledOptions.map((option, index) => {
+                      const isWrong = wrongSelection === option;
+                      return (
+                        <TouchableOpacity
+                          key={`${currentQuestionIndex}-${index}`}
+                          className={`flex-1 min-w-[45%] ${isWrong
+                            ? "bg-red-200 border-red-500"
+                            : "bg-light-orange border-orange-500"
+                            } h-20 rounded-2xl items-center justify-center border-2`}
+                          onPress={() => handleNumberPadSelect(option)}
+                          activeOpacity={0.7}
+                          style={{ elevation: 2 }}
+                          disabled={isProcessing}
+                        >
+                          <Text
+                            className={`text-2xl font-black ${isWrong ? "text-red-900" : "text-gray-800"
+                              }`}
+                          >
+                            {option}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+              )}
+            </>
+          )}
+
+          {renderExplanation()}
+
+        </KeyboardAvoidingView>
+      </ScrollView>
+
+      {/* GAME OVER AD POPUP */}
+      <GameOverAdPopup
+        visible={showGameOverPopup}
+        onContinueWithAd={handleContinueWithAd}
+        onSeeScorecard={handleSeeScorecard}
+        canRevive={reviveCount < maxRevives}
+        score={accumulatedScore + quizScore}
+      />
+    </>
+  );
+}

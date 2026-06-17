@@ -1,0 +1,161 @@
+// utils/dailyLimitsUtils.ts
+import { ref, get, update } from 'firebase/database';
+import { database } from '../firebase/firebaseConfig';
+import { checkPremiumStatus } from './subscriptionUtils';
+
+interface DailyLimit {
+  count: number;
+  lastReset: number;
+}
+
+const isNewDay = (lastReset: number): boolean => {
+  const lastResetDate = new Date(lastReset).setHours(0, 0, 0, 0);
+  const today = new Date().setHours(0, 0, 0, 0);
+  return today > lastResetDate;
+};
+
+const getBattleLimit = async (): Promise<number> => {
+  try {
+    const locksRef = ref(database, 'featureLocks/battle');
+    const snapshot = await get(locksRef);
+    if (snapshot.exists()) {
+      const data = snapshot.val();
+      return data.freeLimit || 3;
+    }
+    return 3;
+  } catch (error) {
+    console.error('Error getting battle limit:', error);
+    return 3;
+  }
+};
+
+export const canPlayBattle = async (userId: string, limit?: number): Promise<boolean> => {
+  try {
+    const isPremium = await checkPremiumStatus(userId);
+    if (isPremium) return true;
+
+    const limitRef = ref(database, `users/${userId}/dailyLimits/battle`);
+    const snapshot = await get(limitRef);
+
+    if (!snapshot.exists()) return true;
+
+    const dailyLimit: DailyLimit = snapshot.val();
+
+    if (isNewDay(dailyLimit.lastReset)) {
+      await update(limitRef, { count: 0, lastReset: Date.now() });
+      return true;
+    }
+
+    const resolvedLimit = limit ?? await getBattleLimit();
+    return dailyLimit.count < resolvedLimit;
+  } catch (error) {
+    console.error('Error checking if user can play battle:', error);
+    return true;
+  }
+};
+
+export const incrementBattleCount = async (userId: string): Promise<void> => {
+  try {
+    const limitRef = ref(database, `users/${userId}/dailyLimits/battle`);
+    const snapshot = await get(limitRef);
+
+    if (!snapshot.exists()) {
+      await update(limitRef, { count: 1, lastReset: Date.now() });
+      return;
+    }
+
+    const dailyLimit: DailyLimit = snapshot.val();
+
+    if (isNewDay(dailyLimit.lastReset)) {
+      await update(limitRef, { count: 1, lastReset: Date.now() });
+    } else {
+      await update(limitRef, {
+        count: dailyLimit.count + 1,
+        lastReset: dailyLimit.lastReset,
+      });
+    }
+  } catch (error) {
+    console.error('Error incrementing battle count:', error);
+  }
+};
+
+export const getRemainingBattles = async (userId: string): Promise<number> => {
+  try {
+    const isPremium = await checkPremiumStatus(userId);
+    if (isPremium) return -1;
+
+    const limitRef = ref(database, `users/${userId}/dailyLimits/battle`);
+    const snapshot = await get(limitRef);
+    const limit = await getBattleLimit();
+
+    if (!snapshot.exists()) return limit;
+
+    const dailyLimit: DailyLimit = snapshot.val();
+
+    if (isNewDay(dailyLimit.lastReset)) return limit;
+
+    return Math.max(0, limit - dailyLimit.count);
+  } catch (error) {
+    console.error('Error getting remaining battles:', error);
+    return 0;
+  }
+};
+
+export const resetDailyLimits = async (userId: string): Promise<void> => {
+  try {
+    const limitsRef = ref(database, `users/${userId}/dailyLimits`);
+    await update(limitsRef, {
+      battle: { count: 0, lastReset: Date.now() },
+    });
+  } catch (error) {
+    console.error('Error resetting daily limits:', error);
+  }
+};
+
+export const getBattleStats = async (userId: string, limit?: number): Promise<{
+  todayCount: number;
+  remainingCount: number;
+  limit: number;
+  isPremium: boolean;
+  lastReset: number;
+}> => {
+  try {
+    const isPremium = await checkPremiumStatus(userId);
+    const resolvedLimit = limit ?? await getBattleLimit();
+
+    const limitRef = ref(database, `users/${userId}/dailyLimits/battle`);
+    const snapshot = await get(limitRef);
+
+    if (!snapshot.exists()) {
+      return {
+        todayCount: 0,
+        remainingCount: isPremium ? -1 : resolvedLimit,
+        limit: resolvedLimit,
+        isPremium,
+        lastReset: 0,
+      };
+    }
+
+    const dailyLimit: DailyLimit = snapshot.val();
+
+    const todayCount = isNewDay(dailyLimit.lastReset) ? 0 : dailyLimit.count;
+    const remainingCount = isPremium ? -1 : Math.max(0, resolvedLimit - todayCount);
+
+    return {
+      todayCount,
+      remainingCount,
+      limit: resolvedLimit,
+      isPremium,
+      lastReset: dailyLimit.lastReset,
+    };
+  } catch (error) {
+    console.error('Error getting battle stats:', error);
+    return {
+      todayCount: 0,
+      remainingCount: 0,
+      limit: 3,
+      isPremium: false,
+      lastReset: 0,
+    };
+  }
+};

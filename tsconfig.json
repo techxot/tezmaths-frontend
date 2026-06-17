@@ -1,0 +1,23 @@
+{
+    "extends": "expo/tsconfig.base",
+    "compilerOptions": {
+        "jsx": "react",
+        "strict": false,
+        "paths": {
+            "@/*": [
+                "./*"
+            ]
+        },
+        "skipLibCheck": true
+    },
+    "include": [
+        "**/*.ts",
+        "**/*.tsx",
+        ".expo/types/**/*.ts",
+        "expo-env.d.ts",
+        "nativewind-env.d.ts",
+        "utils/useGoogleSignIn.ts",
+        "index.js",
+        "utils/battlelistner.js"
+    ]
+}

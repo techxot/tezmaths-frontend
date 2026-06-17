@@ -1,0 +1,1109 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Haptics from "expo-haptics";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { onValue, ref, off } from "firebase/database";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import {
+    ActivityIndicator,
+    Animated,
+    BackHandler,
+    Image,
+    ImageBackground,
+    ScrollView,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
+} from "react-native";
+import Svg, { Circle } from "react-native-svg";
+import SoundManager from "../../components/soundManager";
+import { auth, database } from "../../firebase/firebaseConfig";
+import { battleManager } from "../../utils/battleManager";
+import LeaveConfirmationModal from "@/components/LeaveConfirmationModal";
+import { adService } from "@/utils/adService";
+import { useAds } from "@/utils/adContext";
+
+// Type definitions
+interface Player {
+    id?: string;
+    username?: string;
+    name?: string;
+    avatar: number | string;
+    score?: number;
+    winner?: boolean;
+    points?: number;
+    consecutiveCorrect?: number;
+    connected?: boolean;
+    answer?: string;
+}
+
+interface Question {
+    question: string;
+    correctAnswer: string;
+    points?: number;
+}
+
+interface RoomData {
+    status: string;
+    currentQuestion: number;
+    totalQuestions: number;
+    questionStartedAt: number;
+    questionTimeLimit?: number;
+    questionTransition?: boolean;
+    nextQuestionStartTime?: number;
+    hostId: string;
+    currentLevel?: number;
+    players?: { [key: string]: Player };
+    questions?: Question[];
+    currentWinner?: string;
+    gameEndReason?: string;
+    results?: any[];
+    matchmakingRoom?: any[];
+}
+
+const avatarImages = (avatar: number | string) => {
+    const avatarNumber =
+        typeof avatar === "number" ? avatar : parseInt(avatar as string) || 0;
+    switch (avatarNumber) {
+        case 0:
+            return require("../../assets/avatars/avatar1.jpg");
+        case 1:
+            return require("../../assets/avatars/avatar2.jpg");
+        case 2:
+            return require("../../assets/avatars/avatar3.jpg");
+        case 3:
+            return require("../../assets/avatars/avatar4.jpg");
+        case 4:
+            return require("../../assets/avatars/avatar5.jpg");
+        case 5:
+            return require("../../assets/avatars/avatar6.jpg");
+        default:
+            return require("../../assets/avatars/avatar1.jpg");
+    }
+};
+
+const CircularProgress = ({
+    size,
+    progress,
+    strokeWidth,
+    color,
+    text,
+}: {
+    size: number;
+    progress: number;
+    strokeWidth: number;
+    color: string;
+    text?: string;
+}) => {
+    const radius = (size - strokeWidth) / 2;
+    const circumference = radius * 2 * Math.PI;
+    const strokeDashoffset = circumference * (1 - progress);
+
+    return (
+        <View style={{ position: "relative", width: size, height: size }}>
+            <Svg width={size} height={size}>
+                <Circle
+                    stroke="#e0e0e0"
+                    fill="none"
+                    cx={size / 2}
+                    cy={size / 2}
+                    r={radius}
+                    strokeWidth={strokeWidth}
+                />
+                <Circle
+                    stroke={color}
+                    fill="none"
+                    cx={size / 2}
+                    cy={size / 2}
+                    r={radius}
+                    strokeWidth={strokeWidth}
+                    strokeDasharray={`${circumference} ${circumference}`}
+                    strokeDashoffset={strokeDashoffset}
+                    strokeLinecap="round"
+                    rotation="-90"
+                    origin={`${size / 2}, ${size / 2}`}
+                />
+            </Svg>
+            {text && (
+                <View
+                    style={{
+                        position: "absolute",
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        justifyContent: "center",
+                        alignItems: "center",
+                    }}
+                >
+                    <Text
+                        style={{ fontWeight: "bold", fontSize: 14 }}
+                        className="text-primary"
+                    >
+                        {text}
+                    </Text>
+                </View>
+            )}
+        </View>
+    );
+};
+
+export default function BattleScreen() {
+    const { roomId, battleMode: paramBattleMode, isHost: paramIsHost } = useLocalSearchParams();
+    const { showAds } = useAds();
+    const [roomData, setRoomData] = useState<RoomData | null>(null);
+    const [timeLeft, setTimeLeft] = useState(15);
+    const [userAnswer, setUserAnswer] = useState("");
+    const [feedback, setFeedback] = useState("");
+    const [isAnswered, setIsAnswered] = useState(false);
+    const [isProcessing, setIsProcessing] = useState(false);
+    const timerAnimation = useRef(new Animated.Value(1)).current;
+    const userId = auth.currentUser?.uid;
+    const submitTimeoutRef = useRef<number | null>(null);
+    const timeExpiryHandled = useRef(false);
+    const [userData, setUserData] = useState({ avatar: 0 });
+    const [networkError, setNetworkError] = useState(false);
+
+    const [showBetterLuckMessage, setShowBetterLuckMessage] = useState(false);
+    const [betterLuckCountdown, setBetterLuckCountdown] = useState(0);
+
+    const [showNextQuestionCountdown, setShowNextQuestionCountdown] =
+        useState(false);
+    const [countdownValue, setCountdownValue] = useState(0);
+
+    const timerRef = useRef(null);
+    const [backHandlerActive, setBackHandlerActive] = useState(false);
+    const [isLeaving, setIsLeaving] = useState(false);
+
+    const [showLeaveModal, setShowLeaveModal] = useState(false);
+
+    const [serverOffset, setServerOffset] = useState(0);
+
+    // Track if this is a fresh battle start
+    const battleInitialized = useRef(false)
+    const currentRoomId = useRef(roomId)
+    const adNavigationStarted = useRef(false)
+    const roomUnsubscribeRef = useRef<(() => void) | null>(null);
+
+    // Simplified timer management
+    const timerManager = useRef({
+        mainTimer: null,
+        transitionTimer: null,
+        questionTimer: null,
+    });
+
+    useEffect(() => {
+        const checkBlockedRoom = async () => {
+            const rid = normalizeRoomId(roomId);
+            let blockedRooms = [];
+            try {
+                blockedRooms = JSON.parse(
+                    (await AsyncStorage.getItem("blockedRooms")) || "[]"
+                );
+            } catch (e) { }
+            if (blockedRooms.includes(rid)) {
+                router.replace("/user/home");
+            }
+        };
+        checkBlockedRoom();
+    }, [roomId]);
+
+    useEffect(() => {
+        const offsetRef = ref(database, ".info/serverTimeOffset");
+        const unsubscribe = onValue(offsetRef, (snapshot) => {
+            setServerOffset(snapshot.val() || 0);
+        });
+
+        return () => {
+            off(offsetRef, "value", unsubscribe);
+        };
+    }, []);
+
+    const cleanupTimers = useCallback(() => {
+        Object.values(timerManager.current).forEach((timer) => {
+            if (timer) {
+                clearInterval(timer);
+                clearTimeout(timer);
+            }
+        });
+        timerManager.current = {
+            mainTimer: null,
+            transitionTimer: null,
+            questionTimer: null,
+        };
+
+        if (timerRef.current) {
+            clearInterval(timerRef.current);
+            timerRef.current = null;
+        }
+        if (submitTimeoutRef.current) {
+            clearTimeout(submitTimeoutRef.current);
+            submitTimeoutRef.current = null;
+        }
+    }, []);
+
+    const clearBattleState = useCallback(async () => {
+
+        // Clear all timers first
+        cleanupTimers();
+
+        // Reset all state variables
+        setRoomData(null);
+        setTimeLeft(15);
+        setUserAnswer("");
+        setFeedback("");
+        setIsAnswered(false);
+        setIsProcessing(false);
+        setNetworkError(false);
+        setShowBetterLuckMessage(false);
+        setBetterLuckCountdown(0);
+        setShowNextQuestionCountdown(false);
+        setCountdownValue(0);
+        setBackHandlerActive(false);
+        setIsLeaving(false);
+        setShowLeaveModal(false);
+
+        // Reset refs
+        timeExpiryHandled.current = false;
+        battleInitialized.current = false;
+        otherWinnerAnnouncedRef.current = false;
+        adNavigationStarted.current = false;
+
+        // Clear cached data
+        try {
+            await AsyncStorage.multiRemove([
+                "currentBattleId",
+                "battleState",
+                "battleResults",
+                "lastBattleScore",
+                "battleProgress",
+            ]);
+        } catch (error) {
+            console.error("Error clearing battle cache:", error);
+        }
+
+        if (roomUnsubscribeRef.current) {
+            roomUnsubscribeRef.current();
+            roomUnsubscribeRef.current = null;
+        }
+    }, [cleanupTimers]);
+
+    // ─── Ad Navigation Helper ──────────────────────────────────────────────────
+
+    const navigateToResultsWithAd = useCallback(async (params: Record<string, string>) => {
+        if (adNavigationStarted.current) return;
+        adNavigationStarted.current = true;
+
+        const doNavigate = () => {
+            router.replace({ pathname: '/user/battle-results', params });
+        };
+
+        if (showAds) {
+            // Free user — navigate directly, no interstitial
+            setTimeout(doNavigate, 100);
+            return;
+        }
+
+        // Subscriber path: show interstitial, with a 5-second hard fallback
+        // in case the ad service never fires onAdClosed / onAdError.
+        let navigated = false;
+        const fallback = setTimeout(() => {
+            if (!navigated) { navigated = true; doNavigate(); }
+        }, 5000);
+
+        try {
+            await adService.showInterstitialAd({
+                onAdClosed: () => {
+                    if (!navigated) { navigated = true; clearTimeout(fallback); setTimeout(doNavigate, 400); }
+                },
+                onAdError: () => {
+                    if (!navigated) { navigated = true; clearTimeout(fallback); doNavigate(); }
+                },
+            });
+        } catch {
+            if (!navigated) { navigated = true; clearTimeout(fallback); doNavigate(); }
+        }
+    }, [showAds]); // showAds added — was [] (stale closure bug)
+
+    const handleTimeExpiry = useCallback(() => {
+        if (roomData?.hostId === userId && !roomData.questionTransition) {
+            setShowBetterLuckMessage(true);
+            setBetterLuckCountdown(1);
+
+            const countdownInterval = setInterval(() => {
+                setBetterLuckCountdown((prev) => {
+                    if (prev <= 1) {
+                        clearInterval(countdownInterval);
+                        setShowBetterLuckMessage(false);
+                        battleManager.startQuestionTransition(roomId as string, 1000).catch(console.error);
+                        return 0;
+                    }
+                    return prev - 1;
+                });
+            }, 1000);
+
+            timerManager.current.transitionTimer = countdownInterval;
+        }
+    }, [roomData?.hostId, roomData?.questionTransition, userId, roomId]);
+
+    useEffect(() => {
+        if (roomId !== currentRoomId.current) {
+            currentRoomId.current = roomId;
+            // Make this non-blocking
+            clearBattleState().catch(console.error);
+        }
+    }, [roomId, clearBattleState]);
+
+    useEffect(() => {
+        const initializeBattle = () => {
+            if (!battleInitialized.current && roomId) {
+                // Clear everything first (NON-BLOCKING)
+                clearBattleState().catch(console.error);
+
+                // Reset navigation and state flags — explicitly reset navigationInProgress
+                // so a stale true from a previous session never blocks results navigation
+                navigationInProgress.current = false;
+                setIsLeaving(false);
+                setBackHandlerActive(false);
+                setShowLeaveModal(false);
+
+                // Mark as initialized IMMEDIATELY
+                battleInitialized.current = true;
+            }
+        };
+
+        initializeBattle();
+    }, [roomId, clearBattleState]);
+
+    useEffect(() => {
+        const loadUserData = async () => {
+            try {
+                const cachedData = await AsyncStorage.getItem("userData");
+                if (cachedData) {
+                    const data = JSON.parse(cachedData);
+                    setUserData(data);
+                }
+            } catch (error) {
+                console.error("Error loading user data:", error);
+            }
+        };
+        loadUserData();
+    }, []);
+
+    useEffect(() => {
+        if (
+            timeLeft === 0 &&
+            !roomData?.questionTransition &&
+            !roomData?.currentWinner &&
+            !showBetterLuckMessage
+        ) {
+            handleTimeExpiry();
+        }
+    }, [timeLeft, roomData?.questionTransition, roomData?.currentWinner, showBetterLuckMessage, handleTimeExpiry]);
+
+    useEffect(() => {
+        if (roomData?.currentQuestion !== undefined) {
+            setUserAnswer("");
+            setFeedback("");
+            setIsAnswered(false);
+            setIsProcessing(false);
+            setShowBetterLuckMessage(false);
+            setBetterLuckCountdown(0);
+            timeExpiryHandled.current = false;
+
+            if (submitTimeoutRef.current) {
+                clearTimeout(submitTimeoutRef.current);
+                submitTimeoutRef.current = null;
+            }
+        }
+    }, [roomData?.currentQuestion]);
+
+    useEffect(() => {
+        if (
+            roomData?.questionTransition &&
+            roomData?.nextQuestionStartTime &&
+            roomData?.hostId === userId
+        ) {
+            const now = Date.now();
+            const transitionTimeLeft = roomData.nextQuestionStartTime - now;
+
+            const timeoutId = setTimeout(() => {
+                if (roomData?.questionTransition) {
+                    // Pass roomData to bypass the final network fetch, making the question switch instant!
+                    battleManager.moveToNextQuestion(roomId as string, roomData).catch((error) => {
+                        console.error("Failed to move to next question:", error);
+                    });
+                }
+            }, Math.max(0, transitionTimeLeft));
+
+            return () => clearTimeout(timeoutId);
+        }
+    }, [roomData?.questionTransition, roomData?.nextQuestionStartTime, roomData?.hostId, userId, roomId]);
+
+    useEffect(() => {
+        if (roomData?.questionTransition) {
+            setShowBetterLuckMessage(false);
+            setBetterLuckCountdown(0);
+            setFeedback("");
+        }
+    }, [roomData?.questionTransition]);
+
+    // Add this helper function at the top of your battle-screen.tsx component
+    function normalizeRoomId(roomId) {
+        if (!roomId) return "";
+        if (Array.isArray(roomId)) return roomId[0];
+        return String(roomId);
+    }
+
+    useEffect(() => {
+        if (!roomId) return;
+
+        // Clean up any previous listener before setting up a new one
+        if (roomUnsubscribeRef.current) {
+            roomUnsubscribeRef.current();
+            roomUnsubscribeRef.current = null;
+        }
+
+        const checkBlockedAndExit = async () => {
+            const rid = normalizeRoomId(roomId);
+            let blockedRooms = [];
+            try {
+                blockedRooms = JSON.parse(
+                    (await AsyncStorage.getItem("blockedRooms")) || "[]"
+                );
+            } catch (e) { }
+
+            if (blockedRooms.includes(rid)) {
+                await battleManager.removeRoomListener(rid);
+                await battleManager.resetUserBattleState();
+                await clearBattleState();
+
+                if (!navigationInProgress.current) {
+                    navigationInProgress.current = true;
+                    router.replace("/user/home");
+                }
+                return true;
+            }
+            return false;
+        };
+
+        checkBlockedAndExit().then((isBlocked) => {
+            if (isBlocked) return;
+
+            const roomRef = ref(database, `rooms/${roomId}`);
+            const unsubscribe = onValue(
+                roomRef,
+                async (snapshot) => {
+                    const data = snapshot.val();
+
+                    const rid = normalizeRoomId(roomId);
+                    let blockedRooms = [];
+                    try {
+                        blockedRooms = JSON.parse(
+                            (await AsyncStorage.getItem("blockedRooms")) || "[]"
+                        );
+                    } catch (e) { }
+
+                    if (blockedRooms.includes(rid)) {
+                        unsubscribe();
+                        roomUnsubscribeRef.current = null;
+                        if (!navigationInProgress.current) {
+                            navigationInProgress.current = true;
+                            await clearBattleState();
+                            router.replace("/user/home");
+                        }
+                        return;
+                    }
+
+                    if (data && data.status === "playing" && data.players) {
+                        const currentUserInRoom =
+                            data.players[userId] && data.players[userId].connected !== false;
+
+                        if (!currentUserInRoom) {
+                            if (!navigationInProgress.current) {
+                                navigationInProgress.current = true;
+                                await clearBattleState();
+                                router.replace("/user/home");
+                            }
+                            return;
+                        }
+                    }
+
+                    if (!data) {
+                        if (!navigationInProgress.current) {
+                            navigationInProgress.current = true;
+                            unsubscribe();
+                            roomUnsubscribeRef.current = null;
+                            cleanupTimers();
+                            router.replace("/user/home");
+                        }
+                        return;
+                    }
+
+                    setRoomData(data);
+                    setNetworkError(false);
+
+                    if (
+                        data.status === "finished" &&
+                        !navigationInProgress.current
+                    ) {
+                        navigationInProgress.current = true;
+                        setIsLeaving(true);
+                        unsubscribe();
+                        roomUnsubscribeRef.current = null;
+
+                        const playerArray =
+                            data.results || calculatePlayerScores(data.players || {});
+
+                        cleanupTimers();
+                        try { battleManager.removeRoomListener(roomId as string); } catch (_) { }
+
+                        navigateToResultsWithAd({
+                            roomId: roomId as string,
+                            players: JSON.stringify(playerArray),
+                            totalQuestions: data.totalQuestions?.toString() || "25",
+                            currentUserId: userId,
+                            endReason: data.gameEndReason || "game_completed",
+                            battleMode: (paramBattleMode as string) || (data.matchmakingRoom ? "random" : "room"),
+                            isHost: data.hostId === userId ? "true" : "false",
+                        });
+                    }
+                },
+                (error) => {
+                    console.error("Database listener error:", error);
+                    setNetworkError(true);
+                    if (!navigationInProgress.current) {
+                        navigationInProgress.current = true;
+                        setTimeout(async () => {
+                            await clearBattleState();
+                            router.replace("/user/home");
+                        }, 2000);
+                    }
+                }
+            );
+            roomUnsubscribeRef.current = unsubscribe;
+        });
+
+        return () => {
+            if (roomUnsubscribeRef.current) {
+                roomUnsubscribeRef.current();
+                roomUnsubscribeRef.current = null;
+            }
+        };
+    }, [roomId, userId]); // Removed isLeaving — it caused stale closure + re-run loop
+
+    // NOTE: The "finished" status is handled exclusively by the onValue listener above.
+    // A separate useEffect watching roomData?.status was removed to prevent race conditions
+    // where both handlers fired simultaneously and competed over ads / navigation.
+
+    const otherWinnerAnnouncedRef = useRef(false);
+    const inputRef = useRef<TextInput>(null);
+
+    const navigationInProgress = useRef(false);
+
+    useEffect(() => {
+        if (!roomData?.players) return;
+
+        const winners = Object.entries(roomData.players)
+            .filter(([uid, p]) => (p as Player).winner === true)
+            .map(([uid]) => uid);
+
+        if (
+            winners.length > 0 &&
+            winners[0] !== userId &&
+            !otherWinnerAnnouncedRef.current
+        ) {
+            otherWinnerAnnouncedRef.current = true;
+        }
+    }, [roomData?.players, userId]);
+
+    useEffect(() => {
+        if (serverOffset === 0) return;
+        if (
+            roomData &&
+            roomData.status === "playing" &&
+            roomData.questionStartedAt &&
+            !roomData.questionTransition
+        ) {
+            cleanupTimers();
+            const startTime = roomData.questionStartedAt;
+            const timeLimit = roomData.questionTimeLimit || 15;
+            const updateTimer = () => {
+                const serverNow = Date.now() + serverOffset;
+                const elapsed = Math.floor((serverNow - startTime) / 1000);
+                const remaining = Math.max(0, timeLimit - elapsed);
+                setTimeLeft(remaining);
+                if (remaining === 0) {
+                    cleanupTimers();
+                    if (!timeExpiryHandled.current) {
+                        timeExpiryHandled.current = true;
+                        handleTimeExpiry();
+                    }
+                }
+            };
+            updateTimer();
+            timerRef.current = setInterval(updateTimer, 1000);
+        } else {
+            cleanupTimers();
+        }
+        return cleanupTimers;
+    }, [
+        roomData?.questionStartedAt,
+        roomData?.questionTransition,
+        roomData?.status,
+        cleanupTimers,
+        handleTimeExpiry,
+        serverOffset,
+    ]);
+
+    useEffect(() => {
+        if (!roomData?.questionTransition) {
+            const timer = setTimeout(() => {
+                inputRef.current?.focus();
+            }, 100);
+            return () => clearTimeout(timer);
+        }
+    }, [roomData?.currentQuestion, roomData?.questionTransition]);
+
+    // Cleanup on unmount
+    useEffect(() => {
+        return () => {
+            navigationInProgress.current = true; // Prevent any new navigation
+            cleanupTimers();
+
+            if (roomId && !isLeaving) {
+                try {
+                    battleManager.removeRoomListener(roomId as string);
+                    battleManager
+                        .updatePlayerConnection(roomId as string, false)
+                        .catch(() => { });
+                } catch (error) {
+                    console.error("Cleanup error:", error);
+                }
+            }
+
+            clearBattleState().catch(console.error);
+        };
+    }, [roomId, cleanupTimers, clearBattleState, isLeaving]);
+
+    const confirmLeave = useCallback(async () => {
+        if (isLeaving || navigationInProgress.current) {
+            return;
+        }
+
+        navigationInProgress.current = true;
+        setIsLeaving(true);
+        setShowLeaveModal(false);
+
+        // Clear all timers immediately
+        cleanupTimers();
+
+        try {
+            if (roomId) {
+                battleManager.removeRoomListener(roomId as string);
+            }
+
+            const results =
+                roomData?.status === "playing"
+                    ? await battleManager.leaveDuringBattle(roomId as string)
+                    : await battleManager.leaveRoom(roomId as string);
+
+            if (roomData?.status === "playing") {
+                // Show ad then go to results (same flow as natural battle end)
+                const params: Record<string, string> = {
+                    roomId: roomId as string,
+                    players: JSON.stringify(results ?? []),
+                    totalQuestions: (roomData?.totalQuestions ?? 0).toString(),
+                    currentUserId: userId as string,
+                    endReason: roomData?.hostId === userId ? "host_left" : "player_left",
+                    battleMode: (paramBattleMode as string) || (roomData?.matchmakingRoom ? "random" : "room"),
+                    isHost: (paramIsHost as string) || (roomData.hostId === userId ? "true" : "false"),
+                };
+                navigateToResultsWithAd(params);
+            } else {
+                await clearBattleState();
+                router.replace("/user/home");
+            }
+        } catch (error) {
+            console.error("[confirmLeave] error", error);
+            await clearBattleState();
+            router.replace("/user/home");
+        }
+    }, [isLeaving, roomId, roomData, userId, cleanupTimers, clearBattleState]);
+
+    useFocusEffect(
+        useCallback(() => {
+            const onBackPress = () => {
+                if (!isLeaving && !showLeaveModal && !navigationInProgress.current) {
+                    setShowLeaveModal(true);
+                }
+                return true;
+            };
+
+            const subscription = BackHandler.addEventListener(
+                "hardwareBackPress",
+                onBackPress
+            );
+
+            return () => subscription.remove();
+        }, [isLeaving, showLeaveModal])
+    );
+
+    const handleInputChange = async (text: string) => {
+        if (isAnswered || timeLeft <= 0 || roomData?.questionTransition || isProcessing) return;
+        const normalizedAnswer = text.trim().toLowerCase();
+        const currentQuestion = roomData?.questions?.[roomData.currentQuestion];
+        const normalizedCorrect = currentQuestion?.correctAnswer?.toLowerCase();
+
+        if (normalizedAnswer === normalizedCorrect) {
+            handleAnswerSubmit(text);
+        }
+        setUserAnswer(text);
+    };
+
+    const handleAnswerSubmit = async (answer: string) => {
+        if (!roomData?.questions || !userId || isAnswered || isProcessing) {
+            return;
+        }
+
+        const currentQuestion = roomData.questions[roomData.currentQuestion];
+        if (!currentQuestion) return;
+
+        const normalizedAnswer = answer.trim().toLowerCase();
+        const normalizedCorrect = currentQuestion.correctAnswer.toLowerCase();
+
+        // Immediate feedback for wrong answers
+        if (normalizedAnswer !== normalizedCorrect) {
+            await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+            setFeedback("❌ Wrong answer, try again");
+            setUserAnswer("");
+
+            // Clear feedback after 2 seconds
+            setTimeout(() => setFeedback(""), 2000);
+            return;
+        }
+
+        setIsProcessing(true);
+        try {
+            // Pass roomData to bypass network fetch! Instant submission.
+            const isFirstCorrect = await battleManager.submitAnswer(
+                roomId as string,
+                roomData.currentQuestion,
+                normalizedAnswer,
+                roomData
+            );
+            await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+
+            // Play appropriate sound
+            if (isFirstCorrect) {
+                await SoundManager.playSound("rightAnswerSoundEffect");
+            }
+
+            const pointsEarned = isFirstCorrect ? 1 : 0;
+
+            setIsAnswered(true);
+
+            // Clear feedback after showing for a while
+            setTimeout(() => setFeedback(""), 3000);
+        } catch (error) {
+            console.error("Answer submission error:", error);
+            setFeedback("❌ Error submitting answer. Please try again.");
+            setTimeout(() => setFeedback(""), 2000);
+        } finally {
+            setIsProcessing(false);
+        }
+    };
+
+    const calculatePlayerScores = (players: { [key: string]: Player }) => {
+        return Object.keys(players)
+            .map((id) => ({
+                userId: id,
+                username: players[id].username || players[id].name || "Unknown Player",
+                score: players[id].score || 0,
+                avatar: players[id].avatar || 0,
+                finalScore: players[id].score || 0,
+            }))
+            .sort((a, b) => b.score - a.score);
+    };
+
+    const getTimerColor = () => {
+        const percentage = timeLeft / 15;
+        if (percentage > 0.6) return "#10B981";
+        if (percentage > 0.3) return "#F59E0B";
+        return "#EF4444";
+    };
+
+    const renderProfileImages = () => {
+        if (!roomData?.players) return null;
+
+        const players = Object.entries(roomData.players || {}).map(
+            ([id, player]) => ({
+                id,
+                ...(player as Player),
+                avatar:
+                    typeof (player as Player).avatar === "number"
+                        ? (player as Player).avatar
+                        : parseInt((player as Player).avatar as string) || 0,
+            })
+        );
+
+        const elements = [];
+        players.forEach((player, index) => {
+            elements.push(
+                <View key={`player-${player.id}`} className="items-center">
+                    <View className="rounded-full bg-gray-300 items-center justify-center border-2 border-primary">
+                        <Image
+                            source={avatarImages(player.avatar)}
+                            className="w-full h-full rounded-full"
+                            style={{ width: 48, height: 48 }}
+                            resizeMode="cover"
+                        />
+                    </View>
+                    <Text className="text-xs mt-1 text-center max-w-16" numberOfLines={1}>
+                        {player.username || player.name}
+                        {player.id === userId ? " (You)" : ""}
+                    </Text>
+                    <Text className="text-xs text-center text-primary font-bold">
+                        {player.score || 0} pts
+                    </Text>
+                </View>
+            );
+
+            if (index < players.length - 1) {
+                elements.push(
+                    <View key={`sword-${index}`} className="items-center justify-center">
+                        <Image
+                            source={require("../../assets/icons/swords.png")}
+                            style={{ width: 20, height: 20 }}
+                            tintColor="#F05A2A"
+                        />
+                    </View>
+                );
+            }
+        });
+
+        return (
+            <View className="flex-row items-center justify-center space-x-2 mb-2">
+                {elements}
+            </View>
+        );
+    };
+
+    if (networkError) {
+        return (
+            <View className="flex-1 bg-primary justify-center items-center p-4">
+                <Text className="text-white text-xl mb-4 text-center">
+                    Network Error
+                </Text>
+                <Text className="text-gray-300 text-center mb-6">
+                    Please check your internet connection and try again.
+                </Text>
+                <TouchableOpacity
+                    className="bg-white px-6 py-3 rounded-xl"
+                    onPress={() => router.replace("/user/home")}
+                >
+                    <Text className="text-primary font-bold">Go Back</Text>
+                </TouchableOpacity>
+            </View>
+        );
+    }
+
+    // When we're leaving (voluntarily or battle ended), show a calm
+    // "loading results" screen instead of the raw bg-primary status spinner.
+    // The ad plays on top of this, then we navigate to results.
+    if (isLeaving) {
+        return (
+            <View className="flex-1 bg-primary justify-center items-center">
+                <ActivityIndicator size="large" color="white" />
+                <Text className="text-white mt-4 text-base font-semibold">
+                    Opening results...
+                </Text>
+            </View>
+        );
+    }
+
+    // IMPROVED LOADING CONDITION with timeout indicator
+    if (!roomData && !networkError) {
+        return (
+            <View className="flex-1 bg-primary justify-center items-center">
+                <ActivityIndicator size="large" color="white" />
+            </View>
+        );
+    }
+
+    if (roomData && roomData.status !== "playing" && !isLeaving) {
+        return (
+            <View className="flex-1 bg-primary justify-center items-center">
+                <ActivityIndicator size="large" color="white" />
+                <Text className="text-white mt-2 text-sm">
+                    Loading...
+                </Text>
+            </View>
+        );
+    }
+
+    if (!roomData?.questions || roomData.questions.length === 0) {
+        return (
+            <View className="flex-1 bg-primary justify-center items-center">
+                <ActivityIndicator size="large" color="white" />
+                <Text className="text-white mt-4">Loading questions...</Text>
+                <TouchableOpacity
+                    className="mt-4 bg-white px-4 py-2 rounded"
+                    onPress={() => router.push("/user/home")}
+                >
+                    <Text className="text-primary">Go Home</Text>
+                </TouchableOpacity>
+            </View>
+        );
+    }
+
+    if (
+        roomData.currentQuestion === undefined ||
+        roomData.currentQuestion === null
+    ) {
+        return (
+            <View className="flex-1 bg-primary justify-center items-center">
+                <ActivityIndicator size="large" color="white" />
+                <Text className="text-white mt-4">Preparing questions...</Text>
+            </View>
+        );
+    }
+
+    const questionsArray = roomData.questions ? roomData.questions : [];
+    const currentQuestion = questionsArray[roomData.currentQuestion];
+
+    if (!currentQuestion) {
+        return (
+            <View className="flex-1 bg-primary justify-center items-center">
+                <Text className="text-white text-xl">Loading next question...</Text>
+            </View>
+        );
+    }
+
+    return (
+        <View className="flex-1 bg-white">
+            <ImageBackground
+                source={require("../../assets/gradient.jpg")}
+                style={{ overflow: "hidden", marginTop: 20 }}
+            >
+                <View className="px-4 py-4">
+                    <View className="flex-row justify-between items-center">
+                        <Text className="text-white text-3xl font-black">
+                            Level {roomData?.currentLevel || 1}
+                        </Text>
+                        <View className="flex-row items-center gap-2">
+                            <View className="flex-row items-center bg-primary px-3 py-1 rounded-full">
+                                <Text className="text-white text-sm font-black">
+                                    {roomData?.players?.[userId!]?.score || 0} pts
+                                </Text>
+                            </View>
+                            <View className="flex-row items-center bg-blue-500 px-3 py-1 rounded-full">
+                                <Text className="text-white text-sm font-black">
+                                    Battle Mode
+                                </Text>
+                            </View>
+                            <TouchableOpacity onPress={() => setShowLeaveModal(true)}>
+                                <View className="flex-row items-center bg-red-500 px-3 py-1 rounded-full">
+                                    <Text className="text-white text-sm font-black">Leave</Text>
+                                </View>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                </View>
+            </ImageBackground>
+            <ScrollView className="flex-1 bg-white" keyboardShouldPersistTaps="handled" bounces={false}>
+                <View className="flex-1 p-2">
+                    <View className="flex-row justify-between items-center mb-2">
+                        <CircularProgress
+                            size={70}
+                            progress={
+                                (roomData?.currentQuestion + 1) / roomData?.totalQuestions
+                            }
+                            strokeWidth={8}
+                            color="#F97316"
+                            text={`${roomData?.currentQuestion + 1}/${roomData?.totalQuestions
+                                }`}
+                        />
+                        <View className="flex-1 ml-4">
+                            <View className="flex-row justify-between mb-1">
+                                <Text className="text-primary">Time Remaining:</Text>
+                                <Text className="text-primary font-bold">{timeLeft}s</Text>
+                            </View>
+                            <View className="bg-gray-300 h-4 rounded-full overflow-hidden">
+                                <View
+                                    className="h-full rounded-full transition-all duration-1000"
+                                    style={{
+                                        backgroundColor: getTimerColor(),
+                                        width: `${(timeLeft / 15) * 100}%`,
+                                    }}
+                                />
+                            </View>
+                        </View>
+                    </View>
+
+                    {renderProfileImages()}
+
+                    <View className="bg-white overflow-hidden rounded-2xl border border-black">
+                        <Text className="text-2xl font-black bg-light-orange px-2 py-6 text-custom-purple text-center">
+                            {currentQuestion?.question}
+                        </Text>
+                        <View className="p-5">
+                            <TextInput
+                                className={`bg-custom-gray p-4 py-2 rounded-xl text-xl text-center border ${isAnswered || timeLeft <= 0 || roomData.questionTransition || isProcessing ? 'opacity-50' : ''} border-gray-100`}
+                                ref={inputRef}
+                                value={userAnswer}
+                                onChangeText={handleInputChange}
+                                placeholder="Type Your Answer"
+                                placeholderTextColor="#555"
+                                keyboardType="numeric"
+                                editable={!isAnswered && timeLeft > 0 && !roomData.questionTransition && !isProcessing}
+                            />
+                            {feedback && (
+                                <Text className={`text-center mt-2 ${feedback.includes("✅") ? "text-green-500" : "text-red-500"}`}>
+                                    {feedback}
+                                </Text>
+                            )}
+                        </View>
+                    </View>
+
+                    {Object.values(roomData?.players || {}).map((player, index) => {
+                        const typedPlayer = player as Player;
+                        if (typedPlayer.winner) {
+                            return (
+                                <Text
+                                    key={`winner-${index}`}
+                                    className="text-green-500 text-center mt-4"
+                                >
+                                    🏆 {typedPlayer.username || typedPlayer.name} got it right!
+                                    (+4 pt)
+                                </Text>
+                            );
+                        }
+                        return null;
+                    })}
+
+                    {timeLeft === 0 && !roomData.questionTransition && (
+                        <View className="mt-3">
+                            {showBetterLuckMessage ? (
+                                <Text className="text-red-500 text-sm text-center font-semibold">
+
+                                </Text>
+                            ) : (
+                                <Text className="text-red-500 text-center">
+                                    Time's up! The correct answer was{" "}
+                                    {currentQuestion?.correctAnswer}.
+                                </Text>
+                            )}
+                        </View>
+                    )}
+
+                </View>
+            </ScrollView>
+            <LeaveConfirmationModal
+                visible={showLeaveModal}
+                onCancel={() => setShowLeaveModal(false)}
+                onConfirm={confirmLeave}
+            />
+        </View>
+    );
+}

@@ -1,0 +1,587 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { get, ref, set, update } from "firebase/database";
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  Alert,
+  Image,
+  Keyboard,
+  SafeAreaView,
+  ScrollView,
+  StatusBar,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { auth, database } from "../../firebase/firebaseConfig";
+import { ReferralHandler } from "../../utils/referralsHandler";
+
+// Define the user data interface
+interface UserData {
+  fullName: string;
+  username: string;
+  phoneNumber: string;
+  email: string | string[];
+  avatar: number;
+  isnewuser: boolean;
+  streak: number;
+  lastCompletionDate: any;
+  highestCompletedLevelCompleted: number;
+  levelsScores: any[];
+  referrals: number;
+  totalPoints: number;
+  xp: number;
+  highScore: number;
+  photoURL?: string;
+  providerId?: string;
+  createdAt?: string;
+}
+
+// Avatar options
+const avatarOptions = [
+  { id: 0, source: require("../../assets/avatars/avatar1.jpg") },
+  { id: 1, source: require("../../assets/avatars/avatar2.jpg") },
+  { id: 2, source: require("../../assets/avatars/avatar3.jpg") },
+  { id: 3, source: require("../../assets/avatars/avatar4.jpg") },
+  { id: 4, source: require("../../assets/avatars/avatar5.jpg") },
+  { id: 5, source: require("../../assets/avatars/avatar6.jpg") },
+];
+
+export default function RegisterScreen() {
+  const router = useRouter();
+  const params = useLocalSearchParams();
+  const { email, isGoogleUser, displayName, userId, isReturningUser } = params;
+
+  const [fullName, setFullName] = useState((displayName as string) || "");
+  const [username, setUsername] = useState("");
+  const [phoneNumber, setPhoneNumber] = useState("");
+  const [phoneError, setPhoneError] = useState("");
+  const [selectedAvatar, setSelectedAvatar] = useState(0);
+  const [referralCode, setReferralCode] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [usernameAvailable, setUsernameAvailable] = useState(true);
+  const [isReturningIncompleteUser, setIsReturningIncompleteUser] =
+    useState(false);
+
+  useEffect(() => {
+    const loadPendingReferralCode = async () => {
+      try {
+        // First check if referral code was passed in params (from signup/login)
+        const paramsReferralCode = Array.isArray(params.referralCode)
+          ? params.referralCode[0]
+          : params.referralCode;
+
+        if (paramsReferralCode && paramsReferralCode.trim() !== "") {
+          setReferralCode(paramsReferralCode.trim());
+          return;
+        }
+
+        // If no params referral code, check for pending one from deep links
+        const referralHandler = ReferralHandler.getInstance();
+        const pendingCode = await referralHandler.getPendingReferralCode();
+
+        if (pendingCode && !referralCode) {
+          setReferralCode(pendingCode);
+          await referralHandler.clearPendingReferralCode();
+        }
+      } catch (error) {
+        console.error("Error loading pending referral code:", error);
+      }
+    };
+
+    loadPendingReferralCode();
+  }, [params.referralCode]);
+
+  const [focusField, setFocusField] = useState(null);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  // **NEW: Load existing data for returning users**
+  useEffect(() => {
+    const loadExistingUserData = async () => {
+      if (isReturningUser === "true" && userId) {
+        setIsReturningIncompleteUser(true);
+
+        try {
+          const userIdToUse = Array.isArray(userId) ? userId[0] : userId;
+          const userRef = ref(database, `users/${userIdToUse}`);
+          const snapshot = await get(userRef);
+
+          if (snapshot.exists()) {
+            const userData = snapshot.val();
+
+            // Pre-fill form with existing data
+            if (userData.fullName && !fullName) setFullName(userData.fullName);
+            if (userData.username && !username) setUsername(userData.username);
+            if (userData.phoneNumber && !phoneNumber)
+              setPhoneNumber(userData.phoneNumber);
+            if (userData.avatar !== undefined)
+              setSelectedAvatar(userData.avatar);
+          }
+        } catch (error) {
+          console.error("Error loading existing user data:", error);
+        }
+      }
+    };
+
+    loadExistingUserData();
+  }, [isReturningUser, userId]);
+
+  // **SIMPLIFIED: Auth state check**
+  useEffect(() => {
+    const unsubscribe = auth.onAuthStateChanged((user) => {
+      if (!user) {
+        router.push("/login");
+      }
+      // If user exists, let them complete registration
+    });
+
+    return () => unsubscribe();
+  }, [router]);
+
+  useEffect(() => {
+    const keyboardShowListener = Keyboard.addListener(
+      "keyboardDidShow",
+      (e) => {
+        setKeyboardHeight(e.endCoordinates.height);
+      }
+    );
+    const keyboardHideListener = Keyboard.addListener("keyboardDidHide", () => {
+      setKeyboardHeight(0);
+    });
+
+    return () => {
+      keyboardShowListener?.remove();
+      keyboardHideListener?.remove();
+    };
+  }, []);
+
+  const validatePhoneNumber = useCallback(() => {
+    if (
+      !phoneNumber ||
+      phoneNumber.length > 11 ||
+      phoneNumber.length < 10 ||
+      !/^\d+$/.test(phoneNumber)
+    ) {
+      setPhoneError("Please enter a valid phone number (10 digits)");
+      return false;
+    }
+    setPhoneError("");
+    return true;
+  }, [phoneNumber]);
+
+  const findUserByUsername = useCallback(async (searchUsername) => {
+    if (!searchUsername) return null;
+
+    try {
+      const usersRef = ref(database, "users");
+      const snapshot = await get(usersRef);
+
+      if (!snapshot.exists()) return null;
+
+      let userData = null;
+      let userId = null;
+
+      snapshot.forEach((childSnapshot) => {
+        const user = childSnapshot.val();
+        if (
+          user.username &&
+          user.username.toLowerCase() === searchUsername.toLowerCase()
+        ) {
+          userData = user;
+          userId = childSnapshot.key;
+        }
+      });
+
+      if (!userData) return null;
+      return { userId, userData };
+    } catch (error) {
+      return null;
+    }
+  }, []);
+
+  const processReferral = useCallback(
+    async (referralUsername) => {
+      try {
+        // Prevent self-referral
+        if (username.toLowerCase() === referralUsername.toLowerCase()) {
+          return false;
+        }
+
+        const referrerResult = await findUserByUsername(
+          referralUsername.toLowerCase()
+        );
+
+        if (!referrerResult || !referrerResult.userData) {
+          return false;
+        }
+
+        const { userId: referrerId, userData: referrerData } = referrerResult;
+
+        // Update referrer's stats
+        const currentReferrals =
+          typeof referrerData.referrals === "number"
+            ? referrerData.referrals
+            : 0;
+        const updatedReferrals = currentReferrals + 1;
+
+        // Give 100 XP to referrer (upliner)
+        const referralXP = 100;
+        const currentXP =
+          typeof referrerData.xp === "number" ? referrerData.xp : 0;
+        const updatedXP = currentXP + referralXP;
+
+        const referrerRef = ref(database, `users/${referrerId}`);
+        await update(referrerRef, {
+          referrals: updatedReferrals,
+          xp: updatedXP,
+        });
+
+        return true;
+      } catch (error) {
+        return false;
+      }
+    },
+    [username, findUserByUsername]
+  );
+
+  const checkUsernameAvailability = useCallback(async () => {
+    if (!username) return;
+
+    try {
+      const usernameToCheck = username.toLowerCase();
+      const usersRef = ref(database, "users");
+      const snapshot = await get(usersRef);
+
+      if (!snapshot.exists()) {
+        setUsernameAvailable(true);
+        return true;
+      }
+
+      let isAvailable = true;
+      snapshot.forEach((childSnapshot) => {
+        const userData = childSnapshot.val();
+        if (
+          userData.username &&
+          userData.username.toLowerCase() === usernameToCheck
+        ) {
+          isAvailable = false;
+        }
+      });
+
+      setUsernameAvailable(isAvailable);
+      return isAvailable;
+    } catch (error) {
+      setUsernameAvailable(true);
+      return true;
+    }
+  }, [username]);
+
+  const handleUsernameChange = useCallback((value) => {
+    const sanitizedValue = value.replace(/[^a-zA-Z0-9]/g, "").slice(0, 15);
+    setUsername(sanitizedValue);
+  }, []);
+
+  // **NEW: Get appropriate header text**
+  const getHeaderText = () => {
+    if (isReturningIncompleteUser) {
+      return "Complete Your Profile";
+    }
+    return "Setup Your Profile";
+  };
+
+  // **NEW: Get appropriate button text**
+  const getButtonText = () => {
+    if (isReturningIncompleteUser) {
+      return isProcessing ? "Updating..." : "Complete Profile";
+    }
+    return isProcessing ? "Processing..." : "Complete Registration";
+  };
+
+  const handleRegister = useCallback(async () => {
+    if (isProcessing) return;
+
+    try {
+      setIsProcessing(true);
+      setErrorMessage("");
+
+      // Validation checks
+      if (!fullName || !username || !phoneNumber) {
+        setErrorMessage("All fields are required");
+        setIsProcessing(false);
+        return;
+      }
+
+      if (!usernameAvailable) {
+        setErrorMessage("Username is already taken");
+        setIsProcessing(false);
+        return;
+      }
+
+      if (!validatePhoneNumber()) {
+        setErrorMessage("Please correct the errors");
+        setIsProcessing(false);
+        return;
+      }
+
+      // Get current user ID
+      const currentUser = auth.currentUser;
+      const userIdToUse =
+        (Array.isArray(userId) ? userId[0] : userId) || currentUser?.uid;
+      if (!userIdToUse) {
+        console.error("No user ID available");
+        setErrorMessage("Authentication error. Please login again.");
+        router.push("/login");
+        return;
+      }
+
+      // Process referral if provided
+      let referralSuccess = false;
+      if (referralCode && referralCode.trim() !== "") {
+        referralSuccess = await processReferral(referralCode.trim());
+      }
+
+      // Create user data object with proper typing
+      const userData: UserData = {
+        fullName,
+        username: username.toLowerCase(),
+        phoneNumber,
+        email: (Array.isArray(email) ? email[0] : email) || "",
+        avatar: selectedAvatar,
+        isnewuser: false, // Mark registration as COMPLETE
+        streak: 0,
+        lastCompletionDate: null,
+        highestCompletedLevelCompleted: 0,
+        levelsScores: [],
+        referrals: 0,
+        totalPoints: 0,
+        xp: referralSuccess ? 5 : 0,
+        highScore: 0,
+      };
+
+      // If this is a Google user, preserve some Google-specific fields
+      if (isGoogleUser === "true") {
+        const userRef = ref(database, `users/${userIdToUse}`);
+        const existingSnapshot = await get(userRef);
+
+        if (existingSnapshot.exists()) {
+          const existingData = existingSnapshot.val();
+          // Preserve Google-specific fields
+          userData.photoURL = existingData.photoURL || "";
+          userData.providerId = existingData.providerId || "google.com";
+          userData.createdAt =
+            existingData.createdAt || new Date().toISOString();
+        }
+      }
+
+      // **IMPORTANT: Save complete user data**
+      const userRef = ref(database, `users/${userIdToUse}`);
+      await set(userRef, userData);
+
+      // Set last login time
+      await AsyncStorage.setItem("userData", JSON.stringify(userData));
+      await AsyncStorage.setItem("lastLogin", Date.now().toString());
+
+      // Show success message for returning users
+      if (isReturningIncompleteUser) {
+        Alert.alert(
+          "Profile Complete!",
+          "Welcome back! Your profile has been completed successfully.",
+          [{ text: "Continue", onPress: () => router.replace("/user/home") }]
+        );
+      } else {
+        router.replace("/user/home");
+      }
+    } catch (error) {
+      console.error("Registration failed:", error);
+      setErrorMessage(
+        `Registration failed: ${error.message || "Please try again."}`
+      );
+    } finally {
+      setIsProcessing(false);
+    }
+  }, [
+    isProcessing,
+    fullName,
+    username,
+    phoneNumber,
+    usernameAvailable,
+    validatePhoneNumber,
+    email,
+    selectedAvatar,
+    referralCode,
+    processReferral,
+    isGoogleUser,
+    router,
+    userId,
+    isReturningIncompleteUser,
+  ]);
+
+  return (
+    <SafeAreaView className="flex-1 bg-white">
+      <ScrollView
+        contentContainerStyle={{
+          flexGrow: 1,
+          justifyContent: "center",
+          alignItems: "center",
+          paddingHorizontal: 20,
+          paddingVertical: 40,
+          backgroundColor: "white",
+          paddingBottom: keyboardHeight > 0 ? keyboardHeight - 30 : 30,
+        }}
+        keyboardShouldPersistTaps="handled"
+      >
+        <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
+
+        <Text className="text-4xl text-black font-black text-center mb-4 font-['Poppins-Bold']">
+          {getHeaderText()}
+        </Text>
+
+        {/* Avatar Selection */}
+        <View className="mb-6 w-full">
+          <Text className="text-lg text-black font-semibold text-center mb-4 font-['Poppins-SemiBold']">
+            Choose your avatar
+          </Text>
+          <View className="flex-row flex-wrap justify-center">
+            {avatarOptions.map((avatar) => (
+              <TouchableOpacity
+                key={avatar.id}
+                onPress={() => setSelectedAvatar(avatar.id)}
+                className={`m-2 p-2 rounded-full border-2 ${selectedAvatar === avatar.id
+                    ? "border-primary"
+                    : "border-gray-300"
+                  }`}
+                activeOpacity={0.8}
+              >
+                <Image
+                  source={avatar.source}
+                  className="w-16 h-20 rounded-full"
+                  resizeMode="cover"
+                />
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+
+        {/* Name Input */}
+        <View className="mb-4 w-full">
+          <Text className="text-base text-black font-medium mb-2 font-['Poppins-Medium']">
+            Name
+          </Text>
+          <TextInput
+            className={`bg-gray-100 text-black py-4 px-5 rounded-xl mb-4 w-full text-base font-['Poppins-Regular'] ${focusField === "fullname" ? "border-2 border-primary" : ""
+              }`}
+            onFocus={() => setFocusField("fullname")}
+            onBlur={() => setFocusField(null)}
+            placeholder="Enter your full name"
+            placeholderTextColor="#6B7280"
+            onChangeText={setFullName}
+            value={fullName}
+            returnKeyType="next"
+            blurOnSubmit={false}
+          />
+        </View>
+
+        {/* Username Input */}
+        <View className="mb-4 w-full">
+          <View className="flex-row justify-between items-center mb-2">
+            <Text className="text-base text-black font-medium font-['Poppins-Medium']">
+              Username
+            </Text>
+            {username ? (
+              <Text
+                className={`text-sm font-medium font-['Poppins-Medium'] ${usernameAvailable ? "text-green-600" : "text-red-500"
+                  }`}
+              >
+                {usernameAvailable ? "Available" : "Taken"}
+              </Text>
+            ) : null}
+          </View>
+          <TextInput
+            className={`bg-gray-100 text-black py-4 px-5 rounded-xl mb-4 w-full text-base font-['Poppins-Regular'] ${focusField === "username" ? "border-2 border-primary" : ""
+              }`}
+            onFocus={() => setFocusField("username")}
+            onBlur={() => {
+              setFocusField(null);
+              checkUsernameAvailability();
+            }}
+            placeholder="Choose a username"
+            placeholderTextColor="#6B7280"
+            onChangeText={handleUsernameChange}
+            value={username}
+            returnKeyType="next"
+            blurOnSubmit={false}
+          />
+        </View>
+
+        {/* Phone Input */}
+        <View className="mb-4 w-full">
+          <Text className="text-base text-black font-medium mb-2 font-['Poppins-Medium']">
+            Phone
+          </Text>
+          <TextInput
+            className={`bg-gray-100 text-black py-4 px-5 rounded-xl mb-4 w-full text-base font-['Poppins-Regular'] ${focusField === "phonenumber" ? "border-2 border-primary" : ""
+              }`}
+            onFocus={() => setFocusField("phonenumber")}
+            onBlur={() => {
+              setFocusField(null);
+              validatePhoneNumber();
+            }}
+            placeholder="Enter your phone number"
+            placeholderTextColor="#6B7280"
+            keyboardType="numeric"
+            onChangeText={setPhoneNumber}
+            value={phoneNumber}
+            returnKeyType="next"
+            blurOnSubmit={false}
+          />
+          {phoneError ? (
+            <Text className="text-red-500 text-sm mt-1 font-['Poppins-Regular']">
+              {phoneError}
+            </Text>
+          ) : null}
+        </View>
+
+        {/* Referral Code Input */}
+        <View className="mb-6 w-full">
+          <Text className="text-base text-black font-medium mb-2 font-['Poppins-Medium']">
+            Referral Code (Optional)
+          </Text>
+          <TextInput
+            className={`bg-gray-100 text-black py-4 px-5 rounded-xl mb-4 w-full text-base font-['Poppins-Regular'] ${focusField === "refercode" ? "border-2 border-primary" : ""
+              }`}
+            onFocus={() => setFocusField("refercode")}
+            onBlur={() => setFocusField(null)}
+            placeholder="Enter friend's username"
+            placeholderTextColor="#6B7280"
+            onChangeText={setReferralCode}
+            value={referralCode}
+            returnKeyType="done"
+            onSubmitEditing={handleRegister}
+          />
+        </View>
+
+        {/* Error Message */}
+        {errorMessage ? (
+          <Text className="text-red-500 text-sm text-center font-['Poppins-Regular'] mb-4">
+            {errorMessage}
+          </Text>
+        ) : null}
+
+        {/* Continue Button */}
+        <TouchableOpacity
+          className={`bg-primary py-3 px-8 rounded-2xl items-center justify-center w-full ${isProcessing ? "opacity-70" : ""
+            }`}
+          onPress={handleRegister}
+          disabled={isProcessing}
+          activeOpacity={0.8}
+        >
+          <Text className="text-white text-xl font-bold font-['Poppins-SemiBold'] text-center">
+            {getButtonText()}
+          </Text>
+        </TouchableOpacity>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}

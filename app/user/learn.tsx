@@ -1,0 +1,1011 @@
+// app/user/learn.tsx
+import { FontAwesome } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
+import { get, ref } from "firebase/database";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Image,
+  ImageBackground,
+  Modal,
+  Platform,
+  ScrollView,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { BannerAd, BannerAdSize } from "react-native-google-mobile-ads";
+import YoutubePlayer from "react-native-youtube-iframe";
+import { auth, database } from "../../firebase/firebaseConfig";
+import { useAds } from "../../utils/adContext";
+import { adService, BANNER_AD_UNIT_ID } from "../../utils/adService";
+import { checkPremiumStatus, getSubscriptionDetails } from "../../utils/subscriptionUtils";
+
+// Config
+const AD_EVERY_N_VIDEOS = 3;
+const AD_EVERY_N_TOPIC_ROWS = 4;
+
+// Types
+type TabType = "videos" | "notes";
+type VideoListItem = Video | { type: "ad"; id: string };
+type TopicRowItem =
+  | { type: "topic-row"; id: string; topics: (StudyTopic | null)[] }
+  | { type: "ad"; id: string };
+
+interface Video {
+  id: string;
+  name: string;
+  description: string;
+  videoId: string;
+  timestamp?: number;
+  locked?: boolean;
+  lockType?: "free" | "ad" | "subscription";
+}
+
+interface StudyTopic {
+  id: string;
+  name: string;
+  icon: string;
+  order: number;
+  enabled: boolean;
+  showAnswers: boolean;
+  lockType: "free" | "ad" | "subscription";
+}
+
+interface StudyContent {
+  id: string;
+  topicId: string;
+  type: "excel" | "video";
+  title: string;
+  data?: any[][];
+  videoId?: string;
+  timestamp: number;
+}
+
+export default function LearnScreen() {
+  const router = useRouter();
+  const { showAds } = useAds();
+  const [activeTab, setActiveTab] = useState<TabType>("notes");
+
+  // Videos State
+  const [videos, setVideos] = useState<Video[]>([]);
+  const [filteredVideos, setFilteredVideos] = useState<Video[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [videosSectionLocked, setVideosSectionLocked] = useState(false);
+  const [userHasPremium, setUserHasPremium] = useState(false);
+  const [userHasVideoAccess, setUserHasVideoAccess] = useState(false);
+  const [unlockedVideoIds, setUnlockedVideoIds] = useState<Set<string>>(new Set());
+  const [adLoadingId, setAdLoadingId] = useState<string | null>(null);
+
+  // Notes State
+  const [studyTopics, setStudyTopics] = useState<StudyTopic[]>([]);
+  const [selectedTopic, setSelectedTopic] = useState<string | null>(null);
+  const [selectedTopicData, setSelectedTopicData] = useState<StudyTopic | null>(null);
+  const [studyContents, setStudyContents] = useState<StudyContent[]>([]);
+  const [showAnswers, setShowAnswers] = useState<Record<string, boolean>>({});
+  const [showAllAnswers, setShowAllAnswers] = useState(false);
+  const [loadingStudy, setLoadingStudy] = useState(false);
+  const [modalVisible, setModalVisible] = useState(false);
+
+  // Cache State
+  const [videosCache, setVideosCache] = useState<Video[] | null>(null);
+  const [lastVideosFetch, setLastVideosFetch] = useState<number>(0);
+  const [studyTopicsCache, setStudyTopicsCache] = useState<StudyTopic[] | null>(null);
+  const [lastTopicsFetch, setLastTopicsFetch] = useState<number>(0);
+  const [studyContentsCache, setStudyContentsCache] = useState<Record<string, StudyContent[]>>({});
+
+  const VIDEO_CACHE_DURATION = 10 * 60 * 1000;
+  const TOPICS_CACHE_DURATION = 15 * 60 * 1000;
+
+  // Ad-injected video list
+  const videoListWithAds = useMemo<VideoListItem[]>(() => {
+    const result: VideoListItem[] = [];
+    filteredVideos.forEach((video, index) => {
+      result.push(video);
+      if ((index + 1) % AD_EVERY_N_VIDEOS === 0) {
+        result.push({ type: "ad", id: `ad_after_${index}` });
+      }
+    });
+    return result;
+  }, [filteredVideos]);
+
+  // Ad-injected topic rows (2-col grid)
+  const topicListWithAds = useMemo<TopicRowItem[]>(() => {
+    const result: TopicRowItem[] = [];
+    for (let i = 0; i < studyTopics.length; i += 2) {
+      const rowIndex = Math.floor(i / 2);
+      result.push({
+        type: "topic-row",
+        id: `row_${rowIndex}`,
+        topics: [studyTopics[i], studyTopics[i + 1] || null],
+      });
+      if ((rowIndex + 1) % AD_EVERY_N_TOPIC_ROWS === 0) {
+        result.push({ type: "ad", id: `ad_after_row_${rowIndex}` });
+      }
+    }
+    return result;
+  }, [studyTopics]);
+
+  // Effects
+  useEffect(() => {
+    checkUserPremiumStatus();
+    if (activeTab === "videos") {
+      if (videos.length === 0) {
+        fetchVideosFromFirebase();
+      }
+      fetchVideosSectionLockStatus();
+    } else if (activeTab === "notes") {
+      setLoading(false);
+      if (studyTopics.length === 0) fetchStudyTopics();
+    }
+  }, [activeTab]);
+
+  // Auth / Premium
+  const checkUserPremiumStatus = async () => {
+    try {
+      const user = auth.currentUser;
+      if (!user) return;
+      const isPremium = await checkPremiumStatus(user.uid);
+      setUserHasPremium(isPremium);
+      if (isPremium) {
+        const details = await getSubscriptionDetails(user.uid);
+        // Only yearly plan subscribers get video section access
+        setUserHasVideoAccess(details?.duration === "yearly");
+      } else {
+        setUserHasVideoAccess(false);
+      }
+    } catch (error) {
+      console.error("Error checking premium status:", error);
+    }
+  };
+
+  // Firebase Fetchers
+  const fetchVideosFromFirebase = async () => {
+    try {
+      const now = Date.now();
+      if (videosCache && now - lastVideosFetch < VIDEO_CACHE_DURATION) {
+        setVideos(videosCache);
+        setFilteredVideos(videosCache);
+        setLoading(false);
+        return;
+      }
+      setLoading(true);
+      const videosSnapshot = await get(ref(database, "videos"));
+      if (videosSnapshot.exists()) {
+        const videosData = videosSnapshot.val();
+        const videoList: Video[] = Object.keys(videosData).map((key) => ({
+          id: key,
+          ...videosData[key],
+          lockType: videosData[key].lockType || "free",
+        }));
+        setVideos(videoList);
+        setFilteredVideos(videoList);
+        setVideosCache(videoList);
+        setLastVideosFetch(now);
+      } else {
+        setVideos([]);
+        setFilteredVideos([]);
+      }
+    } catch (error) {
+      console.error("Error fetching videos:", error);
+      setVideos([]);
+      setFilteredVideos([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchVideosSectionLockStatus = async () => {
+    try {
+      const snapshot = await get(ref(database, "videosSectionLocked"));
+      if (snapshot.exists()) setVideosSectionLocked(snapshot.val());
+    } catch (error) {
+      console.error("Error fetching lock status:", error);
+    }
+  };
+
+  const fetchStudyTopics = async () => {
+    try {
+      const now = Date.now();
+      if (studyTopicsCache && now - lastTopicsFetch < TOPICS_CACHE_DURATION) {
+        setStudyTopics(studyTopicsCache);
+        return;
+      }
+      const snapshot = await get(ref(database, "studyTopics"));
+      if (snapshot.exists()) {
+        const data = snapshot.val();
+        const topicsList: StudyTopic[] = Object.entries(data)
+          .map(([id, t]: [string, any]) => ({
+            id,
+            name: t.name || "",
+            icon: t.icon || "📚",
+            order: t.order || 0,
+            enabled: t.enabled !== false,
+            showAnswers: t.showAnswers !== false,
+            lockType: t.lockType || "free",
+          }))
+          .filter((topic) => topic.enabled)
+          .sort((a, b) => a.order - b.order);
+
+        setStudyTopics(topicsList);
+        setStudyTopicsCache(topicsList);
+        setLastTopicsFetch(now);
+      }
+    } catch (error) {
+      console.error("Error fetching study topics:", error);
+    }
+  };
+
+  const fetchStudyContents = async (topicId: string) => {
+    try {
+      const cachedContent = studyContentsCache[topicId];
+      if (cachedContent) {
+        setStudyContents(cachedContent);
+        return;
+      }
+
+      setLoadingStudy(true);
+      const snapshot = await get(ref(database, `studyContents/${topicId}`));
+
+      if (snapshot.exists()) {
+        const data = snapshot.val();
+        const contentsList: StudyContent[] = Object.entries(data)
+          .map(([id, c]: [string, any]) => ({
+            id,
+            topicId,
+            type: c.type,
+            title: c.title,
+            data: c.data,
+            videoId: c.videoId,
+            timestamp: c.timestamp,
+          }))
+          .sort((a, b) => a.timestamp - b.timestamp);
+
+        setStudyContents(contentsList);
+        setStudyContentsCache((prev) => ({ ...prev, [topicId]: contentsList }));
+      } else {
+        setStudyContents([]);
+      }
+    } catch (error) {
+      console.error("Error fetching study contents:", error);
+    } finally {
+      setLoadingStudy(false);
+    }
+  };
+
+  // Handlers
+  const handleSearch = useCallback(
+    (query: string) => {
+      setSearchQuery(query);
+      setFilteredVideos(
+        query === ""
+          ? videos
+          : videos.filter((v) => v.name.toLowerCase().includes(query.toLowerCase()))
+      );
+    },
+    [videos]
+  );
+
+  // Open topic modal — with ad/subscription gate
+  const openTopicModal = (topic: StudyTopic) => {
+    setSelectedTopic(topic.id);
+    setSelectedTopicData(topic);
+    setStudyContents([]);
+    setShowAnswers({});
+    setShowAllAnswers(topic.showAnswers);
+    fetchStudyContents(topic.id);
+    setModalVisible(true);
+  };
+
+  const handleTopicSelect = (topic: StudyTopic) => {
+    // Premium bypasses all locks
+    if (userHasPremium || topic.lockType === "free") {
+      openTopicModal(topic);
+      return;
+    }
+
+    if (topic.lockType === "subscription") {
+      Alert.alert(
+        "Premium Topic 👑",
+        `"${topic.name}" requires a premium subscription.`,
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Subscribe", onPress: () => router.push("/user/subscription") },
+        ]
+      );
+      return;
+    }
+    if (topic.lockType === "ad") {
+      Alert.alert(
+        "Watch Ad to Unlock 📺",
+        `Watch a short ad to access "${topic.name}".`,
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Watch Ad",
+            onPress: async () => {
+              setAdLoadingId(topic.id);
+              try {
+                await adService.showRewardedAd({
+                  onAdRewarded: () => {
+                    setAdLoadingId(null);
+                    openTopicModal(topic);
+                  },
+                  onAdError: () => {
+                    setAdLoadingId(null);
+                    Alert.alert(
+                      "Ad Not Available",
+                      "No ad available right now. Please try again later.",
+                      [{ text: "OK" }]
+                    );
+                  },
+                  onAdClosed: () => {
+                    setAdLoadingId(null);
+                  },
+                });
+              } catch {
+                setAdLoadingId(null);
+                Alert.alert("Error", "Could not load ad. Please try again.");
+              }
+            },
+          },
+        ]
+      );
+    }
+  };
+
+  const handleWatchAdForVideo = async (video: Video) => {
+    Alert.alert(
+      "Watch Ad to Unlock",
+      `Watch a short ad to unlock "${video.name}".`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Watch Ad",
+          onPress: async () => {
+            setAdLoadingId(video.id);
+            try {
+              await adService.showRewardedAd({
+                onAdRewarded: () => {
+                  setAdLoadingId(null);
+                  setUnlockedVideoIds((prev) => new Set([...prev, video.id]));
+                },
+                onAdError: () => {
+                  setAdLoadingId(null);
+                  Alert.alert(
+                    "Ad Not Available",
+                    "No ad available right now. Please try again later.",
+                    [{ text: "OK" }]
+                  );
+                },
+                onAdClosed: () => {
+                  setAdLoadingId(null);
+                },
+              });
+            } catch {
+              setAdLoadingId(null);
+              Alert.alert("Error", "Could not load ad. Please try again.");
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleCloseModal = () => {
+    setModalVisible(false);
+    setSelectedTopicData(null);
+  };
+
+  const toggleAllAnswers = () => {
+    const next = !showAllAnswers;
+    setShowAllAnswers(next);
+    const newState: Record<string, boolean> = {};
+    studyContents.forEach((c) => {
+      newState[c.id] = next;
+    });
+    setShowAnswers(newState);
+  };
+
+  const toggleAnswers = (contentId: string) => {
+    setShowAnswers((prev) => ({ ...prev, [contentId]: !prev[contentId] }));
+  };
+
+  const shouldLockVideos = videosSectionLocked && !userHasVideoAccess;
+
+  // Helpers
+  const getVideoLockState = (video: Video): "unlocked" | "ad" | "subscription" => {
+    if (userHasVideoAccess) return "unlocked";
+    if (unlockedVideoIds.has(video.id)) return "unlocked";
+    if (video.lockType === "ad") return "ad";
+    // Per-video explicitly locked → always subscription
+    if (video.locked === true || video.lockType === "subscription") return "subscription";
+    // Global section lock applies UNLESS admin explicitly set video as demo (locked === false)
+    if (videosSectionLocked && video.locked !== false) return "subscription";
+    return "unlocked";
+  };
+
+  // Render: Video player
+  const renderVideoContent = (item: Video) => {
+    if (Platform.OS === "web" || !item.videoId) {
+      return (
+        <View className="w-full aspect-video bg-gray-100 justify-center items-center rounded-xl border border-gray-200">
+          <FontAwesome name="youtube-play" size={48} color="#FF0000" />
+          <Text className="text-red-500 font-medium text-base mt-2">
+            {item.videoId ? "Watch on YouTube" : "No video available"}
+          </Text>
+        </View>
+      );
+    }
+    return (
+      <View className="w-full aspect-video overflow-hidden rounded-xl bg-black">
+        <YoutubePlayer
+          height={220}
+          play={false}
+          videoId={item.videoId}
+          onError={(error) => console.log("YouTube Player Error:", error)}
+        />
+      </View>
+    );
+  };
+
+  // Render: Video card
+  const renderVideoItem = ({ item }: { item: Video }) => {
+    const lockState = getVideoLockState(item);
+    const isLocked = lockState !== "unlocked";
+    const isThisLoading = adLoadingId === item.id;
+
+    return (
+      <View
+        className={`rounded-3xl p-4 mx-4 mb-4 shadow-sm border-2 ${isLocked ? "border-gray-300 bg-gray-50" : "border-orange-500 bg-white"
+          }`}
+      >
+        {/* Title row */}
+        <View className="flex-row items-center mb-2">
+          <Text
+            className={`flex-1 text-xl font-black text-center ${isLocked ? "text-gray-500" : "text-custom-purple"
+              }`}
+          >
+            {item.name}
+          </Text>
+
+          {/* Per-video lock badge */}
+          {lockState === "ad" && (
+            <View className="bg-light-orange px-3 py-1 rounded-full ml-2">
+              <Text className="text-xs font-bold text-orange-600">📺 AD</Text>
+            </View>
+          )}
+          {lockState === "subscription" && (
+            <View className="bg-purple-100 px-3 py-1 rounded-full ml-2">
+              <Text className="text-xs font-bold text-custom-purple">👑 YEARLY</Text>
+            </View>
+          )}
+        </View>
+
+        {item.description && (
+          <View
+            className={`rounded-2xl p-3 mb-3 border ${isLocked ? "bg-gray-100 border-gray-200" : "bg-light-orange border-orange-200"
+              }`}
+          >
+            <Text className="text-gray-700 text-sm leading-5">{item.description}</Text>
+          </View>
+        )}
+
+        <View className="w-full aspect-video rounded-xl overflow-hidden" style={{ position: 'relative' }}>
+
+          {/* Always render the actual player / thumbnail */}
+          {renderVideoContent(item)}
+
+          {/* Overlay only when locked */}
+          {isLocked && (
+            <View
+              style={{
+                position: 'absolute',
+                top: 0, left: 0, right: 0, bottom: 0,
+                backgroundColor: 'rgba(0,0,0,0.55)',
+                borderRadius: 12,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              {isThisLoading ? (
+                <ActivityIndicator size="large" color="#F97316" />
+              ) : (
+                <View style={{ alignItems: 'center', paddingHorizontal: 24 }}>
+                  <FontAwesome name="lock" size={40} color="#FFFFFF" />
+                  <Text style={{ color: '#FFFFFF', fontWeight: '600', fontSize: 15, marginTop: 10, textAlign: 'center' }}>
+                    {lockState === 'ad'
+                      ? 'Watch a short ad to unlock'
+                      : userHasPremium
+                        ? 'Videos are included with the Yearly plan'
+                        : 'This video is available on the Yearly Premium plan'}
+                  </Text>
+                  {lockState === 'ad' ? (
+                    <TouchableOpacity
+                      onPress={() => handleWatchAdForVideo(item)}
+                      style={{
+                        backgroundColor: '#F97316',
+                        borderRadius: 12,
+                        paddingHorizontal: 24,
+                        paddingVertical: 12,
+                        marginTop: 14,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <FontAwesome name="play-circle" size={16} color="white" />
+                      <Text style={{ color: 'white', fontWeight: 'bold', marginLeft: 8 }}>Watch Ad</Text>
+                    </TouchableOpacity>
+                  ) : (
+                    <TouchableOpacity
+                      onPress={() => router.push('/user/subscription')}
+                      style={{
+                        backgroundColor: '#7C3AED',
+                        borderRadius: 12,
+                        paddingHorizontal: 24,
+                        paddingVertical: 12,
+                        marginTop: 14,
+                      }}
+                    >
+                      <Text style={{ color: 'white', fontWeight: 'bold' }}>
+                        {userHasPremium ? 'Upgrade to Yearly' : 'Get Yearly Plan'}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              )}
+            </View>
+          )}
+        </View>
+      </View>
+    );
+  };
+
+  // Render: Video list item (video or banner ad)
+  const renderVideoListItem = ({ item }: { item: VideoListItem }) => {
+    if ("type" in item && item.type === "ad") {
+      if (!showAds) return null;
+      return (
+        <View className="items-center py-2 mx-4 mb-4">
+          <BannerAd
+            unitId={BANNER_AD_UNIT_ID!}
+            size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
+            requestOptions={{ requestNonPersonalizedAdsOnly: true }}
+          />
+        </View>
+      );
+    }
+    return renderVideoItem({ item: item as Video });
+  };
+
+  const renderTopicCard = (topic: StudyTopic | null) => {
+    if (!topic) return <View style={{ flex: 1, margin: 8 }} />;
+
+    const isLocked =
+      (topic.lockType === "ad" || topic.lockType === "subscription") && !userHasPremium;
+    const isThisLoading = adLoadingId === topic.id;
+
+    return (
+      <TouchableOpacity
+        key={topic.id}
+        onPress={() => handleTopicSelect(topic)}
+        activeOpacity={0.85}
+        disabled={isThisLoading}
+        style={{ flex: 1, margin: 8 }}
+        className="bg-white rounded-3xl overflow-hidden shadow-sm"
+      >
+        <View className="relative" style={{ height: 120 }}>
+
+          {/* Decorative circle — top right, partially clipped by overflow:hidden */}
+          <View
+            className={`absolute rounded-full ${isLocked ? "bg-gray-100" : "bg-light-orange"}`}
+            style={{ width: 120, height: 120, top: -28, right: -40 }}
+          />
+
+          {/* Icon block — top left */}
+          <View
+            className={`absolute rounded-full items-center justify-center ${isLocked ? "bg-gray-300" : "bg-primary"
+              }`}
+            style={{ width: 46, height: 46, top: 18, left: 18 }}
+          >
+            {isThisLoading ? (
+              <ActivityIndicator size="small" color="#fff" />
+            ) : isLocked ? (
+              <FontAwesome name="lock" size={18} color="#fff" />
+            ) : (
+              <Text style={{ fontSize: 22, lineHeight: 28, color: '#fff', fontWeight: '600' }}>{topic.icon}</Text>
+            )}
+
+          </View>
+        </View>
+
+        {/* ── Label zone ── */}
+        <View className="px-4 pb-4 pt-1">
+          <Text
+            className={`text-base font-extrabold leading-snug ${isLocked ? "text-gray-400" : "text-gray-900"
+              }`}
+            numberOfLines={2}
+          >
+            {topic.name}
+          </Text>
+
+          <View className="flex-row items-center mt-1 gap-1">
+            <Text
+              className={`text-sm font-semibold ${isLocked
+                ? topic.lockType === "subscription"
+                  ? "text-purple-400"
+                  : "text-primary opacity-50"
+                : "text-gray-400"
+                }`}
+            >
+              {isLocked
+                ? topic.lockType === "subscription"
+                  ? "👑 Premium"
+                  : "📺 Watch Ad"
+                : "Start"}
+            </Text>
+
+            {!isLocked && (
+              <Text className="text-primary text-sm font-bold">→</Text>
+            )}
+          </View>
+        </View>
+      </TouchableOpacity>
+    );
+  };
+
+  // Render: Topic row (2 cols) or banner ad
+  const renderTopicRow = ({ item }: { item: TopicRowItem }) => {
+    if (item.type === "ad") {
+      if (!showAds) return null;
+      return (
+        <View className="items-center py-3 px-2 mb-2">
+          <BannerAd
+            unitId={BANNER_AD_UNIT_ID!}
+            size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
+            requestOptions={{ requestNonPersonalizedAdsOnly: true }}
+          />
+        </View>
+      );
+    }
+    return (
+      <View className="flex-row px-2">
+        {renderTopicCard(item.topics[0])}
+        {renderTopicCard(item.topics[1])}
+      </View>
+    );
+  };
+
+  // Render: Study content item (inside modal)
+  const renderStudyContentItem = ({ item }: { item: StudyContent }) => {
+    if (item.type === "video" && item.videoId) {
+      return (
+        <View className="bg-white rounded-2xl p-4 mx-4 mb-4 shadow-sm border border-gray-100">
+          <Text className="text-lg font-bold text-gray-800 mb-2">{item.title}</Text>
+          <View className="w-full aspect-video overflow-hidden rounded-xl bg-black">
+            <YoutubePlayer
+              height={220}
+              play={false}
+              videoId={item.videoId}
+              onError={(error) => console.log("YouTube Player Error:", error)}
+            />
+          </View>
+        </View>
+      );
+    }
+
+    if (item.type === "excel" && item.data) {
+      const isAnswerVisible = showAnswers[item.id] ?? showAllAnswers;
+      return (
+        <View className="bg-white rounded-2xl p-4 mx-4 mb-4 shadow-sm border border-gray-100">
+          <Text className="text-lg font-bold text-gray-800 mb-3">{item.title}</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            <View>
+              {item.data.map((row, rowIndex) => (
+                <View key={rowIndex} style={{ flexDirection: "row" }}>
+                  {row.map((cell, cellIndex) => {
+                    const isAnswer = cellIndex === 1;
+                    const shouldHide = isAnswer && !isAnswerVisible;
+                    return (
+                      <View
+                        key={cellIndex}
+                        style={{
+                          width: cellIndex === 0 ? 200 : 160,
+                          paddingHorizontal: 12,
+                          paddingVertical: 10,
+                          backgroundColor: rowIndex === 0 ? "#FFF3E8" : "#FFFFFF",
+                          borderRightWidth: 1,
+                          borderBottomWidth: 1,
+                          borderLeftWidth: cellIndex === 0 ? 1 : 0,
+                          borderTopWidth: rowIndex === 0 ? 1 : 0,
+                          borderColor: "#D1D5DB",
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 13,
+                            fontWeight: rowIndex === 0 ? "700" : cellIndex === 0 ? "500" : "400",
+                            color:
+                              rowIndex === 0
+                                ? "#92400E"
+                                : cellIndex === 0
+                                  ? "#000000"
+                                  : "#4B5563",
+                          }}
+                        >
+                          {shouldHide ? "•••" : String(cell ?? "")}
+                        </Text>
+                      </View>
+                    );
+                  })}
+                </View>
+              ))}
+            </View>
+          </ScrollView>
+        </View>
+      );
+    }
+
+    return null;
+  };
+
+  // Empty states
+  const renderEmptyVideos = () => (
+    <View className="flex-1 justify-center items-center px-8 py-16">
+      <FontAwesome name="video-camera" size={64} color="#9CA3AF" />
+      <Text className="text-gray-600 text-lg font-semibold mt-4 text-center">
+        No videos found
+      </Text>
+      <Text className="text-gray-400 text-sm text-center mt-2">
+        {searchQuery
+          ? "Try adjusting your search terms"
+          : "No videos available at the moment"}
+      </Text>
+    </View>
+  );
+
+  const renderEmptyStudy = () => (
+    <View className="flex-1 justify-center items-center px-8 py-16">
+      <FontAwesome name="book" size={64} color="#9CA3AF" />
+      <Text className="text-gray-600 text-lg font-semibold mt-4 text-center">
+        No study materials yet
+      </Text>
+      <Text className="text-gray-400 text-sm text-center mt-2">
+        Content for this topic will appear here when added
+      </Text>
+    </View>
+  );
+
+  // Loading
+  if (loading) {
+    return (
+      <View className="flex-1 justify-center items-center bg-white">
+        <ActivityIndicator size="large" color="#F05A2A" />
+
+      </View>
+    );
+  }
+
+  // Render
+  return (
+    <View className="flex-1 bg-white">
+
+      {/* Header */}
+      <ImageBackground
+        source={require("../../assets/gradient.jpg")}
+        style={{ overflow: "hidden", marginTop: 20 }}
+      >
+        <View className="px-4 py-4">
+          <View className="flex-row justify-center items-center gap-2">
+            <Image
+              source={require("../../assets/icons/learn.png")}
+              style={{ width: 24, height: 24 }}
+              tintColor="#FF6B35"
+            />
+            <Text className="text-white text-3xl font-black">Learning</Text>
+            {userHasPremium && (
+              <View className="bg-yellow-500 px-2 py-1 rounded-full ml-2">
+                <Text className="text-white text-xs font-bold">
+                  {userHasVideoAccess ? "YEARLY" : "MONTHLY"}
+                </Text>
+              </View>
+            )}
+          </View>
+        </View>
+      </ImageBackground>
+
+      {/* Tab Switcher */}
+      <View className="flex-row px-4 py-4 gap-3">
+        <TouchableOpacity
+          className={`flex-1 py-3 px-5 rounded-3xl items-center ${activeTab === "videos" ? "bg-orange-500" : "bg-light-orange"
+            }`}
+          onPress={() => setActiveTab("videos")}
+        >
+          <Text
+            className={`text-base font-bold ${activeTab === "videos" ? "text-white" : "text-orange-500"
+              }`}
+          >
+            Videos
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          className={`flex-1 py-3 px-5 rounded-3xl items-center ${activeTab === "notes" ? "bg-orange-500" : "bg-light-orange"
+            }`}
+          onPress={() => setActiveTab("notes")}
+        >
+          <Text
+            className={`text-base font-bold ${activeTab === "notes" ? "text-white" : "text-orange-500"
+              }`}
+          >
+            Notes
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Videos Tab */}
+      {activeTab === "videos" && (
+        <>
+          {shouldLockVideos && (
+            <View className="mx-4 mb-3 bg-orange-50 border border-orange-300 rounded-2xl p-4 flex-row items-center gap-3">
+              <FontAwesome name="lock" size={18} color="#F97316" />
+              <View className="flex-1">
+                <Text className="text-orange-700 font-bold text-sm">Yearly Plan Required for Full Video Access</Text>
+                <Text className="text-orange-600 text-xs mt-0.5">
+                  Some videos are free to watch. Full video access is included with the Yearly Premium plan only.
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => router.push("/user/subscription")}
+                className="bg-orange-500 px-3 py-2 rounded-xl"
+              >
+                <Text className="text-white text-xs font-bold">Subscribe</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {/* Search Bar */}
+          <View className="mb-4 mx-4">
+            <View className="relative">
+              <FontAwesome
+                name="search"
+                size={18}
+                color="#9CA3AF"
+                style={{ position: "absolute", left: 16, top: 14, zIndex: 1 }}
+              />
+              <TextInput
+                className="bg-white text-black py-3 pl-12 pr-4 rounded-xl text-base border border-gray-200"
+                placeholder="Search videos by name"
+                placeholderTextColor="#6B7280"
+                value={searchQuery}
+                onChangeText={handleSearch}
+              />
+            </View>
+          </View>
+
+          {/* Video List */}
+          <FlatList
+            data={videoListWithAds}
+            keyExtractor={(item) => item.id}
+            renderItem={renderVideoListItem}
+            ListEmptyComponent={renderEmptyVideos}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{
+              paddingBottom: 20,
+              flexGrow: filteredVideos.length === 0 ? 1 : undefined,
+            }}
+          />
+        </>
+      )}
+
+      {/* Notes Tab */}
+      {activeTab === "notes" &&
+        (studyTopics.length === 0 ? (
+          <View className="flex-1 justify-center items-center px-8 py-16">
+            <FontAwesome name="book" size={64} color="#9CA3AF" />
+            <Text className="text-gray-500 text-lg font-semibold mt-4 text-center">
+              No topics available yet.
+            </Text>
+            <Text className="text-gray-400 text-sm text-center mt-2">Check back later!</Text>
+          </View>
+        ) : (
+          <FlatList
+            data={topicListWithAds}
+            keyExtractor={(item) => item.id}
+            renderItem={renderTopicRow}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{
+              paddingHorizontal: 8,
+              paddingBottom: 40,
+              paddingTop: 4,
+            }}
+            ListHeaderComponent={
+              <View className="items-center mb-8 px-4">
+                <View style={{ flexDirection: 'row', alignItems: 'center', width: '100%' }}>
+                  <View style={{ flex: 1, height: 2, backgroundColor: 'black' }} />
+                  <Text className="text-white bg-orange-500 rounded-2xl px-4 py-2 text-lg font-bold text-center mx-3">
+                    Choose Topic
+                  </Text>
+                  <View style={{ flex: 1, height: 2, backgroundColor: 'black' }} />
+                </View>
+              </View>
+            }
+          />
+        ))}
+
+      {/* Notes Full-Screen Modal */}
+      <Modal
+        visible={modalVisible}
+        animationType="slide"
+        presentationStyle="fullScreen"
+        onRequestClose={handleCloseModal}
+      >
+        <View className="flex-1 bg-white" style={{ paddingTop: Platform.OS === "ios" ? 50 : 28 }}>
+
+          {/* Modal Header */}
+          <ImageBackground
+            source={require("../../assets/gradient.jpg")}
+            style={{ overflow: "hidden" }}
+          >
+            <View className="px-4 py-4 flex-row items-center">
+              <TouchableOpacity
+                onPress={handleCloseModal}
+                className="w-10 h-10 items-center justify-center rounded-full bg-white/20"
+              >
+                <FontAwesome name="arrow-left" size={18} color="white" />
+              </TouchableOpacity>
+
+              <View className="flex-1 mx-3">
+                <Text
+                  className="text-white text-xl font-black text-center"
+                  numberOfLines={1}
+                >
+                  {selectedTopicData?.icon}{"  "}{selectedTopicData?.name}
+                </Text>
+              </View>
+
+              {selectedTopicData?.showAnswers ? (
+                <TouchableOpacity
+                  onPress={toggleAllAnswers}
+                  className="w-10 h-10 items-center justify-center rounded-full bg-white/20"
+                >
+                  <FontAwesome
+                    name={showAllAnswers ? "eye-slash" : "eye"}
+                    size={18}
+                    color="white"
+                  />
+                </TouchableOpacity>
+              ) : (
+                <View style={{ width: 40 }} />
+              )}
+            </View>
+          </ImageBackground>
+
+          {/* Modal Content */}
+          {loadingStudy ? (
+            <View className="flex-1 justify-center items-center">
+              <ActivityIndicator size="large" color="#F05A2A" />
+              <Text className="text-gray-500 mt-3 text-base">Opening study materials...</Text>
+            </View>
+          ) : (
+            <FlatList
+              data={studyContents}
+              keyExtractor={(item) => item.id}
+              renderItem={renderStudyContentItem}
+              ListEmptyComponent={renderEmptyStudy}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={{
+                paddingTop: 16,
+                paddingBottom: 48,
+                flexGrow: studyContents.length === 0 ? 1 : undefined,
+              }}
+            />
+          )}
+        </View>
+      </Modal>
+    </View>
+  );
+}

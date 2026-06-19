@@ -14,7 +14,6 @@
     }
   ],
   "react-native": {
-    "messaging_android_notification_channel_id": "default-v2",
-    "messaging_android_notification_color": "@color/notification_icon_color"
+    "messaging_android_notification_channel_id": "default-v2"
   }
 }

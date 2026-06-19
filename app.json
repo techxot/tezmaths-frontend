@@ -33,7 +33,7 @@
       "edgeToEdgeEnabled": true,
       "package": "com.tezmathsteam.tezmaths",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 32,
+      "versionCode": 33,
       "useNextNotificationsApi": true,
       "permissions": [
         "RECEIVE_BOOT_COMPLETED",
@@ -108,7 +108,8 @@
       "expo-notifications",
       "@react-native-community/datetimepicker",
       "@react-native-firebase/app",
-      "@react-native-firebase/messaging"
+      "@react-native-firebase/messaging",
+      "expo-asset"
     ],
     "experiments": {
       "typedRoutes": true
@@ -116,8 +117,9 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "e431cfce-3abe-493d-86ff-a026819b127f"
+        "projectId": ""
       }
-    }
+    },
+    "owner": "tezmathsteam"
   }
 }

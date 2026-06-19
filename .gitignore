@@ -40,3 +40,6 @@ app-example
 credentials/
 credentials.json
 *.jks
+
+# Firebase service account key (secret)
+firebase/service-key.json

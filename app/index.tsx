@@ -100,7 +100,7 @@ export default function WelcomeScreen() {
               userData.username &&
               userData.fullName &&
               userData.phoneNumber &&
-              userData.isnewuser === false
+              userData.isnewuser !== true
             );
 
             // Cache the registration status

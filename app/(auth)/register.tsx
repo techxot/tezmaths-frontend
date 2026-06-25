@@ -342,23 +342,35 @@ export default function RegisterScreen() {
         referralSuccess = await processReferral(referralCode.trim());
       }
 
-      // Create user data object with proper typing
-      const userData: UserData = {
+      // Create user data object — only profile fields that registration manages
+      const registrationData: any = {
         fullName,
         username: username.toLowerCase(),
         phoneNumber,
         email: (Array.isArray(email) ? email[0] : email) || "",
         avatar: selectedAvatar,
         isnewuser: false, // Mark registration as COMPLETE
-        streak: 0,
-        lastCompletionDate: null,
-        highestCompletedLevelCompleted: 0,
-        levelsScores: [],
-        referrals: 0,
-        totalPoints: 0,
-        xp: referralSuccess ? 5 : 0,
-        highScore: 0,
       };
+
+      // Only set these defaults for BRAND NEW users, not returning users
+      if (!isReturningIncompleteUser) {
+        registrationData.streak = 0;
+        registrationData.lastCompletionDate = null;
+        registrationData.highestCompletedLevelCompleted = 0;
+        registrationData.levelsScores = [];
+        registrationData.referrals = 0;
+        registrationData.totalPoints = 0;
+        registrationData.xp = referralSuccess ? 5 : 0;
+        registrationData.highScore = 0;
+      } else {
+        // For returning users, only update XP if referral succeeded
+        if (referralSuccess) {
+          const userRef = ref(database, `users/${userIdToUse}`);
+          const existingSnap = await get(userRef);
+          const existingXp = existingSnap.exists() ? (existingSnap.val().xp || 0) : 0;
+          registrationData.xp = existingXp + 5;
+        }
+      }
 
       // If this is a Google user, preserve some Google-specific fields
       if (isGoogleUser === "true") {
@@ -368,19 +380,22 @@ export default function RegisterScreen() {
         if (existingSnapshot.exists()) {
           const existingData = existingSnapshot.val();
           // Preserve Google-specific fields
-          userData.photoURL = existingData.photoURL || "";
-          userData.providerId = existingData.providerId || "google.com";
-          userData.createdAt =
+          registrationData.photoURL = existingData.photoURL || "";
+          registrationData.providerId = existingData.providerId || "google.com";
+          registrationData.createdAt =
             existingData.createdAt || new Date().toISOString();
         }
       }
 
-      // **IMPORTANT: Save complete user data**
+      // USE update() to MERGE — never overwrites existing progress fields
+      // (currentLevel, totalPoints, highScore, completedLevels, streak, etc. stay intact)
       const userRef = ref(database, `users/${userIdToUse}`);
-      await set(userRef, userData);
+      await update(userRef, registrationData);
 
-      // Set last login time
-      await AsyncStorage.setItem("userData", JSON.stringify(userData));
+      // Cache the full user data (read fresh after merge)
+      const freshSnap = await get(userRef);
+      const fullUserData = freshSnap.exists() ? freshSnap.val() : registrationData;
+      await AsyncStorage.setItem("userData", JSON.stringify(fullUserData));
       await AsyncStorage.setItem("lastLogin", Date.now().toString());
 
       // Show success message for returning users

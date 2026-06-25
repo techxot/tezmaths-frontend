@@ -1088,7 +1088,25 @@ export default function QuizScreen() {
     } catch (_) { }
   }, []);
 
+  // Track the last-initialized params to detect level transitions
+  const lastInitParamsRef = useRef<string>("");
+  const quizSessionActiveRef = useRef(false);
+
   const handleQuizInit = useCallback(async () => {
+    const currentParamsKey = `${params.level}_${params.reload || ''}_${params.isSelectedLevel}`;
+    const isNewLevelOrReload = lastInitParamsRef.current !== currentParamsKey;
+    
+    // If params changed (level transition / reload) → always re-init
+    if (!isNewLevelOrReload && quizSessionActiveRef.current) {
+      // Same params, session still active (either playing or showing results)
+      // Just restore focus and return — don't re-init
+      setIsScreenFocused(true);
+      return;
+    }
+
+    // Mark new session
+    lastInitParamsRef.current = currentParamsKey;
+    quizSessionActiveRef.current = true;
     setIsScreenFocused(true);
 
     const startTime =
@@ -1114,6 +1132,7 @@ export default function QuizScreen() {
     SoundManager.stopAllSounds();
   }, [
     params.isSelectedLevel, params.gameStartTime, params.accumulatedScore,
+    params.level, params.reload,
     resetQuizState, loadUserData, loadQuestions, loadReviveSettings,
   ]);
 
@@ -1123,9 +1142,10 @@ export default function QuizScreen() {
       handleQuizInit();
       return () => {
         setIsScreenFocused(false);
-        cleanupQuiz();
+        // Mark session inactive so re-entering the screen starts fresh
+        quizSessionActiveRef.current = false;
       };
-    }, [handleQuizInit, cleanupQuiz])
+    }, [handleQuizInit])
   );
 
 
@@ -1183,11 +1203,11 @@ export default function QuizScreen() {
 
   useEffect(() => {
     const backAction = () => {
+      // ALWAYS block back navigation on quiz screen — never allow accidental exit
       if (isQuizActive && isScreenFocused) {
         handleQuitQuiz();
-        return true;
       }
-      return false;
+      return true; // Always consume back press — prevents silent exit
     };
     const backHandler = BackHandler.addEventListener("hardwareBackPress", backAction);
     return () => backHandler.remove();

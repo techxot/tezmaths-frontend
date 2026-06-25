@@ -91,7 +91,7 @@ export default function SignUpScreen() {
 
   const handleUserRedirect = useCallback(
     async (user, userData) => {
-      if (userData.isnewuser === true || userData.isnewuser === undefined) {
+      if (userData.isnewuser === true) {
         router.push("/register");
         return;
       }
@@ -136,7 +136,7 @@ export default function SignUpScreen() {
           userData.username &&
           userData.fullName &&
           userData.phoneNumber &&
-          userData.isnewuser === false
+          userData.isnewuser !== true
         );
 
         if (isRegistrationComplete) {

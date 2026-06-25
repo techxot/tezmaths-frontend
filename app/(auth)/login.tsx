@@ -76,7 +76,7 @@ export default function LoginScreen() {
 
   const handleUserRedirect = useCallback(
     async (user, userData) => {
-      if (userData?.isnewuser === true || userData?.isnewuser === undefined) {
+      if (userData?.isnewuser === true) {
         const loginReferralCode = await AsyncStorage.getItem(
           "loginReferralCode"
         );
@@ -229,7 +229,7 @@ export default function LoginScreen() {
           userData.username &&
           userData.fullName &&
           userData.phoneNumber &&
-          userData.isnewuser === false
+          userData.isnewuser !== true
         );
 
         if (isRegistrationComplete) {

@@ -145,18 +145,15 @@ class ComputerOpponent {
                 return;
             }
 
-            const currentQuestion = room.questions?.[questionIndex];
-            if (!currentQuestion) {
-                return;
-            }
-
             const computerPlayer = room.players?.[this.userId];
             if (!computerPlayer) {
                 console.error(`[ComputerOpponent] Computer player not found in room`);
                 return;
             }
 
-            const isCorrect = currentQuestion.correctAnswer.toString().toLowerCase() === answer.toLowerCase();
+            // Use the questionData passed from scheduleAnswer (already has correctAnswer)
+            // This avoids fetching from roomQuestions node — zero extra bandwidth
+            const isCorrect = questionData.correctAnswer.toString().toLowerCase() === answer.toLowerCase();
 
             if (!isCorrect) {
                 await FB.updatePlayer(roomId, this.userId, {

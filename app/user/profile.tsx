@@ -5,13 +5,11 @@ import { useRouter } from "expo-router";
 import { signOut } from "firebase/auth";
 import {
   get,
-  limitToLast,
-  onValue,
-  orderByChild,
-  query,
   ref,
   update,
 } from "firebase/database";
+import UserListenerService from "../../utils/UserListenerService";
+import { API_URL } from "../../utils/apiConfig";
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -116,34 +114,46 @@ export default function ProfileScreen() {
         return;
       }
 
-      const higherScoresQuery = query(
-        ref(database, "users"),
-        orderByChild("highScore"),
-        limitToLast(1000)
+      const user = auth.currentUser;
+      if (!user) {
+        setUserRank(0);
+        return;
+      }
+
+      const idToken = await user.getIdToken();
+
+      const response = await fetch(`${API_URL}/api/leaderboard`, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+        },
+      });
+
+      if (!response.ok) {
+        console.error("[PROFILE] Leaderboard endpoint returned:", response.status);
+        setUserRank(0);
+        return;
+      }
+
+      const data = await response.json();
+      let rank = 0;
+
+      // Check if user is in the top 10 leaderboard array
+      const inTop10 = data.leaderboard?.find(
+        (entry: any) => entry.userId === currentUserId
       );
 
-      const snapshot = await get(higherScoresQuery);
-
-      if (snapshot.exists()) {
-        const users = Object.entries(snapshot.val())
-          .filter(([_, user]: [string, any]) => {
-            const email = user.email || "";
-            const username = (user.username || "").toLowerCase();
-            return email !== "tezmaths@admin.com" && username !== "admin";
-          })
-          .map(([id, user]: [string, any]) => ({
-            id,
-            highScore: user.highScore ?? 0,
-          }))
-          .sort((a, b) => b.highScore - a.highScore);
-
-        const rank = users.findIndex((u) => u.id === currentUserId) + 1;
-        const finalRank = rank > 0 ? rank : users.length + 1;
-
-        setUserRank(finalRank);
-        rankCacheRef.current = finalRank;
-        lastRankFetchRef.current = now;
+      if (inTop10) {
+        rank = inTop10.rank;
+      } else if (data.currentUser) {
+        // User is outside top 10 — use the currentUser field
+        rank = data.currentUser.rank;
       }
+
+      const finalRank = rank > 0 ? rank : 0;
+      setUserRank(finalRank);
+      rankCacheRef.current = finalRank;
+      lastRankFetchRef.current = now;
     } catch (error) {
       console.error("[PROFILE] Failed to fetch user rank:", error);
       setUserRank(0);
@@ -176,14 +186,12 @@ export default function ProfileScreen() {
     const userId = auth.currentUser?.uid;
     if (!userId) { setLoading(false); return; }
 
-    const userRef = ref(database, `users/${userId}`);
-    const unsubscribe = onValue(userRef, (snapshot) => {
-      if (snapshot.exists()) {
-        const data = snapshot.val();
-        const formattedData = formatUserData(data);
-        setUserData(formattedData);
-        AsyncStorage.setItem("userData", JSON.stringify(formattedData));
-      }
+    const service = UserListenerService.getInstance();
+    const unsubscribe = service.subscribe((data) => {
+      const formattedData = formatUserData(data);
+      setUserData(formattedData);
+      setLoading(false);
+      AsyncStorage.setItem("userData", JSON.stringify(formattedData));
     });
 
     return () => unsubscribe();
@@ -338,16 +346,51 @@ ${shareConfig.hashtags}`;
         // Clear uid-scoped progress caches for this user
         await AsyncStorage.removeItem(`userProgress_cache${userId}`);
         await AsyncStorage.removeItem(`userProgress_cacheTime${userId}`);
+
+        // Remove presence BEFORE signOut (auth is still valid here)
+        try {
+          const { removeUserPresence } = await import("../../utils/firebaseService");
+          await removeUserPresence(userId);
+        } catch (_) { }
       }
+
+      // Stop the centralized user listener before sign-out
+      UserListenerService.getInstance().stop();
+
+      // Clean up battleManager BEFORE signOut so presence removal has auth
+      try {
+        const { battleManager } = await import("../../utils/battleManager");
+        battleManager.cleanup();
+      } catch (_) { }
 
       await signOut(auth);
 
       try {
-        await GoogleSignin.revokeAccess();
         await GoogleSignin.signOut();
       } catch (googleError) { }
 
-      // Clear only user-specific keys — global quiz/practice caches survive
+      // Aggressive cache cleanup to free storage for next login
+      try {
+        const allKeys = await AsyncStorage.getAllKeys();
+        const disposableKeys = allKeys.filter(k =>
+          k.startsWith('quizCache_level_') ||
+          k.startsWith('battleState_') ||
+          k.startsWith('roomData_') ||
+          k.startsWith('playerData_') ||
+          k.startsWith('subscriptionCache_') ||
+          k.startsWith('subscriptionCacheTime_') ||
+          k.startsWith('userProgress_cache') ||
+          k.startsWith('userProgress_cacheTime') ||
+          k === 'preGeneratedQuestions' ||
+          k === 'cachedQuizzes' ||
+          k === 'quizzesCacheTime'
+        );
+        if (disposableKeys.length > 0) {
+          await AsyncStorage.multiRemove(disposableKeys);
+        }
+      } catch (_) { }
+
+      // Clear user-specific keys
       await AsyncStorage.multiRemove(USER_SPECIFIC_CACHE_KEYS);
 
       // Clear in-memory user data — quiz question pools are kept (global, reusable)
@@ -480,7 +523,7 @@ ${shareConfig.hashtags}`;
               </View>
               <View className="items-center">
                 <Text className="text-2xl font-black text-custom-purple">
-                  #{userRank > 0 ? (userRank) : "..."}
+                  #{userRank > 0 ? (userRank) : "—"}
                 </Text>
                 <Text className="text-custom-purple text-lg">Ranking</Text>
               </View>

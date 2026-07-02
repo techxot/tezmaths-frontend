@@ -1,6 +1,5 @@
 import { FontAwesome } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { onValue, ref } from "firebase/database";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -12,9 +11,9 @@ import {
   View,
 } from "react-native";
 import { BannerAd, BannerAdSize } from "react-native-google-mobile-ads";
-import { auth, database } from "../../firebase/firebaseConfig";
 import { BANNER_AD_UNIT_ID } from "../../utils/adService";
 import { useAds } from "../../utils/adContext";
+import UserListenerService from "../../utils/UserListenerService";
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
@@ -72,35 +71,29 @@ export default function Achievements() {
   }, [router]);
 
   useEffect(() => {
-    const userId = auth.currentUser?.uid;
-    if (!userId) return;
+    const service = UserListenerService.getInstance();
+    const unsubscribe = service.subscribe((data) => {
+      setUserData(data);
 
-    const userRef = ref(database, `users/${userId}`);
-    const unsubscribe = onValue(userRef, (snapshot) => {
-      if (snapshot.exists()) {
-        const data = snapshot.val();
-        setUserData(data);
+      const progress: any = {};
+      ACHIEVEMENTS.forEach((achievement) => {
+        if (achievement.type === 'level') {
+          const completedLevelsCount = data.completedLevels
+            ? Object.values(data.completedLevels).filter((level: any) => level === true).length
+            : 0;
+          progress[achievement.id] = Math.min(100, (completedLevelsCount / achievement.value) * 100);
+        } else if (achievement.type === 'score') {
+          progress[achievement.id] = Math.min(100, ((data?.totalPoints || 0) / achievement.value) * 100);
+        } else if (achievement.type === 'streak') {
+          progress[achievement.id] = Math.min(100, ((data?.streak || 0) / achievement.value) * 100);
+        }
+      });
 
-        const progress: any = {};
-        ACHIEVEMENTS.forEach((achievement) => {
-          if (achievement.type === 'level') {
-            const completedLevelsCount = data.completedLevels
-              ? Object.values(data.completedLevels).filter((level) => level === true).length
-              : 0;
-            progress[achievement.id] = Math.min(100, (completedLevelsCount / achievement.value) * 100);
-          } else if (achievement.type === 'score') {
-            progress[achievement.id] = Math.min(100, ((data?.totalPoints || 0) / achievement.value) * 100);
-          } else if (achievement.type === 'streak') {
-            progress[achievement.id] = Math.min(100, ((data?.streak || 0) / achievement.value) * 100);
-          }
-        });
-
-        setProgressData(progress);
-      }
+      setProgressData(progress);
       setLoading(false);
     });
 
-    return () => unsubscribe();
+    return unsubscribe;
   }, []);
 
   // ─── Build list with injected ads ──────────────────────────────────────────

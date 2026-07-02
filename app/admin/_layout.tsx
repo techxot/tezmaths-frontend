@@ -16,6 +16,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { auth } from "../../firebase/firebaseConfig";
+import UserListenerService from "../../utils/UserListenerService";
 
 const ACTIVE_COLOR = "#F97316";
 
@@ -147,6 +148,7 @@ export default function AdminTabsLayout() {
 
   const handleLogout = async () => {
     try {
+      UserListenerService.getInstance().stop();
       await signOut(auth);
       router.replace("/login");
     } catch (error) {

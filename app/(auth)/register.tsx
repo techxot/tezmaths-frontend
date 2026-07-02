@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { get, ref, set, update } from "firebase/database";
+import { get, ref, update } from "firebase/database";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   Alert,
@@ -16,6 +16,10 @@ import {
 } from "react-native";
 import { auth, database } from "../../firebase/firebaseConfig";
 import { ReferralHandler } from "../../utils/referralsHandler";
+import {
+  checkUsernameAvailability as checkUsernameAvailabilityService,
+  buildRegistrationUpdate,
+} from "../../utils/usernameService";
 
 // Define the user data interface
 interface UserData {
@@ -250,26 +254,7 @@ export default function RegisterScreen() {
     if (!username) return;
 
     try {
-      const usernameToCheck = username.toLowerCase();
-      const usersRef = ref(database, "users");
-      const snapshot = await get(usersRef);
-
-      if (!snapshot.exists()) {
-        setUsernameAvailable(true);
-        return true;
-      }
-
-      let isAvailable = true;
-      snapshot.forEach((childSnapshot) => {
-        const userData = childSnapshot.val();
-        if (
-          userData.username &&
-          userData.username.toLowerCase() === usernameToCheck
-        ) {
-          isAvailable = false;
-        }
-      });
-
+      const isAvailable = await checkUsernameAvailabilityService(username);
       setUsernameAvailable(isAvailable);
       return isAvailable;
     } catch (error) {
@@ -343,9 +328,9 @@ export default function RegisterScreen() {
       }
 
       // Create user data object — only profile fields that registration manages
+      // Note: username is handled by buildRegistrationUpdate (writes to both users/{uid}/username and usernames/{normalized})
       const registrationData: any = {
         fullName,
-        username: username.toLowerCase(),
         phoneNumber,
         email: (Array.isArray(email) ? email[0] : email) || "",
         avatar: selectedAvatar,
@@ -387,12 +372,16 @@ export default function RegisterScreen() {
         }
       }
 
-      // USE update() to MERGE — never overwrites existing progress fields
-      // (currentLevel, totalPoints, highScore, completedLevels, streak, etc. stay intact)
-      const userRef = ref(database, `users/${userIdToUse}`);
-      await update(userRef, registrationData);
+      // USE multi-path update to atomically write to both users/{userId} and usernames/{normalized}
+      const registrationUpdates = buildRegistrationUpdate(
+        userIdToUse,
+        username,
+        registrationData
+      );
+      await update(ref(database), registrationUpdates);
 
       // Cache the full user data (read fresh after merge)
+      const userRef = ref(database, `users/${userIdToUse}`);
       const freshSnap = await get(userRef);
       const fullUserData = freshSnap.exists() ? freshSnap.val() : registrationData;
       await AsyncStorage.setItem("userData", JSON.stringify(fullUserData));

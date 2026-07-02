@@ -11,6 +11,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Appearance, Image, Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { auth } from "../firebase/firebaseConfig";
 import { DataManager } from "../utils/DataManager";
+import UserListenerService from "../utils/UserListenerService";
 import { ReferralHandler } from "../utils/referralsHandler";
 import {
   CURRENT_ANDROID_VERSION_CODE,
@@ -43,6 +44,37 @@ export default function RootLayout() {
 
     const boot = async () => {
       try {
+        // Aggressive cache cleanup to prevent SQLITE_FULL on low-storage devices.
+        // Clears ALL non-essential cached data on every boot — ensures space for auth tokens.
+        try {
+          const allKeys = await AsyncStorage.getAllKeys();
+          const disposableKeys = allKeys.filter(k =>
+            k.startsWith('quizCache_level_') ||
+            k.startsWith('battleState_') ||
+            k.startsWith('roomData_') ||
+            k.startsWith('playerData_') ||
+            k.startsWith('subscriptionCache_') ||
+            k.startsWith('subscriptionCacheTime_') ||
+            k.startsWith('userProgress_cache') ||
+            k.startsWith('userProgress_cacheTime') ||
+            k === 'preGeneratedQuestions' ||
+            k === 'cachedQuizzes' ||
+            k === 'quizzesCacheTime'
+          );
+
+          if (disposableKeys.length > 0) {
+            await AsyncStorage.multiRemove(disposableKeys);
+          }
+
+          // Trim blockedRooms to last 10 entries
+          try {
+            const blocked = JSON.parse(await AsyncStorage.getItem('blockedRooms') || '[]');
+            if (blocked.length > 10) {
+              await AsyncStorage.setItem('blockedRooms', JSON.stringify(blocked.slice(-10)));
+            }
+          } catch (_) { }
+        } catch (_) { }
+
         await Promise.race([
           Font.loadAsync({
             "Poppins-Bold": require("../assets/fonts/Poppins-Bold.ttf"),
@@ -138,6 +170,11 @@ export default function RootLayout() {
 
         if (user) {
           await AsyncStorage.setItem("lastLoggedInUid", user.uid);
+          // Start the centralized user listener for this authenticated session
+          UserListenerService.getInstance().start(user.uid);
+        } else {
+          // User signed out — detach the centralized user listener
+          UserListenerService.getInstance().stop();
         }
       } catch (_) { }
       finally {
@@ -158,6 +195,7 @@ export default function RootLayout() {
       mounted = false;
       clearTimeout(authTimeoutId);
       unsubscribeAuth();
+      UserListenerService.getInstance().stop();
       linkSub?.remove();
     };
   }, []);

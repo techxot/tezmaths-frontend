@@ -797,12 +797,13 @@ export default function PracticeSession() {
           SoundManager.stopAllSounds().catch(console.error);
           SoundManager.playSound("levelTransitionSound").catch(console.error);
           setTimeout(() => {
-            router.replace({
-              pathname: '/user/practice-session',
-              params: {
-                topicId, topicName, topicSymbol,
-                duration: duration.toString(),
-                level: (currentLevel + 1).toString(),
+            requestAnimationFrame(() => {
+              router.replace({
+                pathname: '/user/practice-session',
+                params: {
+                  topicId, topicName, topicSymbol,
+                  duration: duration.toString(),
+                  level: (currentLevel + 1).toString(),
                 reload: Date.now().toString(),
                 completedLevels: JSON.stringify(completedLevels),
                 remainingTime: remainingTimeRef.current.toString(),
@@ -811,6 +812,7 @@ export default function PracticeSession() {
                   sessionQuestionsAttemptedRef.current + (currentQuestionIndexRef.current + 1)
                 ).toString(),
               },
+              });
             });
           }, 300);
 
@@ -827,20 +829,22 @@ export default function PracticeSession() {
         setIsQuizActive(false);
         isQuizActiveRef.current = false;
         setTimeout(() => {
-          router.replace({
-            pathname: '/user/practice-session',
-            params: {
-              topicId, topicName, topicSymbol,
-              duration: duration.toString(),
-              level: (currentLevel + 1).toString(),
-              reload: Date.now().toString(),
-              completedLevels: JSON.stringify(completedLevels),
-              remainingTime: remainingTimeRef.current.toString(),
-              // Pass cumulative session questions count to next level
-              sessionQuestionsAttempted: (
-                sessionQuestionsAttemptedRef.current + (currentQuestionIndexRef.current + 1)
-              ).toString(),
-            },
+          requestAnimationFrame(() => {
+            router.replace({
+              pathname: '/user/practice-session',
+              params: {
+                topicId, topicName, topicSymbol,
+                duration: duration.toString(),
+                level: (currentLevel + 1).toString(),
+                reload: Date.now().toString(),
+                completedLevels: JSON.stringify(completedLevels),
+                remainingTime: remainingTimeRef.current.toString(),
+                // Pass cumulative session questions count to next level
+                sessionQuestionsAttempted: (
+                  sessionQuestionsAttemptedRef.current + (currentQuestionIndexRef.current + 1)
+                ).toString(),
+              },
+            });
           });
         }, 300);
       } else {
@@ -1007,13 +1011,18 @@ export default function PracticeSession() {
   //         <Text className="text-gray-600 mt-4 font-bold text-lg">
   //           Loading questions...
   //         </Text>
-  //       </View>
-  //     </SafeAreaView>
-  //   );
-  // }
+  // Show loading state while questions are being fetched
+  if (loading) {
+    return (
+      <View className="flex-1 bg-white justify-center items-center">
+        <ActivityIndicator size="large" color="#F97316" />
+        <Text className="text-gray-600 mt-3">Loading questions...</Text>
+      </View>
+    );
+  }
 
   const currentQuestion = questions[currentQuestionIndex];
-  const progress = (currentQuestionIndex + 1) / questions.length;
+  const progress = questions.length > 0 ? (currentQuestionIndex + 1) / questions.length : 0;
 
   if (!loading && !currentQuestion) return null;
 

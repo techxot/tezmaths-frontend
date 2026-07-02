@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import ComputerOpponent from "./computerOpponent";
 import * as FB from "./firebaseService";
+import { getQuizzesForLevels } from "./QuizCacheService";
 import { updateUserStreak } from "./streakManager";
 
 // ─── Subscription flag ────────────────────────────────────────────────────────
@@ -436,9 +437,30 @@ export class BattleManager {
         }
 
         try {
-            const { data: quizzesData, exists } = await FB.getQuizzes();
+            // Build the array of levels to fetch
+            const levels = [];
+            for (let l = startLevel; l <= maxLevels; l++) {
+                levels.push(l);
+            }
 
-            if (!exists || !quizzesData) {
+            // Use QuizCacheService for level-based queries with caching
+            const quizzesByLevel = await getQuizzesForLevels(levels);
+
+            // Convert Map to flat object for processQuizData compatibility
+            let hasData = false;
+            const quizzesData = {};
+            let idx = 0;
+            for (const [level, quizzes] of quizzesByLevel.entries()) {
+                if (quizzes && quizzes.length > 0) {
+                    hasData = true;
+                    for (const quiz of quizzes) {
+                        quizzesData[idx] = quiz;
+                        idx++;
+                    }
+                }
+            }
+
+            if (!hasData) {
                 const fallbackQuestions = generateFallbackQuestions(
                     FIXED_NUMBER_OF_QUESTIONS,
                 );
@@ -629,7 +651,6 @@ export class BattleManager {
             const playerData = createPlayerData({ ...userData, userId });
 
             await FB.addPlayerToRoom(roomId, userId, playerData);
-            await FB.updateRoom(roomId, {});
 
             return { roomId, roomData };
         } catch (error) {
@@ -742,10 +763,8 @@ export class BattleManager {
             const remainingPlayers = Object.keys(roomData.players || {}).filter(
                 (id) => id !== userId,
             );
-            if (remainingPlayers.length === 0) {
+            if (remainingPlayers.length === 0 && userId === roomData.hostId) {
                 await this.cleanupRoom(roomId, "no_players_left");
-            } else {
-                await FB.updateRoom(roomId, {});
             }
         } catch (error) {
             console.error("[leaveRoom] Error:", error);
@@ -828,17 +847,19 @@ export class BattleManager {
                 const playerArray = calculatePlayerScores(roomData.players);
                 const endReason = isHost ? "host_left" : "insufficient_players";
 
-                await FB.updateRoom(roomId, {
-                    status: "finished",
-                    results: playerArray,
-                    gameEndReason: endReason,
-                    finishedAt: FB.serverTime(),
-                });
+                if (isHost) {
+                    await FB.updateRoom(roomId, {
+                        status: "finished",
+                        results: playerArray,
+                        gameEndReason: endReason,
+                        finishedAt: FB.serverTime(),
+                    });
+                }
 
                 return playerArray;
             }
 
-            await FB.updateRoom(roomId, {});
+            await FB.removePlayer(roomId, userId);
             return [];
         } catch (error) {
             console.error("[leaveDuringBattle] Error:", error);
@@ -1010,10 +1031,12 @@ export class BattleManager {
                 playerResets[`players/${pid}/inBattle`] = true;
             });
 
+            // Write questions to separate node (keeps room listener lightweight)
+            await FB.setRoomQuestions(roomId, questionData.questions);
+
             await FB.updateRoom(roomId, {
                 ...playerResets,
                 status: "playing",
-                questions: questionData.questions,
                 currentQuestion: 0,
                 currentLevel: 1,
                 totalQuestions: FIXED_NUMBER_OF_QUESTIONS,
@@ -1224,6 +1247,12 @@ export class BattleManager {
             const playerUpdates = createBattlePlayerUpdates(room.players);
             const battleData = createBattleInitData(questionData, now);
 
+            // Write questions to separate node (keeps room listener lightweight)
+            await FB.setRoomQuestions(roomId, questionData.questions);
+
+            // Remove questions from room update — they live in roomQuestions/{roomId} now
+            delete battleData.questions;
+
             await FB.updateRoom(roomId, {
                 ...battleData,
                 ...playerUpdates,
@@ -1241,7 +1270,7 @@ export class BattleManager {
         }
     }
 
-    async submitAnswer(roomId, questionIndex, userAnswer, localRoomData = null) {
+    async submitAnswer(roomId, questionIndex, userAnswer, localRoomData = null, currentQuestion = null) {
         try {
             const userId = this.userId || await FB.getCurrentUserId();
             let room = localRoomData;
@@ -1257,11 +1286,12 @@ export class BattleManager {
                 return false;
             }
 
-            const currentQuestion = room.questions[questionIndex];
-            if (!currentQuestion) return false;
+            // Use passed currentQuestion, fall back to room.questions for backward compat
+            const question = currentQuestion || (room.questions && room.questions[questionIndex]);
+            if (!question) return false;
 
             const currentPlayer = room.players[userId] || {};
-            const isCorrect = currentQuestion.correctAnswer.toLowerCase() === userAnswer.toLowerCase();
+            const isCorrect = question.correctAnswer.toLowerCase() === userAnswer.toLowerCase();
 
             if (!isCorrect) {
                 // Do not await to avoid blocking UI!
@@ -1312,7 +1342,7 @@ export class BattleManager {
         }
     }
 
-    async moveToNextQuestion(roomId, localRoomData = null) {
+    async moveToNextQuestion(roomId, localRoomData = null, battleQuestions = null) {
         try {
             let roomData = localRoomData;
             if (!roomData) {
@@ -1327,9 +1357,20 @@ export class BattleManager {
             const nextIndex = roomData.currentQuestion + 1;
             const now = Date.now();
 
-            const questionsArray = Array.isArray(roomData.questions)
-                ? roomData.questions
-                : Object.values(roomData.questions || {});
+            // Use passed battleQuestions, fall back to room.questions for backward compat
+            let questionsArray = battleQuestions;
+            if (!questionsArray || questionsArray.length === 0) {
+                questionsArray = Array.isArray(roomData.questions)
+                    ? roomData.questions
+                    : Object.values(roomData.questions || {});
+            }
+            // If still empty, try loading from roomQuestions node
+            if (!questionsArray || questionsArray.length === 0) {
+                const { data: rqData, exists: rqExists } = await FB.getRoomQuestions(roomId);
+                if (rqExists && rqData) {
+                    questionsArray = Array.isArray(rqData) ? rqData : Object.values(rqData);
+                }
+            }
 
             const totalQuestions = FIXED_NUMBER_OF_QUESTIONS;
             const hasMoreQuestions =
@@ -1376,7 +1417,9 @@ export class BattleManager {
             const { data: roomData, exists } = await FB.getRoomData(roomId);
 
             if (!exists || !roomData?.players) {
-                if (roomData) {
+                // Only the host should update room status
+                const currentUid = FB.getCurrentUser()?.uid;
+                if (roomData && roomData.hostId === currentUid) {
                     await FB.updateRoom(roomId, {
                         status: "finished",
                         finishedAt: FB.serverTime(),
@@ -1390,40 +1433,56 @@ export class BattleManager {
             const winner = playerArray[0];
             const gameEndReason = roomData.gameEndReason || "questionscompleted";
 
+            const currentUserId = await FB.getCurrentUserId();
+            const isHost = roomData.hostId === currentUserId;
+
             const scorePromises = playerArray.map((player) =>
                 this.updateUserScore(player.userId, player.score).catch(() => { }),
             );
 
-            const playerUpdates = createFinalPlayerUpdates(playerArray);
+            if (isHost) {
+                // Only the host writes room-level updates (status, results, etc.)
+                const playerUpdates = createFinalPlayerUpdates(playerArray);
 
-            await Promise.all([
-                ...scorePromises,
-                FB.updateRoom(roomId, {
-                    ...playerUpdates,
-                    status: "finished",
-                    results: playerArray,
-                    gameWinner: winner.userId,
-                    gameEndReason: gameEndReason,
-                    finishedAt: FB.serverTime(),
-                }),
-            ]);
+                await Promise.all([
+                    ...scorePromises,
+                    FB.updateRoom(roomId, {
+                        ...playerUpdates,
+                        status: "finished",
+                        results: playerArray,
+                        gameWinner: winner.userId,
+                        gameEndReason: gameEndReason,
+                        finishedAt: FB.serverTime(),
+                    }),
+                ]);
 
-            setTimeout(() => {
-                // Skip delete if the room was restarted as a rematch before this timer fired.
-                FB.getRoomData(roomId).then(({ data, exists }) => {
-                    if (!exists || !data) return; // already gone
-                    if (data.status === "playing" || data.status === "waiting") return; // rematch started
-                    this.cleanupRoomComplete(roomId, "battle_completed").catch(console.error);
-                }).catch(console.error);
-            }, 60000); // Extended to 60s to give players time to rematch
+                setTimeout(() => {
+                    // Skip delete if the room was restarted as a rematch before this timer fired.
+                    FB.getRoomData(roomId).then(({ data, exists }) => {
+                        if (!exists || !data) return; // already gone
+                        if (data.status === "playing" || data.status === "waiting") return; // rematch started
+                        this.cleanupRoomComplete(roomId, "battle_completed").catch(console.error);
+                    }).catch(console.error);
+                }, 60000); // Extended to 60s to give players time to rematch
+            } else {
+                // Non-host: only update scores, skip room-level writes
+                await Promise.all(scorePromises);
+            }
 
             return playerArray;
         } catch (error) {
             console.error("endBattle Error:", error);
 
-            setTimeout(() => {
-                this.cleanupRoomComplete(roomId, "battle_error").catch(console.error);
-            }, 5000);
+            // Only the host should attempt cleanup on error
+            const errorUserId = FB.getCurrentUser()?.uid;
+            if (errorUserId) {
+                const { data: errorRoomData } = await FB.getRoomData(roomId).catch(() => ({ data: null }));
+                if (errorRoomData?.hostId === errorUserId) {
+                    setTimeout(() => {
+                        this.cleanupRoomComplete(roomId, "battle_error").catch(console.error);
+                    }, 5000);
+                }
+            }
 
             return [];
         }
@@ -1477,6 +1536,9 @@ export class BattleManager {
     async updateUserScore(userId, scoreToAdd) {
         try {
             if (scoreToAdd <= 0) return;
+
+            // Skip computer/AI players — they don't have real Firebase user accounts
+            if (userId.startsWith('cpu_')) return;
 
             const { data: userData } = await FB.safeGet(FB.getUserRef(userId));
             const currentTotalPoints = userData?.totalPoints || 0;
@@ -1581,6 +1643,9 @@ export class BattleManager {
         try {
             const { data: roomData, exists } = await FB.getRoomData(roomId);
             if (!exists || roomData.status === "finished") return;
+
+            const userId = FB.getCurrentUser()?.uid;
+            if (roomData.hostId !== userId) return;
 
             const playerArray = calculatePlayerScores(roomData.players);
             const playerUpdates = createFinalPlayerUpdates(playerArray);
@@ -1697,7 +1762,29 @@ export class BattleManager {
             this.computerScheduledQuestions.delete(roomId);
             this.questionStartTimes.delete(roomId);
 
-            await FB.deleteRoom(roomId);
+            // Defensive host check: only the host should perform Firebase delete operations
+            const userId = FB.getCurrentUser()?.uid;
+            const { data: roomData } = await FB.getRoomData(roomId);
+            
+            // If room is already gone, still clean up roomQuestions (any authenticated user can do this)
+            if (!roomData) {
+                await FB.safeRemove(FB.getRoomQuestionsRef(roomId));
+                this.removeRoomListener(roomId);
+                this.activeRooms.delete(roomId);
+                return;
+            }
+            
+            if (userId !== roomData.hostId) {
+                // Non-host: perform only local cleanup, skip Firebase operations
+                this.removeRoomListener(roomId);
+                this.activeRooms.delete(roomId);
+                return;
+            }
+
+            await Promise.all([
+                FB.deleteRoom(roomId),
+                FB.safeRemove(FB.getRoomQuestionsRef(roomId)),
+            ]);
             this.removeRoomListener(roomId);
             this.activeRooms.delete(roomId);
 
@@ -1712,6 +1799,19 @@ export class BattleManager {
             const { data: roomData, exists } = await FB.getRoomData(roomId);
 
             if (!exists || !roomData) {
+                // Room already deleted — still clean up roomQuestions if they exist
+                await FB.safeRemove(FB.getRoomQuestionsRef(roomId));
+                this.removeRoomListener(roomId);
+                this.activeRooms.delete(roomId);
+                return;
+            }
+
+            // Defensive host check: only the host should perform Firebase cleanup
+            const userId = FB.getCurrentUser()?.uid;
+            if (userId !== roomData.hostId) {
+                // Non-host: perform only local cleanup, skip Firebase call
+                this.removeRoomListener(roomId);
+                this.activeRooms.delete(roomId);
                 return;
             }
 
@@ -1807,9 +1907,13 @@ export class BattleManager {
 
         if (this.userPresenceRef) {
             try {
-                FB.safeRemove(this.userPresenceRef).catch(console.error);
+                // Only attempt presence removal if user is still authenticated
+                const currentUser = FB.getCurrentUser();
+                if (currentUser) {
+                    FB.safeRemove(this.userPresenceRef).catch(() => {});
+                }
             } catch (error) {
-                console.error("Error cleaning presence:", error);
+                // Silently ignore — auth may already be gone
             }
             this.userPresenceRef = null;
         }

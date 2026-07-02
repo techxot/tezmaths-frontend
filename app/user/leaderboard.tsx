@@ -1,6 +1,5 @@
-// app/user/leaderboard.tsx -= new version
+// app/user/leaderboard.tsx
 import { FontAwesome } from "@expo/vector-icons";
-import { get, limitToLast, orderByChild, query, ref } from "firebase/database";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -11,16 +10,9 @@ import {
   Text,
   View,
 } from "react-native";
-import { auth, database } from "../../firebase/firebaseConfig";
+import { auth } from "../../firebase/firebaseConfig";
 import { DataManager } from "@/utils/DataManager";
-
-interface FirebaseUser {
-  username?: string;
-  highScore?: number;
-  highScoreTime?: number;
-  fullName?: string;
-  email?: string;
-}
+import { API_URL } from "@/utils/apiConfig";
 
 interface LeaderboardUser {
   id: string;
@@ -28,8 +20,26 @@ interface LeaderboardUser {
   highScore: number;
   highScoreTime: number;
   fullName: string;
-  email: string;
   rank: number;
+}
+
+interface LeaderboardResponse {
+  leaderboard: {
+    userId: string;
+    fullName: string;
+    username: string;
+    highScore: number;
+    highScoreTime: number;
+    rank: number;
+  }[];
+  currentUser?: {
+    userId: string;
+    fullName: string;
+    username: string;
+    highScore: number;
+    highScoreTime: number;
+    rank: number;
+  };
 }
 
 interface Feedback {
@@ -44,7 +54,6 @@ const FEEDBACK_NAMES = [
 ];
 
 const FEEDBACK_MESSAGES = [
-
   "Tezmaths ne meri calculation speed itni improve kar di. Tension hi nahi rahi exams mein. Finally selected!",
   "SSC preparation ke liye speed + accuracy dono chahiye hoti hai. Is app ne dono ek saath improve karne mein help ki. Best practice app.",
   "Pehle maths boring lagti thi. Ab calculation game jaisi lagti hai — roz naya challenge milta hai.",
@@ -56,16 +65,6 @@ const FEEDBACK_MESSAGES = [
   "Simple UI, no distraction, sirf pure maths practice. Exactly jo chahiye tha.",
   "Har level complete karne ka alag satisfaction hota hai. Pata hi nahi chala kab maths practice aadat ban gayi.",
 ];
-
-const formatNumber = (num: number): string => {
-  if (num >= 1000000) {
-    return (num / 1000000).toFixed(1).replace(/\.0$/, '') + 'M';
-  }
-  if (num >= 1000) {
-    return (num / 1000).toFixed(1).replace(/\.0$/, '') + 'K';
-  }
-  return num.toString();
-};
 
 const formatTime = (milliseconds: number): string => {
   if (!milliseconds || milliseconds <= 0) return "—";
@@ -131,100 +130,67 @@ export default function LeaderboardScreen() {
         setLoading(false);
         return;
       }
+
       // Show cached data immediately while refreshing in background
       if (cachedData && cachedData.length > 0) {
-        setQuizMasters(cachedData); // instant display of old data
-        setLoading(false);           // no spinner - data already visible
+        setQuizMasters(cachedData);
+        setLoading(false);
       } else {
-        setLoading(true);            // only show spinner if truly empty
+        setLoading(true);
       }
 
-      const topUsersRef = query(
-        ref(database, "users"),
-        orderByChild("highScore"),
-        limitToLast(1000)
-      );
+      // Get Firebase ID token for authenticated request
+      const idToken = await auth.currentUser?.getIdToken();
 
-      const snapshot = await get(topUsersRef);
-
-      if (snapshot.exists()) {
-        const firebaseData = snapshot.val() as Record<string, FirebaseUser>;
-
-        const allUsers = Object.entries(firebaseData)
-          .map(([id, user]): LeaderboardUser => ({
-            id,
-            username: user.username || "Unknown",
-            highScore: user.highScore ?? 0,
-            highScoreTime: user.highScoreTime ?? 0,
-            fullName: user.fullName || "Unknown",
-            email: user.email || "",
-            rank: 0,
-          }))
-          .filter(
-            (user) =>
-              user.email !== "tezmaths@admin.com" &&
-              user.username.toLowerCase() !== "admin"
-          )
-          .sort((a, b) => {
-            if (b.highScore !== a.highScore) return b.highScore - a.highScore; // primary: higher score wins
-            if (a.highScoreTime > 0 && b.highScoreTime > 0) {
-              return a.highScoreTime - b.highScoreTime; // tiebreaker: lower time wins
-            }
-            return 0;
-          })
-          .map((user, index) => ({ ...user, rank: index + 1 }));
-
-        // Top 10 for display
-        const topUsers = allUsers.slice(0, 10);
-
-        let finalLeaderboard = [...topUsers];
-
-        // Current user — attach with REAL rank from full list
-        const isCurrentUserInTop = topUsers.some(u => u.id === currentUserId);
-
-        if (!isCurrentUserInTop && currentUserId) {
-          // Try finding in the already-fetched 1000 users first
-          const currentUserEntry = allUsers.find(u => u.id === currentUserId);
-
-          if (currentUserEntry) {
-
-            finalLeaderboard.push(currentUserEntry);
-          } else {
-
-            const currentUserRef = ref(database, `users/${currentUserId}`);
-            const currentUserSnap = await get(currentUserRef);
-
-            if (currentUserSnap.exists()) {
-              const userData = currentUserSnap.val() as FirebaseUser;
-              const currentUserScore = userData.highScore ?? 0;
-
-              // Count how many of the fetched 1000 users scored higher
-              const estimatedRank =
-                allUsers.filter(u => u.highScore > currentUserScore).length + 1;
-
-              finalLeaderboard.push({
-                id: currentUserId,
-                username: userData.username || "Unknown",
-                highScore: currentUserScore,
-                highScoreTime: (userData as any).highScoreTime ?? 0,
-                fullName: userData.fullName || "You",
-                email: userData.email || "",
-                rank: estimatedRank,
-              });
-            }
-          }
-        }
-
-        setQuizMasters(finalLeaderboard);
-        setCachedData(finalLeaderboard);
-        setLastFetchTime(now);
-        DataManager.setLeaderboardData(finalLeaderboard);
-      } else {
-        setQuizMasters([]);
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (idToken) {
+        headers["Authorization"] = `Bearer ${idToken}`;
       }
+
+      const response = await fetch(`${API_URL}/api/leaderboard`, { headers });
+
+      if (!response.ok) {
+        throw new Error(`Leaderboard request failed with status ${response.status}`);
+      }
+
+      const data: LeaderboardResponse = await response.json();
+
+      // Map response to LeaderboardUser format for display
+      const topUsers: LeaderboardUser[] = data.leaderboard.map((entry) => ({
+        id: entry.userId,
+        username: entry.username,
+        highScore: entry.highScore,
+        highScoreTime: entry.highScoreTime,
+        fullName: entry.fullName,
+        rank: entry.rank,
+      }));
+
+      let finalLeaderboard = [...topUsers];
+
+      // Append current user if they are outside top 10
+      if (data.currentUser) {
+        finalLeaderboard.push({
+          id: data.currentUser.userId,
+          username: data.currentUser.username,
+          highScore: data.currentUser.highScore,
+          highScoreTime: data.currentUser.highScoreTime,
+          fullName: data.currentUser.fullName,
+          rank: data.currentUser.rank,
+        });
+      }
+
+      setQuizMasters(finalLeaderboard);
+      setCachedData(finalLeaderboard);
+      setLastFetchTime(now);
+      DataManager.setLeaderboardData(finalLeaderboard);
     } catch (error) {
       console.error("Failed to fetch leaderboard:", error);
-      setQuizMasters([]);
+      // If we have cached data, keep showing it on error
+      if (!cachedData || cachedData.length === 0) {
+        setQuizMasters([]);
+      }
     } finally {
       setLoading(false);
     }
@@ -233,7 +199,7 @@ export default function LeaderboardScreen() {
   const onRefresh = async () => {
     setRefreshing(true);
     try {
-      await fetchLeaderboard(true); // Force refresh
+      await fetchLeaderboard(true);
     } catch (error) {
       console.error("Refresh error:", error);
     } finally {

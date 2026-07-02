@@ -3,7 +3,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useFocusEffect } from "@react-navigation/native";
 import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { get, onValue, ref } from "firebase/database";
+import { get, ref } from "firebase/database";
+import UserListenerService from "../../utils/UserListenerService";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
@@ -646,20 +647,17 @@ export default function HomeScreen() {
     return () => subscription.remove();
   }, [loadAllData]);
 
-  // ─── Real-time user listener ──────────────────────────────────────────────────
-
-  const listenerActiveRef = useRef(false);
+  // ─── Real-time user listener (via centralized UserListenerService) ────────────
 
   useEffect(() => {
     SoundManager.unloadAll();
     const userId = auth.currentUser?.uid;
-    if (!userId || listenerActiveRef.current) return;
+    if (!userId) return;
 
-    listenerActiveRef.current = true;
-    const userRef = ref(database, `users/${userId}`);
-    const unsubscribe = onValue(userRef, async (snapshot) => {
-      if (snapshot.exists()) {
-        const data = snapshot.val();
+    const service = UserListenerService.getInstance();
+    const unsubscribe = service.subscribe((data) => {
+      // Defer state update to next tick to avoid "Cannot update component while rendering another"
+      setTimeout(() => {
         const processedUserData: UserData = {
           username: data.username || "User",
           fullName: data.fullName || "Unavailable",
@@ -672,22 +670,13 @@ export default function HomeScreen() {
           highestCompletedLevelCompleted: data.highestCompletedLevelCompleted || 0,
         };
         updateUserState(processedUserData);
-        try {
-          const existing = await AsyncStorage.getItem("userData");
-          const existingParsed = existing ? JSON.parse(existing) : {};
-          await AsyncStorage.setItem(
-            "userData",
-            JSON.stringify({ ...existingParsed, ...processedUserData })
-          );
-        } catch (_) {
-          await AsyncStorage.setItem("userData", JSON.stringify(processedUserData));
-        }
-      }
+        AsyncStorage.setItem(
+          "userData",
+          JSON.stringify(processedUserData)
+        ).catch(() => {});
+      }, 0);
     });
-    return () => {
-      unsubscribe();
-      listenerActiveRef.current = false;
-    };
+    return unsubscribe;
   }, []);
 
   // ─── Streak logic ─────────────────────────────────────────────────────────────

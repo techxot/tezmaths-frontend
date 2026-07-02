@@ -19,6 +19,7 @@ import Svg, { Circle } from "react-native-svg";
 import SoundManager from "../../components/soundManager";
 import { auth, database } from "../../firebase/firebaseConfig";
 import { battleManager } from "../../utils/battleManager";
+import { getRoomQuestions, safeGet } from "../../utils/firebaseService";
 import LeaveConfirmationModal from "@/components/LeaveConfirmationModal";
 import { adService } from "@/utils/adService";
 import { useAds } from "@/utils/adContext";
@@ -163,6 +164,8 @@ export default function BattleScreen() {
     const timeExpiryHandled = useRef(false);
     const [userData, setUserData] = useState({ avatar: 0 });
     const [networkError, setNetworkError] = useState(false);
+    const [battleQuestions, setBattleQuestions] = useState<Question[]>([]);
+    const questionsLoadedRef = useRef(false);
 
     const [showBetterLuckMessage, setShowBetterLuckMessage] = useState(false);
     const [betterLuckCountdown, setBetterLuckCountdown] = useState(0);
@@ -255,6 +258,7 @@ export default function BattleScreen() {
         setIsAnswered(false);
         setIsProcessing(false);
         setNetworkError(false);
+        setBattleQuestions([]);
         setShowBetterLuckMessage(false);
         setBetterLuckCountdown(0);
         setShowNextQuestionCountdown(false);
@@ -266,6 +270,7 @@ export default function BattleScreen() {
         // Reset refs
         timeExpiryHandled.current = false;
         battleInitialized.current = false;
+        questionsLoadedRef.current = false;
         otherWinnerAnnouncedRef.current = false;
         adNavigationStarted.current = false;
 
@@ -390,6 +395,34 @@ export default function BattleScreen() {
         loadUserData();
     }, []);
 
+    // Load battle questions from separate roomQuestions node (with fallback)
+    useEffect(() => {
+        if (!roomId || questionsLoadedRef.current) return;
+
+        const loadBattleQuestions = async () => {
+            try {
+                // Try new location first: roomQuestions/{roomId}
+                const { data, exists } = await getRoomQuestions(roomId as string);
+                if (exists && data) {
+                    setBattleQuestions(Object.values(data));
+                    questionsLoadedRef.current = true;
+                    return;
+                }
+
+                // Fallback for rooms created before migration: rooms/{roomId}/questions
+                const { data: roomQuestionsData } = await safeGet(ref(database, `rooms/${roomId}/questions`));
+                if (roomQuestionsData) {
+                    setBattleQuestions(Object.values(roomQuestionsData));
+                }
+                questionsLoadedRef.current = true;
+            } catch (error) {
+                console.error("Error loading battle questions:", error);
+            }
+        };
+
+        loadBattleQuestions();
+    }, [roomId]);
+
     useEffect(() => {
         if (
             timeLeft === 0 &&
@@ -429,8 +462,8 @@ export default function BattleScreen() {
 
             const timeoutId = setTimeout(() => {
                 if (roomData?.questionTransition) {
-                    // Pass roomData to bypass the final network fetch, making the question switch instant!
-                    battleManager.moveToNextQuestion(roomId as string, roomData).catch((error) => {
+                    // Pass roomData and battleQuestions to bypass the final network fetch, making the question switch instant!
+                    battleManager.moveToNextQuestion(roomId as string, roomData, battleQuestions).catch((error) => {
                         console.error("Failed to move to next question:", error);
                     });
                 }
@@ -657,13 +690,26 @@ export default function BattleScreen() {
     ]);
 
     useEffect(() => {
-        if (!roomData?.questionTransition) {
+        if (!roomData?.questionTransition && !isAnswered && timeLeft > 0) {
             const timer = setTimeout(() => {
                 inputRef.current?.focus();
             }, 100);
             return () => clearTimeout(timer);
         }
     }, [roomData?.currentQuestion, roomData?.questionTransition]);
+
+    // Re-focus input if it loses focus mid-question (e.g., due to roomData updates)
+    useEffect(() => {
+        if (!roomData?.questionTransition && !isAnswered && timeLeft > 0 && !isProcessing) {
+            // Periodically check and restore focus
+            const focusInterval = setInterval(() => {
+                if (inputRef.current && !isAnswered && timeLeft > 0) {
+                    inputRef.current.focus();
+                }
+            }, 500);
+            return () => clearInterval(focusInterval);
+        }
+    }, [roomData?.currentQuestion, isAnswered, roomData?.questionTransition, isProcessing]);
 
     // Cleanup on unmount
     useEffect(() => {
@@ -750,9 +796,9 @@ export default function BattleScreen() {
     );
 
     const handleInputChange = async (text: string) => {
-        if (isAnswered || timeLeft <= 0 || roomData?.questionTransition || isProcessing) return;
+        if (isAnswered || timeLeft <= 0 || isProcessing) return;
         const normalizedAnswer = text.trim().toLowerCase();
-        const currentQuestion = roomData?.questions?.[roomData.currentQuestion];
+        const currentQuestion = battleQuestions?.[roomData.currentQuestion];
         const normalizedCorrect = currentQuestion?.correctAnswer?.toLowerCase();
 
         if (normalizedAnswer === normalizedCorrect) {
@@ -762,11 +808,11 @@ export default function BattleScreen() {
     };
 
     const handleAnswerSubmit = async (answer: string) => {
-        if (!roomData?.questions || !userId || isAnswered || isProcessing) {
+        if (!battleQuestions.length || !userId || isAnswered || isProcessing) {
             return;
         }
 
-        const currentQuestion = roomData.questions[roomData.currentQuestion];
+        const currentQuestion = battleQuestions[roomData.currentQuestion];
         if (!currentQuestion) return;
 
         const normalizedAnswer = answer.trim().toLowerCase();
@@ -785,12 +831,14 @@ export default function BattleScreen() {
 
         setIsProcessing(true);
         try {
-            // Pass roomData to bypass network fetch! Instant submission.
+            // Pass roomData and current question to bypass network fetch! Instant submission.
+            const currentQ = battleQuestions[roomData.currentQuestion];
             const isFirstCorrect = await battleManager.submitAnswer(
                 roomId as string,
                 roomData.currentQuestion,
                 normalizedAnswer,
-                roomData
+                roomData,
+                currentQ
             );
             await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
 
@@ -942,7 +990,7 @@ export default function BattleScreen() {
         );
     }
 
-    if (!roomData?.questions || roomData.questions.length === 0) {
+    if (!battleQuestions || battleQuestions.length === 0) {
         return (
             <View className="flex-1 bg-primary justify-center items-center">
                 <ActivityIndicator size="large" color="white" />
@@ -969,7 +1017,7 @@ export default function BattleScreen() {
         );
     }
 
-    const questionsArray = roomData.questions ? roomData.questions : [];
+    const questionsArray = battleQuestions.length > 0 ? battleQuestions : [];
     const currentQuestion = questionsArray[roomData.currentQuestion];
 
     if (!currentQuestion) {
@@ -1011,7 +1059,7 @@ export default function BattleScreen() {
                     </View>
                 </View>
             </ImageBackground>
-            <ScrollView className="flex-1 bg-white" keyboardShouldPersistTaps="handled" bounces={false}>
+            <ScrollView className="flex-1 bg-white" keyboardShouldPersistTaps="always" bounces={false}>
                 <View className="flex-1 p-2">
                     <View className="flex-row justify-between items-center mb-2">
                         <CircularProgress
@@ -1049,14 +1097,15 @@ export default function BattleScreen() {
                         </Text>
                         <View className="p-5">
                             <TextInput
-                                className={`bg-custom-gray p-4 py-2 rounded-xl text-xl text-center border ${isAnswered || timeLeft <= 0 || roomData.questionTransition || isProcessing ? 'opacity-50' : ''} border-gray-100`}
+                                className={`bg-custom-gray p-4 py-2 rounded-xl text-xl text-center border ${isAnswered || timeLeft <= 0 || isProcessing ? 'opacity-50' : ''} border-gray-100`}
                                 ref={inputRef}
                                 value={userAnswer}
                                 onChangeText={handleInputChange}
                                 placeholder="Type Your Answer"
                                 placeholderTextColor="#555"
                                 keyboardType="numeric"
-                                editable={!isAnswered && timeLeft > 0 && !roomData.questionTransition && !isProcessing}
+                                editable={!isAnswered && timeLeft > 0 && !isProcessing}
+                                autoFocus={true}
                             />
                             {feedback && (
                                 <Text className={`text-center mt-2 ${feedback.includes("✅") ? "text-green-500" : "text-red-500"}`}>

@@ -72,6 +72,12 @@ export default function SignUpScreen() {
   }, []);
 
   function getFriendlyErrorMessage(error) {
+    // Handle SQLITE_FULL / storage full errors
+    const errorStr = (error?.message || error?.toString() || "").toLowerCase();
+    if (errorStr.includes("sqlite_full") || errorStr.includes("disk is full") || errorStr.includes("code 13")) {
+      return "Your device storage is full. Please free up some space (delete unused apps, photos, or files) and try again.";
+    }
+
     const errorMap = {
       "auth/email-already-in-use": "Email already in use.",
       "auth/invalid-email": "Invalid email address.",
@@ -219,6 +225,17 @@ export default function SignUpScreen() {
     }
 
     try {
+      // Clear expired caches to free storage space before auth (prevents SQLITE_FULL)
+      try {
+        const allKeys = await AsyncStorage.getAllKeys();
+        const expiredKeys = allKeys.filter(k =>
+          k.startsWith('quizCache_level_') || k.startsWith('battleState_') || k.startsWith('roomData_')
+        );
+        if (expiredKeys.length > 0) {
+          await AsyncStorage.multiRemove(expiredKeys);
+        }
+      } catch (_) { }
+
       const userCredential = await createUserWithEmailAndPassword(
         auth,
         email,

@@ -14,6 +14,7 @@ export const getQuizzesRef = () => ref(database, "quizzes");
 export const getRoomsRef = () => ref(database, "rooms");
 export const getUserRoomsRef = (userId, roomId = null) => ref(database, `userRooms/${userId}${roomId ? `/${roomId}` : ''}`);
 export const getMatchmakingRef = (roomId) => ref(database, `matchmaking/${roomId}`);
+export const getRoomQuestionsRef = (roomId) => ref(database, `roomQuestions/${roomId}`);
 
 // ==================== AUTHENTICATION ====================
 
@@ -106,6 +107,11 @@ export const safeRemove = async (dbRef) => {
         await remove(dbRef);
         return { success: true, error: null };
     } catch (error) {
+        // Suppress PERMISSION_DENIED errors — these are expected for non-host players
+        if (error?.message?.includes('PERMISSION_DENIED')) {
+            console.warn("[safeRemove] Permission denied (expected for non-host):", dbRef?.toString?.() || '');
+            return { success: false, error };
+        }
         console.error("Firebase remove error:", error);
         return { success: false, error };
     }
@@ -239,6 +245,16 @@ export const getQuizzes = async () => {
     return await safeGet(getQuizzesRef());
 };
 
+// ==================== ROOM QUESTIONS OPERATIONS ====================
+
+export const setRoomQuestions = async (roomId, questions) => {
+    return await safeSet(getRoomQuestionsRef(roomId), questions, false);
+};
+
+export const getRoomQuestions = async (roomId) => {
+    return await safeGet(getRoomQuestionsRef(roomId));
+};
+
 // ==================== LISTENER OPERATIONS ====================
 
 export const listenToRoom = (roomId, callback) => {
@@ -299,7 +315,8 @@ export const cleanupRoomComplete = async (roomId, playerIds = []) => {
     try {
         const cleanupPromises = [
             deleteRoom(roomId),
-            safeRemove(getMatchmakingRef(roomId))
+            safeRemove(getMatchmakingRef(roomId)),
+            safeRemove(getRoomQuestionsRef(roomId))
         ];
 
         playerIds.forEach(playerId => {

@@ -31,6 +31,7 @@
         "backgroundColor": "#ffffff"
       },
       "edgeToEdgeEnabled": true,
+      "usesCleartextTraffic": true,
       "package": "com.tezmathsteam.tezmaths",
       "googleServicesFile": "./google-services.json",
       "versionCode": 33,

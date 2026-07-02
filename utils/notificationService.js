@@ -1,5 +1,5 @@
 import { Platform, PermissionsAndroid } from "react-native";
-import { ref, set, update, get } from "firebase/database";
+import { ref, update, get } from "firebase/database";
 import { database } from "../firebase/firebaseConfig";
 import messaging from "@react-native-firebase/messaging";
 import * as Notifications from "expo-notifications";
@@ -92,17 +92,14 @@ export const registerForPushNotificationsAsync = async (userId) => {
         }
 
         // ── Step 5: Save to RTDB ─────────────────────────────────────────
-        await Promise.all([
-            update(ref(database, `users/${userId}`), {
-                fcmToken,
-                lastTokenUpdate: Date.now(),
-                platform: Platform.OS,
-            }),
-            set(ref(database, `fcmTokens/${userId}`), fcmToken),
-        ]);
+        await update(ref(database, `users/${userId}`), {
+            fcmToken,
+            lastTokenUpdate: Date.now(),
+            platform: Platform.OS,
+        });
 
         // ── Step 6: Verify write succeeded ───────────────────────────────
-        const verifySnap = await get(ref(database, `fcmTokens/${userId}`));
+        const verifySnap = await get(ref(database, `users/${userId}/fcmToken`));
         console.log("[FCM] token saved verify:", verifySnap.exists(), verifySnap.val()?.slice(0, 20));
 
         return fcmToken;
@@ -139,14 +136,11 @@ export const setupTokenRefreshListener = (userId) => {
         }
 
         try {
-            await Promise.all([
-                update(ref(database, `users/${userId}`), {
-                    fcmToken: newToken,
-                    lastTokenUpdate: Date.now(),
-                    platform: Platform.OS,
-                }),
-                set(ref(database, `fcmTokens/${userId}`), newToken),
-            ]);
+            await update(ref(database, `users/${userId}`), {
+                fcmToken: newToken,
+                lastTokenUpdate: Date.now(),
+                platform: Platform.OS,
+            });
 
             console.log("[FCM] Token refreshed and saved:", userId);
         } catch (error) {

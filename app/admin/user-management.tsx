@@ -1,6 +1,6 @@
-import { onValue, ref, remove } from "firebase/database";
+import { ref, remove } from "firebase/database";
 import { useRouter } from "expo-router";
-import React, { useEffect, useState, useCallback, useMemo } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import {
   Alert,
   FlatList,
@@ -9,10 +9,13 @@ import {
   TouchableOpacity,
   View,
   ActivityIndicator,
+  RefreshControl,
 } from "react-native";
-import { database } from "../../firebase/firebaseConfig";
+import { auth, database } from "../../firebase/firebaseConfig";
 import * as FileSystem from "expo-file-system";
 import * as Sharing from "expo-sharing";
+
+const API_URL = process.env.EXPO_PUBLIC_API_URL;
 
 interface User {
   id: string;
@@ -46,42 +49,94 @@ interface User {
   contacts?: { permissionGranted?: boolean; totalCount?: number };
 }
 
+interface PaginationMeta {
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  contactsOkCount?: number;
+}
+
 export default function UserManagement() {
   const router = useRouter();
   const [users, setUsers] = useState<User[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [isDownloading, setIsDownloading] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [meta, setMeta] = useState<PaginationMeta>({ total: 0, page: 1, limit: 50, totalPages: 1 });
 
-  // ── Realtime listener ────────────────────────────────────────────────────────
-  useEffect(() => {
-    const usersRef = ref(database, "users");
-    const unsubscribe = onValue(usersRef, (snapshot) => {
-      const data = snapshot.val();
-      const userList: User[] = data
-        ? Object.keys(data)
-          .map((key) => ({ id: key, ...data[key] }))
-          .filter((u) => u.email !== "tezmaths@admin.com")
-          .reverse()
-        : [];
-      setUsers(userList);
+  const searchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const currentPage = useRef(1);
+
+  // ── Fetch helper ─────────────────────────────────────────────────────────────
+  const fetchUsers = useCallback(async (page: number, search: string, append: boolean = false) => {
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) {
+        Alert.alert("Error", "Not authenticated. Please log in again.");
+        setLoading(false);
+        return;
+      }
+
+      const url = `${API_URL}/api/admin/users?page=${page}&limit=50&search=${encodeURIComponent(search)}`;
+      const response = await fetch(url, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({}));
+        throw new Error(err?.error?.message || `Request failed (${response.status})`);
+      }
+
+      const data = await response.json();
+      if (append) {
+        setUsers((prev) => [...prev, ...data.users]);
+      } else {
+        setUsers(data.users);
+      }
+      setMeta({ total: data.total, page: data.page, limit: data.limit, totalPages: data.totalPages, contactsOkCount: data.contactsOkCount });
+      currentPage.current = data.page;
+    } catch (error: any) {
+      console.error("fetchUsers error:", error.message);
+      Alert.alert("Error", error.message || "Failed to fetch users");
+    } finally {
       setLoading(false);
-    });
-    return () => unsubscribe(); // cleanup listener on unmount
+      setLoadingMore(false);
+      setRefreshing(false);
+    }
   }, []);
 
-  // ── Search — useMemo so no extra state needed ────────────────────────────────
-  const filteredUsers = useMemo(() => {
-    if (!searchQuery.trim()) return users;
-    const q = searchQuery.toLowerCase();
-    return users.filter(
-      (u) =>
-        u.username?.toLowerCase().includes(q) ||
-        u.fullName?.toLowerCase().includes(q) ||
-        u.email?.toLowerCase().includes(q) ||
-        u.phoneNumber?.includes(searchQuery)
-    );
-  }, [searchQuery, users]);
+  // ── Initial fetch ────────────────────────────────────────────────────────────
+  useEffect(() => {
+    fetchUsers(1, "");
+  }, [fetchUsers]);
+
+  // ── Debounced search ─────────────────────────────────────────────────────────
+  const handleSearchChange = useCallback((text: string) => {
+    setSearchQuery(text);
+    if (searchTimeout.current) clearTimeout(searchTimeout.current);
+    searchTimeout.current = setTimeout(() => {
+      setLoading(true);
+      setUsers([]);
+      fetchUsers(1, text);
+    }, 500);
+  }, [fetchUsers]);
+
+  // ── Load more ────────────────────────────────────────────────────────────────
+  const handleLoadMore = useCallback(() => {
+    if (loadingMore || currentPage.current >= meta.totalPages) return;
+    setLoadingMore(true);
+    fetchUsers(currentPage.current + 1, searchQuery, true);
+  }, [loadingMore, meta.totalPages, searchQuery, fetchUsers]);
+
+  // ── Pull to refresh ──────────────────────────────────────────────────────────
+  const handleRefresh = useCallback(() => {
+    setRefreshing(true);
+    setUsers([]);
+    fetchUsers(1, searchQuery);
+  }, [searchQuery, fetchUsers]);
 
   // ── Delete ───────────────────────────────────────────────────────────────────
   const handleDeleteUser = useCallback((userId: string) => {
@@ -92,6 +147,8 @@ export default function UserManagement() {
         style: "destructive",
         onPress: async () => {
           await remove(ref(database, `users/${userId}`));
+          setUsers((prev) => prev.filter((u) => u.id !== userId));
+          setMeta((prev) => ({ ...prev, total: prev.total - 1 }));
           Alert.alert("Done", "User deleted successfully.");
         },
       },
@@ -162,11 +219,32 @@ export default function UserManagement() {
   const handleDownloadCSV = async () => {
     try {
       setIsDownloading(true);
-      if (users.length === 0) {
+
+      // Fetch ALL users for CSV export (no pagination)
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) {
+        Alert.alert("Error", "Not authenticated. Please log in again.");
+        return;
+      }
+
+      const url = `${API_URL}/api/admin/users?page=1&limit=10000`;
+      const response = await fetch(url, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      if (!response.ok) {
+        throw new Error("Failed to fetch users for CSV export");
+      }
+
+      const data = await response.json();
+      const allUsers: User[] = data.users;
+
+      if (allUsers.length === 0) {
         Alert.alert("No Data", "There are no users to download.");
         return;
       }
-      const csvContent = convertToCSV(users);
+
+      const csvContent = convertToCSV(allUsers);
       const timestamp = new Date().toISOString().split("T")[0];
       const fileName = `TezMaths_Users_${timestamp}.csv`;
       const fileUri = `${FileSystem.documentDirectory}${fileName}`;
@@ -180,7 +258,7 @@ export default function UserManagement() {
           dialogTitle: "Save Users CSV File",
           UTI: "public.comma-separated-values-text",
         });
-        Alert.alert("Success", `CSV with ${users.length} users created!`);
+        Alert.alert("Success", `CSV with ${allUsers.length} users created!`);
       } else {
         Alert.alert("Saved", `File saved at: ${fileUri}`);
       }
@@ -191,7 +269,7 @@ export default function UserManagement() {
     }
   };
 
-  // ── Row renderer — memoized so FlatList doesn't re-render unchanged rows ─────
+  // ── Row renderer ─────────────────────────────────────────────────────────────
   const renderItem = useCallback(
     ({ item }: { item: User }) => (
       <View className="bg-white p-4 rounded-xl mb-4 border border-gray-200">
@@ -334,8 +412,28 @@ export default function UserManagement() {
 
   const keyExtractor = useCallback((item: User) => item.id, []);
 
+  // ── Footer (Load More button) ────────────────────────────────────────────────
+  const renderFooter = useCallback(() => {
+    if (currentPage.current >= meta.totalPages) return null;
+    return (
+      <TouchableOpacity
+        className={`py-3 px-4 rounded-xl mb-4 items-center ${loadingMore ? "bg-gray-400" : "bg-primary"}`}
+        onPress={handleLoadMore}
+        disabled={loadingMore}
+      >
+        {loadingMore ? (
+          <ActivityIndicator color="white" size="small" />
+        ) : (
+          <Text className="text-white font-bold text-base">
+            Load More ({users.length} of {meta.total})
+          </Text>
+        )}
+      </TouchableOpacity>
+    );
+  }, [meta, loadingMore, handleLoadMore, users.length]);
+
   // ── Loading state ────────────────────────────────────────────────────────────
-  if (loading) {
+  if (loading && users.length === 0) {
     return (
       <View className="flex-1 bg-custom-gray justify-center items-center">
         <ActivityIndicator size="large" color="#F97316" />
@@ -355,19 +453,19 @@ export default function UserManagement() {
         <View className="flex-row justify-around">
           <View className="items-center">
             <Text className="text-2xl font-black text-primary">
-              {users.length}
+              {meta.total}
             </Text>
             <Text className="text-gray-600 text-sm">Total Users</Text>
           </View>
           <View className="items-center">
             <Text className="text-2xl font-black text-primary">
-              {filteredUsers.length}
+              {users.length}
             </Text>
-            <Text className="text-gray-600 text-sm">Filtered</Text>
+            <Text className="text-gray-600 text-sm">Loaded</Text>
           </View>
           <View className="items-center">
             <Text className="text-2xl font-black text-blue-500">
-              {users.filter((u) => u.contacts?.permissionGranted).length}
+              {meta.contactsOkCount ?? 0}
             </Text>
             <Text className="text-gray-600 text-sm">Contacts OK</Text>
           </View>
@@ -376,10 +474,10 @@ export default function UserManagement() {
 
       {/* Download CSV */}
       <TouchableOpacity
-        className={`py-3 px-4 rounded-xl mb-4 items-center flex-row justify-center ${isDownloading || users.length === 0 ? "bg-gray-400" : "bg-green-600"
+        className={`py-3 px-4 rounded-xl mb-4 items-center flex-row justify-center ${isDownloading || meta.total === 0 ? "bg-gray-400" : "bg-green-600"
           }`}
         onPress={handleDownloadCSV}
-        disabled={isDownloading || users.length === 0}
+        disabled={isDownloading || meta.total === 0}
       >
         {isDownloading ? (
           <>
@@ -393,7 +491,7 @@ export default function UserManagement() {
             <Text className="text-white font-bold text-base mr-2">
               📥 Download Users CSV
             </Text>
-            <Text className="text-white text-sm">({users.length} users)</Text>
+            <Text className="text-white text-sm">({meta.total} users)</Text>
           </>
         )}
       </TouchableOpacity>
@@ -404,12 +502,12 @@ export default function UserManagement() {
         className="bg-white border border-gray-300 rounded-lg p-3 mb-4"
         placeholder="Search by name, username, email or phone"
         value={searchQuery}
-        onChangeText={setSearchQuery}
+        onChangeText={handleSearchChange}
       />
 
       {/* User List */}
       <FlatList
-        data={filteredUsers}
+        data={users}
         keyExtractor={keyExtractor}
         renderItem={renderItem}
         removeClippedSubviews={true}
@@ -418,6 +516,10 @@ export default function UserManagement() {
         initialNumToRender={6}
         getItemLayout={undefined}
         contentContainerStyle={{ paddingBottom: 30 }}
+        ListFooterComponent={renderFooter}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={["#F97316"]} />
+        }
         ListEmptyComponent={
           <View className="items-center justify-center py-12">
             <Text className="text-gray-500 text-lg">No users found</Text>

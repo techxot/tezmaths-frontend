@@ -698,7 +698,7 @@ export default function BattleRoom() {
   if (loading || isSearchingMode) return (
     <View className="flex-1 justify-center items-center p-4">
       <ActivityIndicator size="large" color="#9333ea" />
-      <Text className="text-2xl mt-4 font-bold">
+      <Text className="text-2xl mt-4 font-bold text-primary">
         {isSearchingMode ? "Finding Opponent..." : "Starting Battle..."}
       </Text>
       {isSearchingMode && (

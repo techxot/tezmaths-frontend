@@ -703,49 +703,45 @@ export default function LearnScreen() {
       return (
         <View className="bg-white rounded-2xl p-4 mx-4 mb-4 shadow-sm border border-gray-100">
           <Text className="text-lg font-bold text-gray-800 mb-3">{item.title}</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <View>
-              {item.data.map((row, rowIndex) => (
-                <View key={rowIndex} style={{ flexDirection: "row" }}>
-                  {row.map((cell, cellIndex) => {
-                    const isAnswer = cellIndex === 1;
-                    const shouldHide = isAnswer && !isAnswerVisible;
-                    return (
-                      <View
-                        key={cellIndex}
+          <View style={{ borderWidth: 1, borderColor: '#D1D5DB', borderRadius: 8, overflow: 'hidden' }}>
+            {item.data.map((row, rowIndex) => (
+              <View key={rowIndex} style={{ flexDirection: "row" }}>
+                {row.map((cell, cellIndex) => {
+                  const isAnswer = cellIndex === 1;
+                  const shouldHide = isAnswer && !isAnswerVisible;
+                  return (
+                    <View
+                      key={cellIndex}
+                      style={{
+                        flex: cellIndex === 0 ? 3 : 2,
+                        paddingHorizontal: 12,
+                        paddingVertical: 10,
+                        backgroundColor: rowIndex === 0 ? "#FFF3E8" : "#FFFFFF",
+                        borderRightWidth: cellIndex < row.length - 1 ? 1 : 0,
+                        borderBottomWidth: rowIndex < item.data.length - 1 ? 1 : 0,
+                        borderColor: "#D1D5DB",
+                      }}
+                    >
+                      <Text
                         style={{
-                          width: cellIndex === 0 ? 200 : 160,
-                          paddingHorizontal: 12,
-                          paddingVertical: 10,
-                          backgroundColor: rowIndex === 0 ? "#FFF3E8" : "#FFFFFF",
-                          borderRightWidth: 1,
-                          borderBottomWidth: 1,
-                          borderLeftWidth: cellIndex === 0 ? 1 : 0,
-                          borderTopWidth: rowIndex === 0 ? 1 : 0,
-                          borderColor: "#D1D5DB",
+                          fontSize: 14,
+                          fontWeight: rowIndex === 0 ? "700" : cellIndex === 0 ? "500" : "400",
+                          color:
+                            rowIndex === 0
+                              ? "#92400E"
+                              : cellIndex === 0
+                                ? "#000000"
+                                : "#4B5563",
                         }}
                       >
-                        <Text
-                          style={{
-                            fontSize: 13,
-                            fontWeight: rowIndex === 0 ? "700" : cellIndex === 0 ? "500" : "400",
-                            color:
-                              rowIndex === 0
-                                ? "#92400E"
-                                : cellIndex === 0
-                                  ? "#000000"
-                                  : "#4B5563",
-                          }}
-                        >
-                          {shouldHide ? "•••" : String(cell ?? "")}
-                        </Text>
-                      </View>
-                    );
-                  })}
-                </View>
-              ))}
-            </View>
-          </ScrollView>
+                        {shouldHide ? "•••" : String(cell ?? "")}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
+            ))}
+          </View>
         </View>
       );
     }
@@ -973,7 +969,7 @@ export default function LearnScreen() {
                   className="w-10 h-10 items-center justify-center rounded-full bg-white/20"
                 >
                   <FontAwesome
-                    name={showAllAnswers ? "eye-slash" : "eye"}
+                    name={showAllAnswers ? "eye" : "eye-slash"}
                     size={18}
                     color="white"
                   />

@@ -33,7 +33,6 @@ import { DataManager } from "@/utils/DataManager";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 const FETCH_THROTTLE_MS = 5 * 60 * 1000;
-const QUIZ_CACHE_DURATION = 30 * 60 * 1000;
 
 // ─── Exam banner storage key ─────────────────────────────────────────────
 const EXAM_STORAGE_KEY = "examCountdownData";
@@ -361,24 +360,19 @@ export default function HomeScreen() {
     } catch { return {}; }
   };
 
-  const fetchQuizzesData = async (): Promise<Record<string, any>> => {
+  const fetchMaxLevel = async (): Promise<number> => {
     try {
-      const [cachedQuizzes, cacheTimestamp] = await Promise.all([
-        AsyncStorage.getItem("cachedQuizzes"),
-        AsyncStorage.getItem("quizzesCacheTime"),
-      ]);
-      if (cachedQuizzes && cacheTimestamp) {
-        const isStillFresh =
-          Date.now() - parseInt(cacheTimestamp, 10) < QUIZ_CACHE_DURATION;
-        if (isStillFresh) return JSON.parse(cachedQuizzes);
+      // Try to get max level from the levels cache that level-select maintains
+      const cached = await AsyncStorage.getItem("availableQuizLevels");
+      if (cached) {
+        const levels: number[] = JSON.parse(cached);
+        if (Array.isArray(levels) && levels.length > 0) {
+          return Math.max(...levels);
+        }
       }
-      const snapshot = await get(ref(database, "quizzes"));
-      const quizzesData = snapshot.exists() ? snapshot.val() : {};
-      AsyncStorage.setItem("cachedQuizzes", JSON.stringify(quizzesData)).catch(() => { });
-      AsyncStorage.setItem("quizzesCacheTime", Date.now().toString()).catch(() => { });
-      return quizzesData;
+      return 0; // Will fallback to userData.currentLevel
     } catch (_) {
-      return {};
+      return 0;
     }
   };
 
@@ -401,7 +395,7 @@ export default function HomeScreen() {
 
   const processAndUpdateData = async (
     userData: any,
-    quizzesData: any,
+    cachedMaxLevel: number,
     completedQuizzes: any
   ) => {
     const processedUserData: UserData = {
@@ -416,22 +410,25 @@ export default function HomeScreen() {
     };
     updateUserState(processedUserData);
 
-    let calculatedMaxLevel = 1;
-    Object.values(quizzesData).forEach((quiz: any) => {
-      if (quiz && typeof quiz === "object" && quiz.level > calculatedMaxLevel) {
-        calculatedMaxLevel = quiz.level;
-      }
-    });
+    // Use the max level from levels cache, or fallback to user's currentLevel
+    const calculatedMaxLevel = cachedMaxLevel > 0
+      ? cachedMaxLevel
+      : processedUserData.currentLevel;
 
-    const finished: Quiz[] = [];
     const completedLevelsSet = new Set<number>();
-    Object.entries(quizzesData).forEach(([key, quiz]: [string, any]) => {
-      if (quiz && typeof quiz === "object" && completedQuizzes[key]?.completed) {
-        const { questions: _questions, ...lightQuiz } = quiz;
-        finished.push({ id: key, ...lightQuiz });
-        completedLevelsSet.add(quiz.level);
+    Object.entries(completedQuizzes).forEach(([_key, entry]: [string, any]) => {
+      if (entry?.completed && entry?.level) {
+        completedLevelsSet.add(Number(entry.level));
       }
     });
+    // Also derive from userData.completedLevels if available
+    if (userData.completedLevels) {
+      Object.entries(userData.completedLevels).forEach(([level, isCompleted]: [string, any]) => {
+        if (isCompleted === true) {
+          completedLevelsSet.add(parseInt(level));
+        }
+      });
+    }
 
     const availableLevelsArray = Array.from(
       { length: processedUserData.currentLevel },
@@ -444,7 +441,7 @@ export default function HomeScreen() {
     const appData: AppData = {
       maxLevel: calculatedMaxLevel,
       availableLevels: availableLevelsArray,
-      finishedQuizzes: finished.reverse().slice(0, 5),
+      finishedQuizzes: [],
       highestCompletedLevelCompleted: highestCompleted,
       isAllLevelsComplete: processedUserData.currentLevel >= calculatedMaxLevel,
       completedLevels: Array.from(completedLevelsSet),
@@ -475,7 +472,7 @@ export default function HomeScreen() {
 
   // ─── Cache: write ─────────────────────────────────────────────────────────────
 
-  const cacheAllData = async (userData: any, quizzesData: any, freshAppData?: AppData) => {
+  const cacheAllData = async (userData: any, freshAppData?: AppData) => {
     try {
       const userDataToCache = {
         username: userData.username || "User",
@@ -488,17 +485,11 @@ export default function HomeScreen() {
         xp: userData.xp || 0,
         currentLevel: userData.currentLevel || 1,
         highestCompletedLevelCompleted: userData.highestCompletedLevelCompleted || 0,
+        completedLevels: userData.completedLevels || {},
       };
 
-      let calculatedMaxLevel = 1;
-      Object.values(quizzesData || {}).forEach((quiz: any) => {
-        if (quiz && typeof quiz === "object" && quiz.level > calculatedMaxLevel) {
-          calculatedMaxLevel = quiz.level;
-        }
-      });
-
       const appDataToCache = {
-        maxLevel: freshAppData?.maxLevel ?? calculatedMaxLevel,
+        maxLevel: freshAppData?.maxLevel ?? (userData.currentLevel || 1),
         availableLevels: freshAppData?.availableLevels ?? [],
         finishedQuizzes: freshAppData?.finishedQuizzes ?? [],
         isAllLevelsComplete: freshAppData?.isAllLevelsComplete ?? false,
@@ -511,7 +502,6 @@ export default function HomeScreen() {
         AsyncStorage.setItem("appData", JSON.stringify(appDataToCache)),
       ]);
       DataManager.setUserData(userDataToCache);
-      DataManager.setQuizzesData(quizzesData);
     } catch (error) { }
   };
 
@@ -556,15 +546,15 @@ export default function HomeScreen() {
             setLoading(false);
           }
 
-          const [userData, quizzesData] = await Promise.all([
+          const [userData, cachedMaxLevel] = await Promise.all([
             fetchUserData(userId),
-            fetchQuizzesData(),
+            fetchMaxLevel(),
           ]);
 
           const completedQuizzes = userData.completedQuizzes || {};
 
-          const freshAppData = await processAndUpdateData(userData, quizzesData, completedQuizzes);
-          await cacheAllData(userData, quizzesData, freshAppData);
+          const freshAppData = await processAndUpdateData(userData, cachedMaxLevel, completedQuizzes);
+          await cacheAllData(userData, freshAppData);
 
           lastFetchTimeRef.current = Date.now();
         };

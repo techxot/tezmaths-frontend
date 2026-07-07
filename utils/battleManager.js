@@ -1554,6 +1554,14 @@ export class BattleManager {
                 totalPoints: newTotalPoints,
             });
 
+            // Update lightweight leaderboard entry
+            FB.updateLeaderboardEntry(userId, {
+                username: userData?.username || "Unknown",
+                fullName: userData?.fullName || "Unknown",
+                highScore: Math.max(newTotalPoints, userData?.highScore || 0),
+                highScoreTime: Date.now(),
+            }).catch(() => {});
+
             if (!streakResult.alreadyPlayedToday) {
                 await AsyncStorage.setItem("showStreakPopup", "true");
             }

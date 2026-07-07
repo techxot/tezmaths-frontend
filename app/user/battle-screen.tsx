@@ -1097,7 +1097,7 @@ export default function BattleScreen() {
                         </Text>
                         <View className="p-5">
                             <TextInput
-                                className={`bg-custom-gray p-4 py-2 rounded-xl text-xl text-center border ${isAnswered || timeLeft <= 0 || isProcessing ? 'opacity-50' : ''} border-gray-100`}
+                                className={`bg-custom-gray p-4 py-2 rounded-xl text-xl text-center text-black border ${isAnswered || timeLeft <= 0 || isProcessing ? 'opacity-50' : ''} border-gray-100`}
                                 ref={inputRef}
                                 value={userAnswer}
                                 onChangeText={handleInputChange}

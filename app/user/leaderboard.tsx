@@ -79,7 +79,7 @@ const formatTime = (milliseconds: number): string => {
 };
 
 export default function LeaderboardScreen() {
-  const currentUserId = auth.currentUser?.uid;
+  const [currentUserId, setCurrentUserId] = useState<string | undefined>(auth.currentUser?.uid);
   const [quizMasters, setQuizMasters] = useState<LeaderboardUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -88,6 +88,18 @@ export default function LeaderboardScreen() {
   const [lastFetchTime, setLastFetchTime] = useState<number>(0);
 
   const CACHE_DURATION = 10 * 60 * 1000;
+
+  // Ensure we pick up the auth state even if it settles after mount
+  useEffect(() => {
+    if (!currentUserId && auth.currentUser?.uid) {
+      setCurrentUserId(auth.currentUser.uid);
+    }
+    // Also listen for auth changes (login/register)
+    const unsubscribe = auth.onAuthStateChanged((user: any) => {
+      if (user?.uid) setCurrentUserId(user.uid);
+    });
+    return () => unsubscribe();
+  }, []);
 
   const generateFeedbacks = useCallback((): Feedback[] => {
     const feedbacks: Feedback[] = [];

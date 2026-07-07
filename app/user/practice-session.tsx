@@ -1112,7 +1112,7 @@ export default function PracticeSession() {
             <View className="p-5">
               <TextInput
                 ref={inputRef}
-                className={`bg-custom-gray p-4 py-2 rounded-xl text-xl text-center border ${isProcessing ? 'opacity-50' : ''} ${wrongSelection === -1 ? 'border-red-500 bg-red-50' : 'border-gray-100'}`}
+                className={`bg-custom-gray p-4 py-2 rounded-xl text-xl text-center text-black border ${isProcessing ? 'opacity-50' : ''} ${wrongSelection === -1 ? 'border-red-500 bg-red-50' : 'border-gray-100'}`}
                 value={userAnswer}
                 onChangeText={handleInputChange}
                 onSubmitEditing={handleManualSubmit}

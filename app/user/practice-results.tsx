@@ -227,8 +227,10 @@ ${shareConfig.hashtags}`;
         FileSystem.deleteAsync(fileUri, { idempotent: true }).catch(console.warn);
       }, 10000);
     } catch (error: any) {
-      console.error("Share error details:", error);
-      if (error.message !== "User did not share") {
+      if (error.message === "User did not share") {
+        // User cancelled — not an error, just ignore
+      } else {
+        console.warn("Share error:", error.message);
         Alert.alert(
           "Sharing failed",
           `Error: ${error.message}\n\nTry again or check your device permissions.`
@@ -333,18 +335,14 @@ ${shareConfig.hashtags}`;
               activeOpacity={0.7}
             >
               <View className="flex-row items-center justify-center gap-2">
-                {navigationInProgress.current ? (
-                  <ActivityIndicator color="#FF6B35" size="small" />
-                ) : (
-                  <>
-                    <Text className="font-black text-xl text-black">Home</Text>
-                    <Image
-                      source={require("../../assets/icons/home.png")}
-                      style={{ width: 18, height: 18 }}
-                      tintColor="#FF6B35"
-                    />
-                  </>
-                )}
+
+                <Text className="font-black text-xl text-black">Home</Text>
+                <Image
+                  source={require("../../assets/icons/home.png")}
+                  style={{ width: 18, height: 18 }}
+                  tintColor="#FF6B35"
+                />
+
               </View>
             </TouchableOpacity>
 
@@ -355,13 +353,10 @@ ${shareConfig.hashtags}`;
               activeOpacity={0.7}
             >
               <View className="flex-row items-center justify-center gap-2">
-                {navigationInProgress.current ? (
-                  <ActivityIndicator color="white" size="small" />
-                ) : (
-                  <>
-                    <Text className="font-black text-xl text-white">Rematch</Text>
-                  </>
-                )}
+
+                <Text className="font-black text-xl text-white">Rematch</Text>
+
+
               </View>
             </TouchableOpacity>
 
@@ -371,18 +366,16 @@ ${shareConfig.hashtags}`;
               disabled={isSharing}
               activeOpacity={0.7}
             >
-              {isSharing ? (
-                <ActivityIndicator color="#FF6B35" />
-              ) : (
-                <View className="flex-row items-center justify-center gap-2">
-                  <Text className="font-black text-xl">Share</Text>
-                  <Image
-                    source={require("../../assets/icons/share.png")}
-                    style={{ width: 18, height: 18 }}
-                    tintColor="#FF6B35"
-                  />
-                </View>
-              )}
+
+              <View className="flex-row items-center justify-center gap-2">
+                <Text className="font-black text-xl text-black">Share</Text>
+                <Image
+                  source={require("../../assets/icons/share.png")}
+                  style={{ width: 18, height: 18 }}
+                  tintColor="#FF6B35"
+                />
+              </View>
+
             </TouchableOpacity>
           </View>
 

@@ -15,6 +15,7 @@ export const getRoomsRef = () => ref(database, "rooms");
 export const getUserRoomsRef = (userId, roomId = null) => ref(database, `userRooms/${userId}${roomId ? `/${roomId}` : ''}`);
 export const getMatchmakingRef = (roomId) => ref(database, `matchmaking/${roomId}`);
 export const getRoomQuestionsRef = (roomId) => ref(database, `roomQuestions/${roomId}`);
+export const getLeaderboardEntryRef = (userId) => ref(database, `leaderboard/${userId}`);
 
 // ==================== AUTHENTICATION ====================
 
@@ -352,6 +353,18 @@ export const generateUniqueRoomCode = async () => {
     }
 
     throw new Error("Failed to generate unique room code");
+};
+
+// ==================== LEADERBOARD OPERATIONS ====================
+
+export const updateLeaderboardEntry = async (userId, data) => {
+    try {
+        await update(ref(database, `leaderboard/${userId}`), data);
+        return { success: true };
+    } catch (error) {
+        console.warn("Leaderboard entry update failed:", error.message);
+        return { success: false };
+    }
 };
 
 export const serverTime = () => serverTimestamp();

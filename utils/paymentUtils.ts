@@ -54,8 +54,7 @@ export const callAPI = async (endpoint: string, data: object): Promise<any> => {
 export const callCloudFunction = (name: string, data: object) =>
   callAPI(name, data);
 
-const RAZORPAY_KEY =
-  process.env.EXPO_PUBLIC_RAZORPAY_KEY || "rzp_live_Seqt6OOrHHcLci";
+const RAZORPAY_KEY = process.env.EXPO_PUBLIC_RAZORPAY_KEY || "";
 
 export interface PaymentOptions {
   userId: string;

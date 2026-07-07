@@ -1,5 +1,5 @@
 import { Platform, PermissionsAndroid } from "react-native";
-import { ref, update, get } from "firebase/database";
+import { ref, update, get, set } from "firebase/database";
 import { database } from "../firebase/firebaseConfig";
 import messaging from "@react-native-firebase/messaging";
 import * as Notifications from "expo-notifications";
@@ -98,6 +98,9 @@ export const registerForPushNotificationsAsync = async (userId) => {
             platform: Platform.OS,
         });
 
+        // Also write to flat /fcmTokens/{userId} index for lightweight notification sends
+        set(ref(database, `fcmTokens/${userId}`), fcmToken).catch(() => {});
+
         // ── Step 6: Verify write succeeded ───────────────────────────────
         const verifySnap = await get(ref(database, `users/${userId}/fcmToken`));
         console.log("[FCM] token saved verify:", verifySnap.exists(), verifySnap.val()?.slice(0, 20));
@@ -141,6 +144,9 @@ export const setupTokenRefreshListener = (userId) => {
                 lastTokenUpdate: Date.now(),
                 platform: Platform.OS,
             });
+
+            // Also update flat /fcmTokens index
+            set(ref(database, `fcmTokens/${userId}`), newToken).catch(() => {});
 
             console.log("[FCM] Token refreshed and saved:", userId);
         } catch (error) {

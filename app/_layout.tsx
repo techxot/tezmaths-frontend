@@ -44,36 +44,6 @@ export default function RootLayout() {
 
     const boot = async () => {
       try {
-        // Aggressive cache cleanup to prevent SQLITE_FULL on low-storage devices.
-        // Clears ALL non-essential cached data on every boot — ensures space for auth tokens.
-        try {
-          const allKeys = await AsyncStorage.getAllKeys();
-          const disposableKeys = allKeys.filter(k =>
-            k.startsWith('quizCache_level_') ||
-            k.startsWith('battleState_') ||
-            k.startsWith('roomData_') ||
-            k.startsWith('playerData_') ||
-            k.startsWith('subscriptionCache_') ||
-            k.startsWith('subscriptionCacheTime_') ||
-            k.startsWith('userProgress_cache') ||
-            k.startsWith('userProgress_cacheTime') ||
-            k === 'preGeneratedQuestions' ||
-            k === 'cachedQuizzes' ||
-            k === 'quizzesCacheTime'
-          );
-
-          if (disposableKeys.length > 0) {
-            await AsyncStorage.multiRemove(disposableKeys);
-          }
-
-          // Trim blockedRooms to last 10 entries
-          try {
-            const blocked = JSON.parse(await AsyncStorage.getItem('blockedRooms') || '[]');
-            if (blocked.length > 10) {
-              await AsyncStorage.setItem('blockedRooms', JSON.stringify(blocked.slice(-10)));
-            }
-          } catch (_) { }
-        } catch (_) { }
 
         await Promise.race([
           Font.loadAsync({
@@ -182,6 +152,31 @@ export default function RootLayout() {
           authKnownRef.current = true;
           setAuthKnown(true);
         }
+        // Clean up disposable caches AFTER auth resolves — avoids SQLite contention
+        // that could corrupt Firebase Auth's persisted token read
+        try {
+          const allKeys = await AsyncStorage.getAllKeys();
+          const disposableKeys = allKeys.filter(k =>
+            k.startsWith('quizCache_level_') ||
+            k.startsWith('battleState_') ||
+            k.startsWith('roomData_') ||
+            k.startsWith('playerData_') ||
+            k.startsWith('subscriptionCache_') ||
+            k.startsWith('subscriptionCacheTime_') ||
+            k.startsWith('userProgress_cache') ||
+            k.startsWith('userProgress_cacheTime') ||
+            k === 'preGeneratedQuestions' ||
+            k === 'cachedQuizzes' ||
+            k === 'quizzesCacheTime'
+          );
+          if (disposableKeys.length > 0) {
+            await AsyncStorage.multiRemove(disposableKeys);
+          }
+          const blocked = JSON.parse(await AsyncStorage.getItem('blockedRooms') || '[]');
+          if (blocked.length > 10) {
+            await AsyncStorage.setItem('blockedRooms', JSON.stringify(blocked.slice(-10)));
+          }
+        } catch (_) { }
       }
     });
 

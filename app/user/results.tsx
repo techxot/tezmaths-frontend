@@ -291,8 +291,10 @@ export default function ResultsScreen() {
         );
       }, 10000); // Clean up after 10 seconds
     } catch (error: any) {
-      console.error("Share error details:", error);
-      if (error.message !== "User did not share") {
+      if (error.message === "User did not share") {
+        // User cancelled — not an error, just ignore
+      } else {
+        console.warn("Share error:", error.message);
         Alert.alert(
           "Sharing failed",
           `Error: ${error.message}\n\nTry again or check your device permissions.`
@@ -383,17 +385,12 @@ export default function ResultsScreen() {
               className="py-3 px-4 flex-1 border border-black rounded-full"
               onPress={handleRematch}
               disabled={isNavigating}
+              activeOpacity={0.7}
             >
               <View className="flex flex-row items-center justify-center gap-2">
-                {isNavigating ? (
-                  <ActivityIndicator color="white" size="small" />
-                ) : (
-                  <>
-                    <Text className="font-black text-xl text-center">
-                      Rematch
-                    </Text>
-                  </>
-                )}
+                <Text className="font-black text-xl text-center text-black">
+                  Rematch
+                </Text>
               </View>
             </TouchableOpacity>
           </View>
@@ -403,20 +400,15 @@ export default function ResultsScreen() {
               className="py-3 px-4 flex-1 border border-black rounded-full"
               onPress={handleHomeNavigation}
               disabled={isNavigating}
+              activeOpacity={0.7}
             >
               <View className="flex flex-row items-center justify-center gap-2">
-                {isNavigating ? (
-                  <ActivityIndicator color="#FF6B35" size="small" />
-                ) : (
-                  <>
-                    <Text className="font-black text-xl text-center">Home</Text>
-                    <Image
-                      source={require("../../assets/icons/home.png")}
-                      style={{ width: 18, height: 18 }}
-                      tintColor={"#FF6B35"}
-                    />
-                  </>
-                )}
+                <Text className="font-black text-xl text-center text-black">Home</Text>
+                <Image
+                  source={require("../../assets/icons/home.png")}
+                  style={{ width: 18, height: 18 }}
+                  tintColor={"#FF6B35"}
+                />
               </View>
             </TouchableOpacity>
 
@@ -424,19 +416,16 @@ export default function ResultsScreen() {
               className="py-3 px-4 flex-1 border border-black rounded-full"
               onPress={shareImageAndText}
               disabled={isSharing}
+              activeOpacity={0.7}
             >
-              {isSharing ? (
-                <ActivityIndicator color="#FF6B35" />
-              ) : (
-                <View className="flex flex-row items-center justify-center gap-2">
-                  <Text className="font-black text-xl text-center">Share</Text>
-                  <Image
-                    source={require("../../assets/icons/share.png")}
-                    style={{ width: 18, height: 18 }}
-                    tintColor={"#FF6B35"}
-                  />
-                </View>
-              )}
+              <View className="flex flex-row items-center justify-center gap-2">
+                <Text className="font-black text-xl text-center text-black">Share</Text>
+                <Image
+                  source={require("../../assets/icons/share.png")}
+                  style={{ width: 18, height: 18 }}
+                  tintColor={"#FF6B35"}
+                />
+              </View>
             </TouchableOpacity>
           </View>
 

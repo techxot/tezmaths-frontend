@@ -29,6 +29,7 @@ import { adService } from "../../utils/adService";
 import { updateUserStreak } from "../../utils/streakManager";
 import { useAds } from "../../utils/adContext";
 import { DataManager } from "../../utils/DataManager";
+import { getQuizzesByLevel } from "../../utils/QuizCacheService";
 
 // ##################################################################################
 // CONFIGURATION & CONSTANTS
@@ -430,21 +431,32 @@ export default function QuizScreen() {
         return;
       }
 
-      // ── L3: Firebase ─────────────────────────────────────────────────────────
-      const snapshot = await get(ref(database, "quizzes"));
-      if (!snapshot.exists()) throw new Error("No quizzes found");
+      // ── L3: Firebase (per-level fetch via QuizCacheService) ──────────────────
+      const quizzesByLevel = await getQuizzesByLevel(currentLevel);
+      if (!quizzesByLevel || quizzesByLevel.length === 0) {
+        // No questions found for this level — don't crash, show friendly error
+        setNetworkError(true);
+        setLoading(false);
+        Alert.alert(
+          "No Questions",
+          `No questions found for Level ${currentLevel}. Please try another level.`,
+          [
+            { text: "Go Back", onPress: () => router.back() },
+          ]
+        );
+        return;
+      }
 
       let maxDisplay = 5;
       const levelQuizzes: Question[] = [];
-      snapshot.forEach((child) => {
-        const quiz = child.val();
-        if (Number(quiz.level) === currentLevel && Array.isArray(quiz.questions)) {
+      quizzesByLevel.forEach((quiz: any) => {
+        if (Array.isArray(quiz.questions)) {
           if (quiz.maxDisplayQuestions) maxDisplay = Math.max(1, parseInt(quiz.maxDisplayQuestions));
           quiz.questions.forEach((q: any, idx: number) => {
             levelQuizzes.push({
-              id: q.id || `${child.key}-${idx}`,
+              id: q.id || `quiz-${idx}`,
               questionText: q.questionText,
-              correctAnswer: q.correctAnswer.toString(),
+              correctAnswer: q.correctAnswer?.toString() ?? "",
               explanation: q.explanation || "",
               point: currentLevel,
               timeLimit: QUIZ_TIME_LIMIT,
@@ -454,7 +466,6 @@ export default function QuizScreen() {
       });
 
       if (levelQuizzes.length === 0) {
-        // No questions found for this level — don't crash, show friendly error
         setNetworkError(true);
         setLoading(false);
         Alert.alert(
@@ -518,20 +529,20 @@ export default function QuizScreen() {
         return; // ← was missing! fell through to Firebase unnecessarily
       }
 
-      // L3: Firebase — only if all caches cold
-      const snapshot = await get(ref(database, "quizzes"));
-      if (!snapshot.exists()) return;
+      // L3: Firebase (per-level fetch via QuizCacheService) — only if all caches cold
+      const quizzesByLevel = await getQuizzesByLevel(nextLevel);
+      if (!quizzesByLevel || quizzesByLevel.length === 0) return;
+
       let maxDisplay = 5;
       const levelQuizzes: Question[] = [];
-      snapshot.forEach((child) => {
-        const quiz = child.val();
-        if (Number(quiz.level) === nextLevel && Array.isArray(quiz.questions)) {
+      quizzesByLevel.forEach((quiz: any) => {
+        if (Array.isArray(quiz.questions)) {
           if (quiz.maxDisplayQuestions) maxDisplay = Math.max(1, parseInt(quiz.maxDisplayQuestions));
           quiz.questions.forEach((q: any, idx: number) => {
             levelQuizzes.push({
-              id: q.id || `${child.key}-${idx}`,
+              id: q.id || `quiz-${idx}`,
               questionText: q.questionText,
-              correctAnswer: q.correctAnswer.toString(),
+              correctAnswer: q.correctAnswer?.toString() ?? "",
               explanation: q.explanation || "",
               point: nextLevel,
               timeLimit: QUIZ_TIME_LIMIT,
@@ -705,6 +716,15 @@ export default function QuizScreen() {
             highScore: totalScore,
             highScoreTime: calculatedTimeMs,
           });
+
+          // Update denormalized leaderboard entry
+          const leaderboardRef = ref(database, `leaderboard/${userId}`);
+          update(leaderboardRef, {
+            username: username || "Unknown",
+            fullName: fullname || "Unknown",
+            highScore: totalScore,
+            highScoreTime: calculatedTimeMs,
+          }).catch(() => {}); // Fire and forget
 
           const cachedData = await AsyncStorage.getItem("userData");
           if (cachedData) {
@@ -1254,7 +1274,7 @@ export default function QuizScreen() {
         <View className="p-5">
           <TextInput
             ref={inputRef}
-            className={`bg-custom-gray p-4 py-2 rounded-xl text-xl text-center border ${isAnswerWrong ? "border-red-500" : "border-gray-100"
+            className={`bg-custom-gray p-4 py-2 rounded-xl text-xl text-center text-black border ${isAnswerWrong ? "border-red-500" : "border-gray-100"
               } ${isProcessing ? "opacity-50" : ""}`}
             value={userAnswer}
             onChangeText={handleInputChange}

@@ -126,11 +126,12 @@ export default function PracticeTimeLevelSelection() {
         setDurations(timersList);
         if (timersList.length > 0) setSelectedDuration(timersList[0].value);
 
-        await AsyncStorage.setItem(DURATIONS_CACHE_KEY, JSON.stringify(timersList));
-        await AsyncStorage.setItem(DURATIONS_CACHE_TIME_KEY, Date.now().toString());
+        await AsyncStorage.setItem(DURATIONS_CACHE_KEY, JSON.stringify(timersList)).catch(() => {});
+        await AsyncStorage.setItem(DURATIONS_CACHE_TIME_KEY, Date.now().toString()).catch(() => {});
       }
     } catch (error) {
-      console.error("Error loading timer durations:", error);
+      // Silently handle — storage full is non-critical, data loads from network
+      console.warn("Timer durations cache error (non-critical):", error?.message || error);
     }
   };
 
@@ -160,12 +161,12 @@ export default function PracticeTimeLevelSelection() {
         if (enabledLevels.length > 0) {
           const maxLevel = Math.max(...enabledLevels);
           setMaxAvailableLevels(maxLevel);
-          await AsyncStorage.setItem(LEVELS_CACHE_KEY, maxLevel.toString());
-          await AsyncStorage.setItem(LEVELS_CACHE_TIME_KEY, Date.now().toString());
+          await AsyncStorage.setItem(LEVELS_CACHE_KEY, maxLevel.toString()).catch(() => {});
+          await AsyncStorage.setItem(LEVELS_CACHE_TIME_KEY, Date.now().toString()).catch(() => {});
         }
       }
     } catch (error) {
-      console.error("Error loading max levels:", error);
+      console.warn("Max levels cache error (non-critical):", error?.message || error);
     }
   };
 

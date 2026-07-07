@@ -111,48 +111,31 @@ export default function LevelSelect() {
       if (cached && age < LEVELS_CACHE_TTL) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          // Opportunistically warm pools from cachedQuizzes if DataManager is cold
+          // Opportunistically warm pools from per-level caches if DataManager is cold
           const firstLevel = parsed[0];
           if (!DataManager.getQuizQuestions(firstLevel)) {
-            AsyncStorage.getItem("cachedQuizzes").then((raw) => {
-              if (!raw) return;
-              try {
-                const { levelPools } = buildPoolsFromRawQuizzes(JSON.parse(raw));
-                warmAllPools(levelPools);
-              } catch (_) { }
-            }).catch(() => { });
+            // Try to warm from per-level AsyncStorage caches (quiz-pool-N)
+            Promise.all(
+              parsed.map(async (lvl: number) => {
+                const poolKey = `quiz-pool-${lvl}`;
+                const poolRaw = await AsyncStorage.getItem(poolKey);
+                if (poolRaw) {
+                  try {
+                    const payload = JSON.parse(poolRaw);
+                    if (Array.isArray(payload.pool) && payload.pool.length > 0) {
+                      DataManager.setQuizQuestions(lvl, payload.pool);
+                      DataManager.setQuizMaxDisplay(lvl, payload.maxDisplay);
+                    }
+                  } catch (_) { }
+                }
+              })
+            ).catch(() => { });
           }
           return parsed as number[];
         }
       }
 
-      // L1.5: home.tsx already fetched quizzes — reuse its cache, no Firebase needed.
-      try {
-        const cachedAllRaw = await AsyncStorage.getItem("cachedQuizzes");
-        if (cachedAllRaw) {
-          const allQuizzes = JSON.parse(cachedAllRaw);
-          const { levelsSet, levelPools } = buildPoolsFromRawQuizzes(allQuizzes);
-
-          warmAllPools(levelPools);
-
-          const allLevels = Array.from(levelsSet).sort((a, b) => a - b);
-          if (allLevels.length > 0) {
-            const continuousLevels: number[] = [];
-            let expected = 1;
-            for (const level of allLevels) {
-              if (level === expected) { continuousLevels.push(level); expected++; }
-              else if (level > expected) break;
-            }
-            if (continuousLevels.length > 0) {
-              AsyncStorage.setItem(LEVELS_CACHE_KEY, JSON.stringify(continuousLevels)).catch(() => { });
-              AsyncStorage.setItem(`${LEVELS_CACHE_KEY}-time`, Date.now().toString()).catch(() => { });
-              return continuousLevels;
-            }
-          }
-        }
-      } catch (_) { }
-
-      // L2: Firebase — only hits if both caches are cold/expired
+      // L2: Firebase — only hits if cache is cold/expired
       const snapshot = await get(ref(database, "quizzes"));
       if (!snapshot.exists()) return [];
 

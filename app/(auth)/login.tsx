@@ -123,6 +123,29 @@ export default function LoginScreen() {
     }
 
     try {
+      // Clear disposable caches AND stale Firebase auth state to prevent
+      // "login failed" caused by corrupted auth persistence after app kill
+      try {
+        const allKeys = await AsyncStorage.getAllKeys();
+        const disposableKeys = allKeys.filter(k =>
+          k.startsWith('quizCache_level_') ||
+          k.startsWith('battleState_') ||
+          k.startsWith('roomData_') ||
+          k.startsWith('playerData_') ||
+          k.startsWith('subscriptionCache_') ||
+          k.startsWith('subscriptionCacheTime_') ||
+          k.startsWith('userProgress_cache') ||
+          k.startsWith('userProgress_cacheTime') ||
+          k.startsWith('firebase:authUser:') ||
+          k === 'preGeneratedQuestions' ||
+          k === 'cachedQuizzes' ||
+          k === 'quizzesCacheTime'
+        );
+        if (disposableKeys.length > 0) {
+          await AsyncStorage.multiRemove(disposableKeys);
+        }
+      } catch (_) { }
+
       const userCredential = await signInWithEmailAndPassword(
         auth,
         email,

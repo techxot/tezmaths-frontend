@@ -179,27 +179,23 @@ export default function RegisterScreen() {
     if (!searchUsername) return null;
 
     try {
-      const usersRef = ref(database, "users");
-      const snapshot = await get(usersRef);
+      // O(1) lookup via usernames index instead of downloading all users
+      const normalized = searchUsername.toLowerCase();
+      const usernameRef = ref(database, `usernames/${normalized}`);
+      const usernameSnap = await get(usernameRef);
 
-      if (!snapshot.exists()) return null;
+      if (!usernameSnap.exists()) return null;
 
-      let userData = null;
-      let userId = null;
+      const userId = usernameSnap.val();
+      if (!userId) return null;
 
-      snapshot.forEach((childSnapshot) => {
-        const user = childSnapshot.val();
-        if (
-          user.username &&
-          user.username.toLowerCase() === searchUsername.toLowerCase()
-        ) {
-          userData = user;
-          userId = childSnapshot.key;
-        }
-      });
+      // Fetch only the specific user's data
+      const userRef = ref(database, `users/${userId}`);
+      const userSnap = await get(userRef);
 
-      if (!userData) return null;
-      return { userId, userData };
+      if (!userSnap.exists()) return null;
+
+      return { userId, userData: userSnap.val() };
     } catch (error) {
       return null;
     }

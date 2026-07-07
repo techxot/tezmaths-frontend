@@ -853,7 +853,7 @@ export default function BattleResultsScreen() {
                             resizeMode="cover"
                         />
                     </View>
-                    <Text className="text-xs mt-1 text-center max-w-16" numberOfLines={1}>
+                    <Text className="text-xs mt-1 text-center max-w-16 text-gray-700" numberOfLines={1}>
                         {player.username}
                     </Text>
                 </View>
@@ -960,8 +960,10 @@ export default function BattleResultsScreen() {
                 );
             }, 10000); // Clean up after 10 seconds
         } catch (error: any) {
-            console.error("Share error details:", error);
-            if (error.message !== "User did not share") {
+            if (error.message === "User did not share") {
+                // User cancelled — not an error, just ignore
+            } else {
+                console.warn("Share error:", error.message);
                 Alert.alert(
                     "Sharing failed",
                     `Error: ${error.message}\n\nTry again or check your device permissions.`
@@ -1018,15 +1020,15 @@ export default function BattleResultsScreen() {
                             </Text>
 
                             <View className="mb-6">
-                                <Text className="text-2xl font-bold text-center">
+                                <Text className="text-2xl font-bold text-center text-black">
                                     {battleData.userRank === 1
                                         ? "🏆 You Won!"
                                         : `You Ranked #${battleData.userRank}`}
                                 </Text>
-                                <Text className="text-xl text-center">
+                                <Text className="text-xl text-center text-primary">
                                     Your Score: {battleData.userScore} pts
                                 </Text>
-                                <Text className="text-lg text-center italic mt-2">
+                                <Text className="text-lg text-center italic mt-2 text-gray-600">
                                     "{getMotivationalQuote()}"
                                 </Text>
                             </View>
@@ -1046,11 +1048,11 @@ export default function BattleResultsScreen() {
                                             : "border-transparent border-2"
                                             }`}
                                     >
-                                        <Text className="text-xl font-bold">
+                                        <Text className="text-xl font-bold text-black">
                                             {index + 1}. {player.username}
                                             {player.userId === roomState.currentUserId ? " (You)" : ""}
                                         </Text>
-                                        <Text className="text-xl">{player.score} pts</Text>
+                                        <Text className="text-xl text-primary">{player.score} pts</Text>
                                     </View>
                                 ))}
                             </ScrollView>
@@ -1078,18 +1080,14 @@ export default function BattleResultsScreen() {
                             activeOpacity={0.7}
                         >
                             <View className="flex-row items-center justify-center gap-2">
-                                {isNavigating ? (
-                                    <ActivityIndicator color="#FF6B35" size="small" />
-                                ) : (
-                                    <>
-                                        <Text className="font-black text-xl text-black">Home</Text>
-                                        <Image
-                                            source={require("../../assets/icons/home.png")}
-                                            style={{ width: 18, height: 18 }}
-                                            tintColor="#FF6B35"
-                                        />
-                                    </>
-                                )}
+
+                                <Text className="font-black text-xl text-black">Home</Text>
+                                <Image
+                                    source={require("../../assets/icons/home.png")}
+                                    style={{ width: 18, height: 18 }}
+                                    tintColor="#FF6B35"
+                                />
+
                             </View>
                         </TouchableOpacity>
 
@@ -1100,13 +1098,9 @@ export default function BattleResultsScreen() {
                             activeOpacity={0.7}
                         >
                             <View className="flex-row items-center justify-center gap-2">
-                                {isNavigating ? (
-                                    <ActivityIndicator color="white" size="small" />
-                                ) : (
-                                    <>
-                                        <Text className="font-black text-xl text-white">Rematch</Text>
-                                    </>
-                                )}
+
+                                <Text className="font-black text-xl text-white">Rematch</Text>
+
                             </View>
                         </TouchableOpacity>
 
@@ -1116,18 +1110,16 @@ export default function BattleResultsScreen() {
                             disabled={isSharing}
                             activeOpacity={0.7}
                         >
-                            {isSharing ? (
-                                <ActivityIndicator color="#FF6B35" />
-                            ) : (
-                                <View className="flex-row items-center justify-center gap-2">
-                                    <Text className="font-black text-xl">Share</Text>
-                                    <Image
-                                        source={require("../../assets/icons/share.png")}
-                                        style={{ width: 18, height: 18 }}
-                                        tintColor="#FF6B35"
-                                    />
-                                </View>
-                            )}
+
+                            <View className="flex-row items-center justify-center gap-2">
+                                <Text className="font-black text-xl text-black">Share</Text>
+                                <Image
+                                    source={require("../../assets/icons/share.png")}
+                                    style={{ width: 18, height: 18 }}
+                                    tintColor="#FF6B35"
+                                />
+                            </View>
+
                         </TouchableOpacity>
                     </View>
 

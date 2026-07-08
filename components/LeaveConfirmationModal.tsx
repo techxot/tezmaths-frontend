@@ -16,7 +16,7 @@ export default function LeaveConfirmationModal({
     <Modal transparent animationType="fade" visible={visible}>
       <View className="flex-1 bg-black/60 justify-center items-center">
         <View className="bg-white rounded-2xl w-5/6 p-6">
-          <Text className="text-xl font-black text-center mb-4">
+          <Text className="text-xl font-black text-center mb-4 text-black">
             Leave Battle?
           </Text>
           <Text className="text-center text-custom-purple mb-6">

@@ -16,7 +16,6 @@ import {
 } from "react-native";
 import SoundManager from "../../components/soundManager";
 import { auth, database } from "../../firebase/firebaseConfig";
-import { DataManager } from "../../utils/DataManager";
 
 const LEVELS_CACHE_KEY = "availableQuizLevels";
 const LEVELS_CACHE_TTL = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -56,54 +55,9 @@ export default function LevelSelect() {
     );
   };
 
-  const QUIZ_TIME_LIMIT_LOCAL = 15; // mirrors QUIZ_TIME_LIMIT in quiz-screen
-
-  const buildPoolsFromRawQuizzes = (rawQuizzes: Record<string, any>) => {
-    const levelsSet = new Set<number>();
-    const levelPools: Record<number, { pool: any[]; maxDisplay: number }> = {};
-
-    Object.entries(rawQuizzes).forEach(([key, quiz]: [string, any]) => {
-      if (!quiz?.level) return;
-      const lvl = Number(quiz.level);
-      levelsSet.add(lvl);
-
-      if (Array.isArray(quiz.questions)) {
-        if (!levelPools[lvl]) levelPools[lvl] = { pool: [], maxDisplay: 5 };
-        if (quiz.maxDisplayQuestions) {
-          levelPools[lvl].maxDisplay = Math.max(1, parseInt(quiz.maxDisplayQuestions));
-        }
-        quiz.questions.forEach((q: any, idx: number) => {
-          levelPools[lvl].pool.push({
-            id: q.id || `${key}-${idx}`,
-            questionText: q.questionText,
-            correctAnswer: q.correctAnswer?.toString() ?? "",
-            explanation: q.explanation || "",
-            point: lvl,
-            timeLimit: QUIZ_TIME_LIMIT_LOCAL,
-          });
-        });
-      }
-    });
-
-    return { levelsSet, levelPools };
-  };
-
-  const warmAllPools = (levelPools: Record<number, { pool: any[]; maxDisplay: number }>) => {
-    Object.entries(levelPools).forEach(([lvlStr, { pool, maxDisplay }]) => {
-      const lvl = Number(lvlStr);
-      if (pool.length === 0) return;
-      DataManager.setQuizQuestions(lvl, pool);
-      DataManager.setQuizMaxDisplay(lvl, maxDisplay);
-      // Fire-and-forget writes — don't block the UI
-      const poolKey = `quiz-pool-${lvl}`;
-      AsyncStorage.setItem(poolKey, JSON.stringify({ pool, maxDisplay })).catch(() => { });
-      AsyncStorage.setItem(`${poolKey}-time`, Date.now().toString()).catch(() => { });
-    });
-  };
-
   const loadAvailableLevels = useCallback(async () => {
     try {
-      // L1: AsyncStorage levels cache — instant on every revisit after first load
+      // L1: AsyncStorage levels cache (7-day TTL) — instant on every revisit
       const cached = await AsyncStorage.getItem(LEVELS_CACHE_KEY);
       const cachedTime = await AsyncStorage.getItem(`${LEVELS_CACHE_KEY}-time`);
       const age = cachedTime ? Date.now() - parseInt(cachedTime, 10) : Infinity;
@@ -111,44 +65,24 @@ export default function LevelSelect() {
       if (cached && age < LEVELS_CACHE_TTL) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          // Opportunistically warm pools from per-level caches if DataManager is cold
-          const firstLevel = parsed[0];
-          if (!DataManager.getQuizQuestions(firstLevel)) {
-            // Try to warm from per-level AsyncStorage caches (quiz-pool-N)
-            Promise.all(
-              parsed.map(async (lvl: number) => {
-                const poolKey = `quiz-pool-${lvl}`;
-                const poolRaw = await AsyncStorage.getItem(poolKey);
-                if (poolRaw) {
-                  try {
-                    const payload = JSON.parse(poolRaw);
-                    if (Array.isArray(payload.pool) && payload.pool.length > 0) {
-                      DataManager.setQuizQuestions(lvl, payload.pool);
-                      DataManager.setQuizMaxDisplay(lvl, payload.maxDisplay);
-                    }
-                  } catch (_) { }
-                }
-              })
-            ).catch(() => { });
-          }
           return parsed as number[];
         }
       }
 
-      // L2: Firebase — only hits if cache is cold/expired
-      const snapshot = await get(ref(database, "quizzes"));
+      // L2: Firebase lightweight node — only downloads level keys (~100 bytes)
+      // Questions are loaded on-demand by quiz-screen via QuizCacheService
+      const snapshot = await get(ref(database, "quizLevels"));
       if (!snapshot.exists()) return [];
 
-      const rawQuizzes: Record<string, any> = {};
-      snapshot.forEach((child) => { rawQuizzes[child.key!] = child.val(); });
+      const levelsData = snapshot.val();
+      const allLevels = Object.keys(levelsData)
+        .map(Number)
+        .filter((n) => !isNaN(n))
+        .sort((a, b) => a - b);
 
-      const { levelsSet, levelPools } = buildPoolsFromRawQuizzes(rawQuizzes);
-
-      warmAllPools(levelPools);
-
-      const allLevels = Array.from(levelsSet).sort((a, b) => a - b);
       if (allLevels.length === 0) return [];
 
+      // Ensure levels are continuous starting from 1
       const continuousLevels: number[] = [];
       let expected = 1;
       for (const level of allLevels) {

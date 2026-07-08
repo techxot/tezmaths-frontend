@@ -1,4 +1,3 @@
-import { get, ref } from "firebase/database";
 import React, { useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -7,7 +6,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { database } from "../../firebase/firebaseConfig";
+import { auth } from "../../firebase/firebaseConfig";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface TopReferrer {
@@ -32,8 +31,8 @@ const INITIAL_STATS: ReferralStats = {
   topReferrers: [],
 };
 
-const CACHE_MS = 60_000; // 60s cache — same as dashboard
-const usersRef = ref(database, "users"); // stable ref, never recreated
+const CACHE_MS = 60_000; // 60s cache
+const API_URL = process.env.EXPO_PUBLIC_API_URL;
 
 // ── Rank badge color ──────────────────────────────────────────────────────────
 const getRankBg = (i: number) =>
@@ -55,38 +54,21 @@ export default function ReferralPoints() {
     }
 
     try {
-      const snapshot = await get(usersRef);
-      if (!snapshot.exists()) return;
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) { setLoading(false); return; }
 
-      let totalUsers = 0;
-      let totalRefs = 0;
-      const referrers: TopReferrer[] = [];
-
-      // forEach avoids materialising the entire users object into memory at once
-      snapshot.forEach((child) => {
-        const u = child.val();
-        if (u?.email === "tezmaths@admin.com") return;
-        totalUsers++;
-        const r = u?.referrals ?? 0;
-        totalRefs += r;
-        if (r > 0) {
-          referrers.push({
-            username: u.username ?? "unknown",
-            fullName: u.fullName ?? "Unknown",
-            referrals: r,
-            points: u.totalPoints ?? 0,
-          });
-        }
+      const response = await fetch(`${API_URL}/api/admin/referrals`, {
+        headers: { Authorization: `Bearer ${token}` },
       });
 
-      // Sort descending, keep top 10 — done in one pass
-      referrers.sort((a, b) => b.referrals - a.referrals);
+      if (!response.ok) throw new Error("Failed to fetch referrals");
 
+      const data = await response.json();
       setStats({
-        totalUsers,
-        totalReferrals: totalRefs,
-        totalReferralPoints: totalRefs * 10,
-        topReferrers: referrers.slice(0, 10),
+        totalUsers: data.totalUsers || 0,
+        totalReferrals: data.totalReferrals || 0,
+        totalReferralPoints: data.totalReferralPoints || 0,
+        topReferrers: data.topReferrers || [],
       });
 
       lastFetchedAt.current = Date.now();
@@ -190,7 +172,7 @@ export default function ReferralPoints() {
                           {i + 1}
                         </Text>
                       </View>
-                      <Text className="font-semibold text-black text-base flex-1">
+                      <Text className="font-semibold text-black text-base flex-1 ">
                         {user.fullName}
                       </Text>
                     </View>

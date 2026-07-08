@@ -9,7 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { database } from "../../firebase/firebaseConfig";
+import { auth, database } from "../../firebase/firebaseConfig";
 
 interface DashboardStats {
   totalUsers: number;
@@ -112,7 +112,6 @@ const Dashboard = () => {
 
   const fetchDashboardData = useCallback(async (force = false) => {
     const now = Date.now();
-    // Skip fetch if cached data is fresh enough and not forced (pull-to-refresh)
     if (!force && now - lastFetchedAt.current < CACHE_MS) {
       setLoading(false);
       setRefreshing(false);
@@ -120,42 +119,24 @@ const Dashboard = () => {
     }
 
     try {
-      // ── Fetch users + quizzes + videos in parallel ────────────────────────
-      // For users: only fetch the fields we need (shallow won't work in RTDB
-      // without REST, so we fetch full users but process with forEach which
-      // is O(n) and doesn't materialise a big JS object via .val())
-      const [usersSnap, quizzesSnap, videosSnap] = await Promise.all([
-        get(ref(database, "users")),
-        get(ref(database, "quizzes")),
-        get(ref(database, "videos")),
-      ]);
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) { setLoading(false); return; }
 
-      let totalUsers = 0;
-      let totalRefs = 0;
-      let totalPoints = 0;
+      const API_URL = process.env.EXPO_PUBLIC_API_URL;
+      const response = await fetch(`${API_URL}/api/admin/stats`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
 
-      if (usersSnap.exists()) {
-        // forEach avoids .val() materialising a huge object all at once
-        usersSnap.forEach((child) => {
-          const u = child.val();
-          if (u?.email === "tezmaths@admin.com") return; // skip admin
-          totalUsers++;
-          totalRefs += u?.referrals ?? 0;
-          totalPoints += u?.totalPoints ?? 0;
-        });
-      }
+      if (!response.ok) throw new Error("Failed to fetch stats");
 
+      const data = await response.json();
       setStats({
-        totalUsers,
-        totalReferrals: totalRefs,
-        totalReferralPoints: totalRefs * 10,
-        totalQuizzes: quizzesSnap.exists()
-          ? Object.keys(quizzesSnap.val()).length
-          : 0,
-        totalVideos: videosSnap.exists()
-          ? Object.keys(videosSnap.val()).length
-          : 0,
-        totalPointsDistributed: totalPoints,
+        totalUsers: data.totalUsers || 0,
+        totalReferrals: data.totalReferrals || 0,
+        totalReferralPoints: data.totalReferralPoints || 0,
+        totalQuizzes: data.totalQuizzes || 0,
+        totalVideos: data.totalVideos || 0,
+        totalPointsDistributed: data.totalPointsDistributed || 0,
       });
 
       lastFetchedAt.current = Date.now();

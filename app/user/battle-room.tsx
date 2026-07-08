@@ -741,7 +741,7 @@ export default function BattleRoom() {
       return (
         <View className="flex-1 justify-center items-center p-4">
           <ActivityIndicator size="large" color="#9333ea" />
-          <Text className="text-xl mt-4 font-bold text-center">Finding next opponent...</Text>
+          <Text className="text-xl mt-4 font-bold text-center text-black">Finding next opponent...</Text>
           <Text className="text-gray-500 mt-2 text-center">Get ready!</Text>
         </View>
       );
@@ -752,7 +752,7 @@ export default function BattleRoom() {
       return (
         <View className="flex-1 justify-center items-center p-4">
           <ActivityIndicator size="large" color="#9333ea" />
-          <Text className="text-xl mt-4 font-bold text-center">Starting Rematch...</Text>
+          <Text className="text-xl mt-4 font-bold text-center text-black">Starting Rematch...</Text>
           <Text className="text-gray-500 mt-2 text-center">Get ready!</Text>
         </View>
       );
@@ -760,14 +760,14 @@ export default function BattleRoom() {
 
     return (
       <ScrollView className="flex-1 bg-white p-4">
-        <Text className="text-2xl font-bold text-center my-4">{room.roomName}</Text>
+        <Text className="text-2xl font-bold text-center my-4 text-black">{room.roomName}</Text>
         <Text className="text-center text-gray-500 mb-4">Battle Complete!</Text>
 
         <View className="mb-6">
-          <Text className="text-xl font-semibold mb-2">Players</Text>
+          <Text className="text-xl font-semibold mb-2 text-black">Players</Text>
           {Object.entries(room.players || {}).map(([id, player]) => (
             <View key={id} className="flex-row items-center py-2 border-b">
-              <Text className="flex-1 text-lg">
+              <Text className="flex-1 text-lg text-black">
                 {(player as RoomPlayer).name}{" "}
                 {(player as RoomPlayer).isHost ? "(Host)" : ""}
                 {id === userId ? " (You)" : ""}
@@ -819,7 +819,7 @@ export default function BattleRoom() {
     return (
       <View className="flex-1 justify-center items-center p-4">
         <ActivityIndicator size="large" color="#9333ea" />
-        <Text className="text-xl mt-4 font-bold text-center">Waiting for host to start...</Text>
+        <Text className="text-xl mt-4 font-bold text-center text-black">Waiting for host to start...</Text>
         <Text className="text-gray-500 mt-2 text-center">Get ready!</Text>
       </View>
     );
@@ -829,7 +829,7 @@ export default function BattleRoom() {
     if (matchmakingTimeout) {
       return (
         <View className="flex-1 justify-center items-center p-4">
-          <Text className="text-2xl text-center mb-4">⏱️ Matchmaking Timed Out</Text>
+          <Text className="text-2xl text-center mb-4 text-black">⏱️ Matchmaking Timed Out</Text>
           <Text className="text-gray-600 text-center mb-6">
             We couldn't find an opponent. Please try again.
           </Text>
@@ -847,7 +847,7 @@ export default function BattleRoom() {
     return (
       <View className="flex-1 justify-center items-center p-4">
         <ActivityIndicator size="large" color="#9333ea" />
-        <Text className="text-2xl mt-4 font-bold">
+        <Text className="text-2xl mt-4 font-bold text-black">
           {playerCount >= 2 ? "⚡ Battle Starting..." : "🔍 Finding Opponent..."}
         </Text>
         {playerCount < 2 && (
@@ -869,28 +869,28 @@ export default function BattleRoom() {
 
   return (
     <ScrollView className="flex-1 bg-white p-4">
-      <Text className="text-2xl font-bold text-center my-4">{room.roomName}</Text>
+      <Text className="text-2xl font-bold text-center my-4 text-black">{room.roomName}</Text>
 
       {/* Room code row — with Share button for host */}
       <View className="flex-row items-center justify-center mb-6 gap-3">
-        <Text className="text-center text-lg">Room Code: {room.code}</Text>
+        <Text className="text-center text-lg text-black">Room Code: {room.code}</Text>
         {isHost === "true" && (
           <TouchableOpacity
             onPress={handleShareRoomCode}
             className="bg-gray-200 px-3 py-1 rounded-lg"
           >
-            <Text className="text-sm font-bold">📤 Share</Text>
+            <Text className="text-sm font-bold text-black">📤 Share</Text>
           </TouchableOpacity>
         )}
       </View>
 
       <View className="mb-6">
-        <Text className="text-xl font-semibold mb-2">
+        <Text className="text-xl font-semibold mb-2 text-black">
           Players {connectedCount}/{room.maxPlayers ?? Object.keys(room.players).length}
         </Text>
         {Object.entries(room.players).map(([id, player]) => (
           <View key={id} className="flex-row items-center py-2 border-b">
-            <Text className="flex-1 text-lg">
+            <Text className="flex-1 text-lg text-black">
               {(player as RoomPlayer).name}{" "}
               {(player as RoomPlayer).isHost && "(Host)"}
               {id === userId && " (You)"}
@@ -905,13 +905,13 @@ export default function BattleRoom() {
       {computerCreated === 'true' ? (
         <View className="flex-1 justify-center items-center p-4">
           <ActivityIndicator size="large" color="#9333ea" />
-          <Text className="text-xl mt-4 font-bold text-center">Starting Battle...</Text>
+          <Text className="text-xl mt-4 font-bold text-center text-black">Starting Battle...</Text>
           <Text className="text-gray-500 mt-2 text-center">Get ready!</Text>
         </View>
       ) : battleStarting ? (
         <View className="flex-1 justify-center items-center p-4">
           <ActivityIndicator size="large" color="#9333ea" />
-          <Text className="text-xl mt-4 font-bold text-center">Starting Rematch...</Text>
+          <Text className="text-xl mt-4 font-bold text-center text-black">Starting Rematch...</Text>
           <Text className="text-gray-500 mt-2 text-center">Get ready!</Text>
         </View>
       ) : isHost === 'true' ? (

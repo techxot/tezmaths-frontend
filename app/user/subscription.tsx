@@ -6,6 +6,7 @@ import {
   ActivityIndicator,
   Alert,
   ImageBackground,
+  Modal,
   ScrollView,
   Text,
   TouchableOpacity,
@@ -320,14 +321,16 @@ export default function SubscriptionScreen() {
   return (
     <View className="flex-1 bg-white">
       {processing && (
-        <View className="absolute inset-0 bg-black/50 z-50 items-center justify-center">
-          <View className="bg-white rounded-3xl p-8 items-center mx-8">
-            <ActivityIndicator size="large" color="#F05A2A" />
-            <Text className="text-gray-800 font-bold mt-4 text-center">
-              Processing payment...
-            </Text>
+        <Modal transparent visible animationType="fade">
+          <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center' }}>
+            <View className="bg-white rounded-3xl p-8 items-center mx-8">
+              <ActivityIndicator size="large" color="#F05A2A" />
+              <Text className="text-gray-800 font-bold mt-4 text-center">
+                Processing payment...
+              </Text>
+            </View>
           </View>
-        </View>
+        </Modal>
       )}
 
       <ImageBackground

@@ -979,7 +979,7 @@ export default function BattleResultsScreen() {
         return (
             <View className="flex-1 bg-white justify-center items-center">
                 <ActivityIndicator size="large" color="#FF6B35" />
-                <Text className="text-lg mt-4">Opening results...</Text>
+                <Text className="text-lg mt-4 text-black">Opening results...</Text>
             </View>
         );
     }

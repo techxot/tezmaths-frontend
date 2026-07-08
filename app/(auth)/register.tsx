@@ -323,7 +323,7 @@ export default function RegisterScreen() {
         referralSuccess = await processReferral(referralCode.trim());
       }
 
-      // Create user data object — only profile fields that registration manages
+      // Create user data object â€” only profile fields that registration manages
       // Note: username is handled by buildRegistrationUpdate (writes to both users/{uid}/username and usernames/{normalized})
       const registrationData: any = {
         fullName,
@@ -466,7 +466,7 @@ export default function RegisterScreen() {
 
         {/* Name Input */}
         <View className="mb-4 w-full">
-          <Text className="text-base text-black font-medium mb-2 font-['Poppins-Medium']">
+          <Text className="text-base text-black font-medium mb-2 font-['Poppins-Regular']">
             Name
           </Text>
           <TextInput
@@ -486,12 +486,12 @@ export default function RegisterScreen() {
         {/* Username Input */}
         <View className="mb-4 w-full">
           <View className="flex-row justify-between items-center mb-2">
-            <Text className="text-base text-black font-medium font-['Poppins-Medium']">
+            <Text className="text-base text-black font-medium font-['Poppins-Regular']">
               Username
             </Text>
             {username ? (
               <Text
-                className={`text-sm font-medium font-['Poppins-Medium'] ${usernameAvailable ? "text-green-600" : "text-red-500"
+                className={`text-sm font-medium font-['Poppins-Regular'] ${usernameAvailable ? "text-green-600" : "text-red-500"
                   }`}
               >
                 {usernameAvailable ? "Available" : "Taken"}
@@ -517,7 +517,7 @@ export default function RegisterScreen() {
 
         {/* Phone Input */}
         <View className="mb-4 w-full">
-          <Text className="text-base text-black font-medium mb-2 font-['Poppins-Medium']">
+          <Text className="text-base text-black font-medium mb-2 font-['Poppins-Regular']">
             Phone
           </Text>
           <TextInput
@@ -545,7 +545,7 @@ export default function RegisterScreen() {
 
         {/* Referral Code Input */}
         <View className="mb-6 w-full">
-          <Text className="text-base text-black font-medium mb-2 font-['Poppins-Medium']">
+          <Text className="text-base text-black font-medium mb-2 font-['Poppins-Regular']">
             Referral Code (Optional)
           </Text>
           <TextInput

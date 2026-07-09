@@ -1,6 +1,6 @@
 // app/user/practice-results.tsx
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter, useFocusEffect } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -36,6 +36,13 @@ export default function PracticeResults() {
   const viewShotRef = useRef<ViewShot>(null);
   const cardRef = useRef<View>(null);
   const navigationInProgress = useRef(false);
+
+  // Reset navigation guard when screen gains focus (e.g., coming back from rematch)
+  useFocusEffect(
+    useCallback(() => {
+      navigationInProgress.current = false;
+    }, [])
+  );
 
   const {
     topicId,
@@ -331,7 +338,6 @@ ${shareConfig.hashtags}`;
             <TouchableOpacity
               className="py-3 px-4 border border-black rounded-full flex-1"
               onPress={handleHomeNavigation}
-              disabled={navigationInProgress.current}
               activeOpacity={0.7}
             >
               <View className="flex-row items-center justify-center gap-2">
@@ -349,7 +355,6 @@ ${shareConfig.hashtags}`;
             <TouchableOpacity
               className="py-3 px-4 bg-primary border border-black rounded-full flex-1"
               onPress={handleRematch}
-              disabled={navigationInProgress.current}
               activeOpacity={0.7}
             >
               <View className="flex-row items-center justify-center gap-2">

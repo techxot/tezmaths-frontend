@@ -205,20 +205,20 @@ export default function TabsLayout() {
           }}
           initialRouteName="home"
         >
-          {/* Hidden screens */}
-          <Tabs.Screen name="battle-results" options={{ href: null }} />
-          <Tabs.Screen name="battle-room" options={{ href: null }} />
-          <Tabs.Screen name="battle-screen" options={{ href: null }} />
+          {/* Hidden screens — tab bar hidden during active sessions */}
+          <Tabs.Screen name="battle-results" options={{ href: null, tabBarStyle: { display: 'none' } }} />
+          <Tabs.Screen name="battle-room" options={{ href: null, tabBarStyle: { display: 'none' } }} />
+          <Tabs.Screen name="battle-screen" options={{ href: null, tabBarStyle: { display: 'none' } }} />
           <Tabs.Screen name="multiplayer-mode-selection" options={{ href: null }} />
           <Tabs.Screen name="level-select" options={{ href: null }} />
-          <Tabs.Screen name="results" options={{ href: null }} />
+          <Tabs.Screen name="results" options={{ href: null, tabBarStyle: { display: 'none' } }} />
           <Tabs.Screen name="edit-profile" options={{ href: null }} />
           <Tabs.Screen name="achievements" options={{ href: null }} />
-          <Tabs.Screen name="quiz-screen" options={{ href: null }} />
+          <Tabs.Screen name="quiz-screen" options={{ href: null, tabBarStyle: { display: 'none' } }} />
           <Tabs.Screen name="practice-mode-selection" options={{ href: null }} />
           <Tabs.Screen name="practice-time-level-selection" options={{ href: null }} />
-          <Tabs.Screen name="practice-session" options={{ href: null }} />
-          <Tabs.Screen name="practice-results" options={{ href: null }} />
+          <Tabs.Screen name="practice-session" options={{ href: null, tabBarStyle: { display: 'none' } }} />
+          <Tabs.Screen name="practice-results" options={{ href: null, tabBarStyle: { display: 'none' } }} />
 
           {/* Visible tabs */}
           <Tabs.Screen

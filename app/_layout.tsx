@@ -8,7 +8,7 @@ import { Slot } from "expo-router";
 import * as SplashScreen from 'expo-splash-screen';
 import { onAuthStateChanged } from "firebase/auth";
 import React, { useEffect, useRef, useState } from "react";
-import { Appearance, Image, Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { Appearance, AppState, Image, Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { auth } from "../firebase/firebaseConfig";
 import { DataManager } from "../utils/DataManager";
 import UserListenerService from "../utils/UserListenerService";
@@ -26,6 +26,15 @@ import {
 // (media strategy fallback), react-navigation, react-native-paper, and every
 // other library that reads Appearance.getColorScheme() see light mode.
 Appearance.setColorScheme("light");
+
+// ── Re-force light mode on app resume ────────────────────────────────────────
+// Android resets the color scheme when the app resumes from background/screen-off.
+// This listener ensures light mode is re-applied immediately.
+AppState.addEventListener("change", (state) => {
+  if (state === "active") {
+    Appearance.setColorScheme("light");
+  }
+});
 
 const PLAY_STORE_URL =
   "https://play.google.com/store/apps/details?id=com.tezmathsteam.tezmaths";

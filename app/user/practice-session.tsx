@@ -778,14 +778,21 @@ export default function PracticeSession() {
       if (hasPassedLevel) {
         const progressRef = ref(database, `users/${user.uid}/practiceProgress/${topicId}`);
 
-        // completedLevels already parsed above — use directly
-        if (!completedLevels.includes(currentLevel)) {
-          completedLevels.push(currentLevel);
-          await update(progressRef, {
-            completedLevels,
-            level: currentLevel + 1,
-          });
-        }
+        // Always read current completedLevels from Firebase to avoid overwriting
+        const { data: progressData } = await FB.safeGet(progressRef);
+        const firebaseCompleted: number[] = Array.isArray(progressData?.completedLevels)
+          ? progressData.completedLevels
+          : [];
+
+        // Merge: use Firebase as truth, add any from params that Firebase doesn't have
+        const mergedSet = new Set([...firebaseCompleted, ...completedLevels]);
+        mergedSet.add(currentLevel);
+        completedLevels = Array.from(mergedSet).sort((a, b) => a - b);
+
+        await update(progressRef, {
+          completedLevels,
+          level: currentLevel + 1,
+        });
 
         if (AUTO_ADVANCE_LEVELS) {
           if (timerRef.current) clearInterval(timerRef.current);

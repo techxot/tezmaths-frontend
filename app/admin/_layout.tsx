@@ -43,6 +43,7 @@ export default function AdminTabsLayout() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
   const [authChecked, setAuthChecked] = useState(false);
+  const adminVerifiedUid = useRef<string | null>(null);
 
   useEffect(() => {
     const currentRoute = segments[segments.length - 1];
@@ -99,13 +100,18 @@ export default function AdminTabsLayout() {
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      setCurrentUser(user);
-
       if (user) {
-        await checkAdminStatus(user);
+        setCurrentUser(user);
+        // Only check admin status on first load or if user changed
+        if (adminVerifiedUid.current !== user.uid) {
+          await checkAdminStatus(user);
+          adminVerifiedUid.current = user.uid;
+        }
       } else {
+        setCurrentUser(null);
         setIsAdmin(false);
         setLoading(false);
+        adminVerifiedUid.current = null;
         router.replace("/login");
       }
 
@@ -234,7 +240,7 @@ export default function AdminTabsLayout() {
   }
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={["top"]}>
+    <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
       <StatusBar barStyle="light-content" backgroundColor="#F97316" />
       <Tabs
         screenOptions={{
@@ -260,7 +266,7 @@ export default function AdminTabsLayout() {
           sceneStyle: styles.scene,
           tabBarShowLabel: true,
           tabBarActiveTintColor: ACTIVE_COLOR,
-          tabBarInactiveTintColor: "#aaaaaa",
+          tabBarInactiveTintColor: "#6B7280",
           tabBarStyle: styles.tabBar,
           tabBarItemStyle: styles.tabBarItem,
           tabBarLabelStyle: styles.tabBarLabel,

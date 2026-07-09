@@ -911,11 +911,11 @@ export default function PracticeManagement() {
 
               <Text className="text-sm font-semibold text-gray-600 mb-1">Topic Name</Text>
               <TextInput
-                placeholderTextColor="#6B7280"
+                placeholderTextColor="#0a0a0bff"
                 value={topicName}
                 onChangeText={setTopicName}
                 placeholder="e.g., Addition"
-                className="bg-gray-100 rounded-lg px-4 py-3 mb-3"
+                className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
               />
 
               <Text className="text-sm font-semibold text-gray-600 mb-1">Symbol / Icon</Text>
@@ -924,7 +924,7 @@ export default function PracticeManagement() {
                 value={topicSymbol}
                 onChangeText={setTopicSymbol}
                 placeholder="e.g., +"
-                className="bg-gray-100 rounded-lg px-4 py-3 mb-3"
+                className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
               />
 
               <Text className="text-sm font-semibold text-gray-600 mb-1">Order</Text>
@@ -934,7 +934,7 @@ export default function PracticeManagement() {
                 onChangeText={setTopicOrder}
                 placeholder="e.g., 1"
                 keyboardType="numeric"
-                className="bg-gray-100 rounded-lg px-4 py-3 mb-3"
+                className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
               />
 
               <Text className="text-sm font-semibold text-gray-600 mb-1">Lock Type</Text>
@@ -958,7 +958,7 @@ export default function PracticeManagement() {
                 value={topicLockIcon}
                 onChangeText={setTopicLockIcon}
                 placeholder="e.g., 🔒"
-                className="bg-gray-100 rounded-lg px-4 py-3 mb-3"
+                className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
               />
 
               <View className="flex-row items-center justify-between mb-5">
@@ -1008,7 +1008,7 @@ export default function PracticeManagement() {
               onChangeText={setTimerValue}
               placeholder="e.g., 10"
               keyboardType="numeric"
-              className="bg-gray-100 rounded-lg px-4 py-3 mb-3"
+              className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
             />
 
             <Text className="text-sm font-semibold text-gray-600 mb-1">Label</Text>
@@ -1016,7 +1016,7 @@ export default function PracticeManagement() {
               value={timerLabel}
               onChangeText={setTimerLabel}
               placeholder="e.g., 10 Min"
-              className="bg-gray-100 rounded-lg px-4 py-3 mb-3"
+              className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
             />
 
             <Text className="text-sm font-semibold text-gray-600 mb-1">Lock Type</Text>
@@ -1039,7 +1039,7 @@ export default function PracticeManagement() {
               value={timerIcon}
               onChangeText={setTimerIcon}
               placeholder="e.g., ⏱️"
-              className="bg-gray-100 rounded-lg px-4 py-3 mb-3"
+              className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
             />
 
             <View className="flex-row items-center justify-between mb-5">
@@ -1088,7 +1088,7 @@ export default function PracticeManagement() {
               onChangeText={setLevelNumber}
               placeholder="e.g., 1"
               keyboardType="numeric"
-              className="bg-gray-100 rounded-lg px-4 py-3 mb-3"
+              className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
             />
 
             <Text className="text-sm font-semibold text-gray-600 mb-1">Questions Per Level</Text>
@@ -1097,7 +1097,7 @@ export default function PracticeManagement() {
               onChangeText={setLevelQuestionsCount}
               placeholder="e.g., 10"
               keyboardType="numeric"
-              className="bg-gray-100 rounded-lg px-4 py-3 mb-3"
+              className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
             />
 
             <View className="flex-row items-center justify-between mb-5">
@@ -1143,7 +1143,7 @@ export default function PracticeManagement() {
               value={questionText}
               onChangeText={setQuestionText}
               placeholder="e.g., 5 + 3"
-              className="bg-gray-100 rounded-lg px-4 py-3 mb-3"
+              className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
             />
 
             <Text className="text-sm font-semibold text-gray-600 mb-1">Answer</Text>
@@ -1151,7 +1151,7 @@ export default function PracticeManagement() {
               value={questionAnswer}
               onChangeText={setQuestionAnswer}
               placeholder="e.g., 8"
-              className="bg-gray-100 rounded-lg px-4 py-3 mb-3"
+              className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
             />
 
             <Text className="text-sm font-semibold text-gray-600 mb-1">Level</Text>
@@ -1160,7 +1160,7 @@ export default function PracticeManagement() {
               onChangeText={setQuestionLevel}
               placeholder="e.g., 1"
               keyboardType="numeric"
-              className="bg-gray-100 rounded-lg px-4 py-3 mb-3"
+              className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
             />
 
             <View className="flex-row gap-3">

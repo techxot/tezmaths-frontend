@@ -244,7 +244,7 @@ export default function LearnScreen() {
     try {
       const cachedContent = studyContentsCache[topicId];
       if (cachedContent) {
-        setStudyContents(cachedContent);
+        setStudyContents([...cachedContent]); // New array reference to force re-render
         return;
       }
 
@@ -259,7 +259,7 @@ export default function LearnScreen() {
             topicId,
             type: c.type,
             title: c.title,
-            data: c.data,
+            data: c.data ? (Array.isArray(c.data) ? c.data : Object.values(c.data).map((row: any) => Array.isArray(row) ? row : Object.values(row))) : undefined,
             videoId: c.videoId,
             timestamp: c.timestamp,
           }))
@@ -294,10 +294,18 @@ export default function LearnScreen() {
   const openTopicModal = (topic: StudyTopic) => {
     setSelectedTopic(topic.id);
     setSelectedTopicData(topic);
-    setStudyContents([]);
     setShowAnswers({});
     setShowAllAnswers(topic.showAnswers);
-    fetchStudyContents(topic.id);
+
+    // Load cached content immediately if available, otherwise fetch
+    const cachedContent = studyContentsCache[topic.id];
+    if (cachedContent) {
+      setStudyContents([...cachedContent]);
+    } else {
+      setStudyContents([]);
+      fetchStudyContents(topic.id);
+    }
+
     setModalVisible(true);
   };
 
@@ -963,7 +971,7 @@ export default function LearnScreen() {
                 </Text>
               </View>
 
-              {selectedTopicData?.showAnswers ? (
+              {selectedTopicData ? (
                 <TouchableOpacity
                   onPress={toggleAllAnswers}
                   className="w-10 h-10 items-center justify-center rounded-full bg-white/20"
@@ -971,7 +979,7 @@ export default function LearnScreen() {
                   <FontAwesome
                     name={showAllAnswers ? "eye" : "eye-slash"}
                     size={18}
-                    color="white"
+                    style={{ color: '#FFFFFF' }}
                   />
                 </TouchableOpacity>
               ) : (
@@ -986,19 +994,22 @@ export default function LearnScreen() {
               <ActivityIndicator size="large" color="#F05A2A" />
               <Text className="text-gray-500 mt-3 text-base">Opening study materials...</Text>
             </View>
+          ) : studyContents.length === 0 ? (
+            renderEmptyStudy()
           ) : (
-            <FlatList
-              data={studyContents}
-              keyExtractor={(item) => item.id}
-              renderItem={renderStudyContentItem}
-              ListEmptyComponent={renderEmptyStudy}
+            <ScrollView
               showsVerticalScrollIndicator={false}
               contentContainerStyle={{
                 paddingTop: 16,
                 paddingBottom: 48,
-                flexGrow: studyContents.length === 0 ? 1 : undefined,
               }}
-            />
+            >
+              {studyContents.map((item) => (
+                <View key={item.id}>
+                  {renderStudyContentItem({ item })}
+                </View>
+              ))}
+            </ScrollView>
           )}
         </View>
       </Modal>

@@ -4,6 +4,14 @@ import {
 } from "firebase/database";
 import { auth, database } from "../firebase/firebaseConfig";
 
+// DEV: Auto-dump Firebase stats every 60s
+if (__DEV__) {
+    setInterval(() => {
+        const { fbDumpStats } = require('./firebaseLogger');
+        fbDumpStats();
+    }, 60000);
+}
+
 // ==================== FIREBASE REFERENCES ====================
 
 export const getRoomRef = (roomId) => ref(database, `rooms/${roomId}`);
@@ -55,9 +63,14 @@ export const getCurrentUser = () => auth.currentUser;
 
 // ==================== SAFE FIREBASE OPERATIONS ====================
 
-export const safeGet = async (dbRef) => {
+export const safeGet = async (dbRef, screen = "Unknown") => {
     try {
         const snapshot = await get(dbRef);
+        // DEV: Log Firebase read
+        if (__DEV__) {
+            const { fbLog } = require('./firebaseLogger');
+            fbLog(screen, dbRef.toString(), snapshot.val());
+        }
         return {
             snapshot,
             data: snapshot.val(),
@@ -267,6 +280,11 @@ export const listenToRoom = (roomId, callback) => {
     const roomRef = getRoomRef(roomId);
     const handler = (snapshot) => {
         const roomData = snapshot.val();
+        // DEV: Log Firebase listener data
+        if (__DEV__) {
+            const { fbLog } = require('./firebaseLogger');
+            fbLog("RoomListener", `rooms/${roomId}`, roomData);
+        }
         callback(roomData);
     };
 

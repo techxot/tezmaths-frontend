@@ -699,6 +699,7 @@ export default function PracticeManagement() {
                       key={topic.id}
                       label={`${topic.symbol} ${topic.name}`}
                       value={topic.id}
+                      style={{ color: "#000000" }}
                     />
                   ))}
                 </Picker>
@@ -911,7 +912,7 @@ export default function PracticeManagement() {
 
               <Text className="text-sm font-semibold text-gray-600 mb-1">Topic Name</Text>
               <TextInput
-                placeholderTextColor="#0a0a0bff"
+                placeholderTextColor="#6B7280"
                 value={topicName}
                 onChangeText={setTopicName}
                 placeholder="e.g., Addition"
@@ -944,7 +945,7 @@ export default function PracticeManagement() {
                   onValueChange={(value) =>
                     setTopicLockType(value as "free" | "ad" | "subscription")
                   }
-                  style={{ height: 50 }}
+                  style={{ height: 50,color: "#000000" }}
                 >
                   <Picker.Item label="✅ Free" value="free" />
                   <Picker.Item label="📺 Watch Ad" value="ad" />
@@ -1007,6 +1008,7 @@ export default function PracticeManagement() {
               value={timerValue}
               onChangeText={setTimerValue}
               placeholder="e.g., 10"
+              placeholderTextColor="#6B7280"
               keyboardType="numeric"
               className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
             />
@@ -1016,6 +1018,7 @@ export default function PracticeManagement() {
               value={timerLabel}
               onChangeText={setTimerLabel}
               placeholder="e.g., 10 Min"
+              placeholderTextColor="#6B7280"
               className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
             />
 
@@ -1026,7 +1029,7 @@ export default function PracticeManagement() {
                 onValueChange={(value) =>
                   setTimerLockType(value as "free" | "ad" | "premium")
                 }
-                style={{ height: 50 }}
+                style={{ height: 50 ,color: "#000000"}}
               >
                 <Picker.Item label="✅ Free" value="free" />
                 <Picker.Item label="📺 Watch Ad" value="ad" />

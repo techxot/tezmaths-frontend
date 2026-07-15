@@ -369,6 +369,7 @@ export default function AdsSubscriptionManagement() {
                 <TextInput
                   placeholderTextColor="#6B7280"
                   className="bg-gray-100 p-3 rounded-xl"
+                  style={{ color: "#000000" }}
                   placeholder="1"
                   value={adSettings.revivesPerSession.toString()}
                   onChangeText={handleUpdateRevives}
@@ -384,7 +385,7 @@ export default function AdsSubscriptionManagement() {
       {activeTab === "pricing" && (
         <View className="flex-1">
           <View className="p-4 flex-row justify-between items-center border-b border-gray-200">
-            <Text className="text-lg font-bold">Pricing ({pricingPlans.length})</Text>
+            <Text className="text-lg font-bold text-black">Pricing ({pricingPlans.length})</Text>
             <TouchableOpacity className="bg-primary px-4 py-2 rounded-lg" onPress={handleAddPricing}>
               <Text className="text-white font-bold">+ Add Plan</Text>
             </TouchableOpacity>
@@ -441,7 +442,7 @@ export default function AdsSubscriptionManagement() {
         <View className="flex-1">
           <View className="p-4 border-b border-gray-200">
             <View className="flex-row justify-between items-center mb-3">
-              <Text className="text-lg font-bold">Feature Locks ({featureLocks.length})</Text>
+              <Text className="text-lg font-bold text-black">Feature Locks ({featureLocks.length})</Text>
               <TouchableOpacity className="bg-primary px-4 py-2 rounded-lg" onPress={handleAddFeature}>
                 <Text className="text-white font-bold">+ Add Lock</Text>
               </TouchableOpacity>
@@ -466,11 +467,11 @@ export default function AdsSubscriptionManagement() {
         <View className="flex-1 bg-black/50 justify-end">
           <ScrollView>
             <View className="bg-white rounded-t-3xl p-6 mt-20">
-              <Text className="text-xl font-bold mb-4">{editingPricing ? "Edit Pricing" : "Add Pricing Plan"}</Text>
+              <Text className="text-xl font-bold mb-4 text-black">{editingPricing ? "Edit Pricing" : "Add Pricing Plan"}</Text>
 
               <TextInput
                 placeholderTextColor="#6B7280"
-                className="bg-gray-100 p-4 rounded-xl mb-3"
+                className="bg-gray-100 p-4 rounded-xl mb-3" style={{ color: "#000000" }}
                 placeholder="Label shown to user (e.g. Monthly, Yearly)"
                 value={pricingLabel}
                 onChangeText={setPricingLabel}
@@ -478,7 +479,7 @@ export default function AdsSubscriptionManagement() {
 
               <TextInput
                 placeholderTextColor="#6B7280"
-                className="bg-gray-100 p-4 rounded-xl mb-3"
+                className="bg-gray-100 p-4 rounded-xl mb-3" style={{ color: "#000000" }}
                 placeholder="Duration ID (e.g. monthly, yearly)"
                 value={pricingDuration}
                 onChangeText={setPricingDuration}
@@ -490,7 +491,7 @@ export default function AdsSubscriptionManagement() {
               <Text className="text-xs text-gray-400 mb-2">Leave empty for one-time payments. Found in Razorpay Dashboard (e.g., plan_SeriuXFlLE4J99).</Text>
               <TextInput
                 placeholderTextColor="#6B7280"
-                className="bg-gray-100 p-4 rounded-xl mb-4"
+                className="bg-gray-100 p-4 rounded-xl mb-4" style={{ color: "#000000" }}
                 placeholder="plan_xxxxxxxxxxxxx"
                 value={pricingRazorpayPlanId}
                 onChangeText={setPricingRazorpayPlanId}
@@ -499,7 +500,7 @@ export default function AdsSubscriptionManagement() {
 
               <TextInput
                 placeholderTextColor="#6B7280"
-                className="bg-gray-100 p-4 rounded-xl mb-3"
+                className="bg-gray-100 p-4 rounded-xl mb-3" style={{ color: "#000000" }}
                 placeholder="Price (e.g. 49)"
                 value={pricingPrice}
                 onChangeText={setPricingPrice}
@@ -508,7 +509,7 @@ export default function AdsSubscriptionManagement() {
 
               <TextInput
                 placeholderTextColor="#6B7280"
-                className="bg-gray-100 p-4 rounded-xl mb-3"
+                className="bg-gray-100 p-4 rounded-xl mb-3" style={{ color: "#000000" }}
                 placeholder="Discount (0 if none)"
                 value={pricingDiscount}
                 onChangeText={setPricingDiscount}
@@ -518,18 +519,18 @@ export default function AdsSubscriptionManagement() {
               <Text className="text-sm font-semibold text-gray-700 mb-1 mt-2">Benefits (one per line)</Text>
               <TextInput
                 placeholderTextColor="#6B7280"
-                className="bg-gray-100 p-4 rounded-xl mb-3"
+                className="bg-gray-100 p-4 rounded-xl mb-3" style={{ color: "#000000",minHeight: 100  }}
                 placeholder="Benefit 1\nBenefit 2"
                 value={pricingBenefits}
                 onChangeText={setPricingBenefits}
                 multiline
                 numberOfLines={4}
                 textAlignVertical="top"
-                style={{ minHeight: 100 }}
+               
               />
 
               <View className="flex-row items-center justify-between mb-4 bg-gray-100 p-4 rounded-xl">
-                <Text className="font-semibold">Enabled (visible to users)</Text>
+                <Text className="font-semibold text-black">Enabled (visible to users)</Text>
                 <Switch value={pricingEnabled} onValueChange={setPricingEnabled} />
               </View>
 
@@ -551,11 +552,11 @@ export default function AdsSubscriptionManagement() {
         <View className="flex-1 bg-black/50 justify-end">
           <ScrollView>
             <View className="bg-white rounded-t-3xl p-6 mt-20">
-              <Text className="text-xl font-bold mb-4">{editingFeature ? "Edit Feature Lock" : "Add Feature Lock"}</Text>
+              <Text className="text-xl font-bold mb-4 text-black">{editingFeature ? "Edit Feature Lock" : "Add Feature Lock"}</Text>
 
               <TextInput
                 placeholderTextColor="#6B7280"
-                className="bg-gray-100 p-4 rounded-xl mb-3"
+                className="bg-gray-100 p-4 rounded-xl mb-3" style={{ color: "#000000" }}
                 placeholder="Feature Name"
                 value={featureName}
                 onChangeText={setFeatureName}
@@ -575,7 +576,7 @@ export default function AdsSubscriptionManagement() {
               {featureLockType === "limit" && (
                 <TextInput
                   placeholderTextColor="#6B7280"
-                  className="bg-gray-100 p-4 rounded-xl mb-3"
+                  className="bg-gray-100 p-4 rounded-xl mb-3" style={{ color: "#000000" }}
                   placeholder="Free Daily Limit (e.g., 3)"
                   value={featureFreeLimit}
                   onChangeText={setFeatureFreeLimit}
@@ -585,7 +586,7 @@ export default function AdsSubscriptionManagement() {
 
               <TextInput
                 placeholderTextColor="#6B7280"
-                className="bg-gray-100 p-4 rounded-xl mb-3 h-24"
+                className="bg-gray-100 p-4 rounded-xl mb-3 h-24" style={{ color: "#000000" }}
                 placeholder="Description"
                 value={featureDescription}
                 onChangeText={setFeatureDescription}

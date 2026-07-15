@@ -398,7 +398,7 @@ export default function StudyWallManagement() {
       {activeTab === "topics" && (
         <View className="flex-1">
           <View className="p-4 flex-row justify-between items-center border-b border-gray-200">
-            <Text className="text-lg font-bold">Topics ({topics.length})</Text>
+            <Text className="text-lg text-black font-bold">Topics ({topics.length})</Text>
             <TouchableOpacity
               className="bg-primary px-4 py-2 rounded-lg"
               onPress={handleAddTopic}
@@ -417,7 +417,7 @@ export default function StudyWallManagement() {
                   <View className="flex-row items-center flex-1">
                     <Text className="text-3xl mr-3">{topic.icon}</Text>
                     <View className="flex-1">
-                      <Text className="text-lg font-bold">{topic.name}</Text>
+                      <Text className="text-lg text-black font-bold">{topic.name}</Text>
                       <Text className="text-sm text-gray-500">
                         Order: {topic.order}
                       </Text>
@@ -488,7 +488,7 @@ export default function StudyWallManagement() {
       {activeTab === "content" && (
         <View className="flex-1">
           <View className="p-4 border-b border-gray-200">
-            <Text className="text-sm font-semibold mb-2">Select Topic:</Text>
+            <Text className="text-sm font-semibold text-black mb-2">Select Topic:</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               <View className="flex-row gap-2">
                 {topics.map((topic) => (
@@ -517,7 +517,7 @@ export default function StudyWallManagement() {
           {selectedTopic && (
             <>
               <View className="p-4 flex-row justify-between items-center border-b border-gray-200">
-                <Text className="text-lg font-bold">
+                <Text className="text-lg text-black font-bold">
                   Content ({contents.length})
                 </Text>
                 <TouchableOpacity
@@ -536,7 +536,7 @@ export default function StudyWallManagement() {
                   >
                     <View className="flex-row items-center justify-between mb-2">
                       <View className="flex-1">
-                        <Text className="text-lg font-bold">
+                        <Text className="text-lg font-bold text-black">
                           {content.title}
                         </Text>
                         <View className="flex-row items-center mt-1">
@@ -605,12 +605,13 @@ export default function StudyWallManagement() {
       >
         <View className="flex-1 bg-black/50 justify-end">
           <View className="bg-white rounded-t-3xl p-6">
-            <Text className="text-xl font-bold mb-4">
+            <Text className="text-xl font-bold text-black mb-4">
               {editingTopic ? "Edit Topic" : "Add Topic"}
             </Text>
 
             <TextInput
               placeholderTextColor="#6B7280"
+              style={{ color: "#000000" }}
               className="bg-gray-100 p-4 rounded-xl mb-3"
               placeholder="Topic Name (e.g., Algebra)"
               value={topicName}
@@ -619,6 +620,7 @@ export default function StudyWallManagement() {
 
             <TextInput
               placeholderTextColor="#6B7280"
+              style={{ color: "#000000" }}
               className="bg-gray-100 p-4 rounded-xl mb-3"
               placeholder="Icon (emoji, e.g., 📚)"
               value={topicIcon}
@@ -627,6 +629,7 @@ export default function StudyWallManagement() {
 
             <TextInput
               placeholderTextColor="#6B7280"
+              style={{ color: "#000000" }}
               className="bg-gray-100 p-4 rounded-xl mb-3"
               placeholder="Order (e.g., 1)"
               value={topicOrder}
@@ -635,12 +638,12 @@ export default function StudyWallManagement() {
             />
 
             <View className="flex-row items-center justify-between mb-3 bg-gray-100 p-4 rounded-xl">
-              <Text className="font-semibold">Enabled</Text>
+              <Text className="font-semibold text-black">Enabled</Text>
               <Switch value={topicEnabled} onValueChange={setTopicEnabled} />
             </View>
 
             <View className="flex-row items-center justify-between mb-4 bg-gray-100 p-4 rounded-xl">
-              <Text className="font-semibold">Show Answers (Eye Toggle)</Text>
+              <Text className="font-semibold text-black">Show Answers (Eye Toggle)</Text>
               <Switch
                 value={topicShowAnswers}
                 onValueChange={setTopicShowAnswers}
@@ -675,10 +678,11 @@ export default function StudyWallManagement() {
         <View className="flex-1 bg-black/50 justify-end">
           <ScrollView>
             <View className="bg-white rounded-t-3xl p-6 mt-20">
-              <Text className="text-xl font-bold mb-4">Add Content</Text>
+              <Text className="text-xl font-bold text-black mb-4">Add Content</Text>
 
               <TextInput
                 placeholderTextColor="#6B7280"
+                style={{ color: "#000000" }}
                 className="bg-gray-100 p-4 rounded-xl mb-3"
                 placeholder="Content Title"
                 value={contentTitle}

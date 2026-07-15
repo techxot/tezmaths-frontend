@@ -528,7 +528,7 @@ export default function GeneralSettings() {
       {activeTab === "achievements" && (
         <View className="flex-1">
           <View className="p-4 flex-row justify-between items-center border-b border-gray-200">
-            <Text className="text-lg font-bold">
+            <Text className="text-lg font-bold text-black">
               Achievements ({achievements.length})
             </Text>
             <TouchableOpacity
@@ -548,7 +548,7 @@ export default function GeneralSettings() {
                 <View className="flex-row items-center mb-2">
                   <Text className="text-3xl mr-3">{achievement.icon}</Text>
                   <View className="flex-1">
-                    <Text className="text-lg font-bold">{achievement.name}</Text>
+                    <Text className="text-lg font-bold text-black">{achievement.name}</Text>
                     <Text className="text-sm text-gray-600">
                       {achievement.description}
                     </Text>
@@ -605,10 +605,11 @@ export default function GeneralSettings() {
       {activeTab === "streaks" && (
         <ScrollView className="flex-1 p-4">
           <View className="bg-white rounded-xl p-4 mb-4">
-            <Text className="text-xl font-bold mb-3">Daily Reward</Text>
+            <Text className="text-xl font-bold text-black mb-3">Daily Reward</Text>
             <TextInput
               placeholderTextColor="#6B7280"
               className="bg-gray-100 p-3 rounded-xl"
+              style={{ color: "#000000" }}
               placeholder="Points per day"
               value={streakConfig.dailyReward.toString()}
               onChangeText={handleUpdateDailyReward}
@@ -618,7 +619,7 @@ export default function GeneralSettings() {
 
           <View className="bg-white rounded-xl p-4">
             <View className="flex-row items-center justify-between mb-3">
-              <Text className="text-xl font-bold">Milestones</Text>
+              <Text className="text-xl font-bold text-black">Milestones</Text>
               <TouchableOpacity
                 className="bg-primary px-3 py-2 rounded-lg"
                 onPress={handleAddMilestone}
@@ -636,7 +637,7 @@ export default function GeneralSettings() {
                   <View className="flex-row items-center flex-1">
                     <Text className="text-2xl mr-2">{milestone.badge}</Text>
                     <View>
-                      <Text className="font-bold">{milestone.days} Days</Text>
+                      <Text className="font-bold text-black">{milestone.days} Days</Text>
                       <Text className="text-sm text-gray-600">
                         Reward: {milestone.reward} pts
                       </Text>
@@ -659,11 +660,12 @@ export default function GeneralSettings() {
       {activeTab === "leaderboard" && (
         <ScrollView className="flex-1 p-4">
           <View className="bg-white rounded-xl p-4 mb-4">
-            <Text className="text-xl font-bold mb-3">Feedback Messages</Text>
+            <Text className="text-xl font-bold text-black mb-3">Feedback Messages</Text>
             <View className="flex-row mb-3">
               <TextInput
                 placeholderTextColor="#6B7280"
                 className="flex-1 bg-gray-100 p-3 rounded-xl mr-2"
+                style={{ color: "#000000" }}
                 placeholder="Add new message"
                 value={newFeedbackMessage}
                 onChangeText={setNewFeedbackMessage}
@@ -698,6 +700,7 @@ export default function GeneralSettings() {
               <TextInput
                 placeholderTextColor="#6B7280"
                 className="flex-1 bg-gray-100 p-3 rounded-xl mr-2"
+                style={{ color: "#000000" }}
                 placeholder="Add new name"
                 value={newRandomName}
                 onChangeText={setNewRandomName}
@@ -732,15 +735,16 @@ export default function GeneralSettings() {
       {activeTab === "practice" && (
         <ScrollView className="flex-1 p-4">
           <View className="bg-white rounded-xl p-4 mb-4">
-            <Text className="text-xl font-bold mb-4">Practice Defaults</Text>
+            <Text className="text-xl font-bold text-black mb-4">Practice Defaults</Text>
 
             <View className="mb-4">
-              <Text className="text-sm font-semibold mb-2">
+              <Text className="text-sm font-semibold text-black mb-2">
                 Questions per Level:
               </Text>
               <TextInput
                 placeholderTextColor="#6B7280"
                 className="bg-gray-100 p-3 rounded-xl"
+                style={{ color: "#000000" }}
                 placeholder="10"
                 value={practiceConfig.questionsPerLevel.toString()}
                 onChangeText={(value) =>
@@ -754,12 +758,13 @@ export default function GeneralSettings() {
             </View>
 
             <View className="mb-4">
-              <Text className="text-sm font-semibold mb-2">
+              <Text className="text-sm font-semibold text-black mb-2">
                 Default Time Limit (minutes):
               </Text>
               <TextInput
                 placeholderTextColor="#6B7280"
                 className="bg-gray-100 p-3 rounded-xl"
+                style={{ color: "#000000" }}
                 placeholder="30"
                 value={practiceConfig.defaultTimeLimit.toString()}
                 onChangeText={(value) =>
@@ -774,7 +779,7 @@ export default function GeneralSettings() {
 
             <View className="flex-row items-center justify-between bg-gray-100 p-4 rounded-xl">
               <View className="flex-1">
-                <Text className="font-semibold">Enable Level Locks</Text>
+                <Text className="font-semibold text-black">Enable Level Locks</Text>
                 <Text className="text-xs text-gray-500">
                   Users must unlock levels progressively
                 </Text>
@@ -800,13 +805,14 @@ export default function GeneralSettings() {
         <View className="flex-1 bg-black/50 justify-end">
           <ScrollView>
             <View className="bg-white rounded-t-3xl p-6 mt-20">
-              <Text className="text-xl font-bold mb-4">
+              <Text className="text-xl font-bold text-black mb-4">
                 {editingAchievement ? "Edit" : "Add"} Achievement
               </Text>
 
               <TextInput
                 placeholderTextColor="#6B7280"
                 className="bg-gray-100 p-4 rounded-xl mb-3"
+                style={{ color: "#000000" }}
                 placeholder="Name"
                 value={achName}
                 onChangeText={setAchName}
@@ -815,6 +821,7 @@ export default function GeneralSettings() {
               <TextInput
                 placeholderTextColor="#6B7280"
                 className="bg-gray-100 p-4 rounded-xl mb-3"
+                style={{ color: "#000000" }}
                 placeholder="Description"
                 value={achDescription}
                 onChangeText={setAchDescription}
@@ -823,13 +830,14 @@ export default function GeneralSettings() {
               <TextInput
                 placeholderTextColor="#6B7280"
                 className="bg-gray-100 p-4 rounded-xl mb-3"
+                style={{ color: "#000000" }}
                 placeholder="Icon (emoji)"
                 value={achIcon}
                 onChangeText={setAchIcon}
               />
 
               <View className="mb-3">
-                <Text className="text-sm font-semibold mb-2">Type:</Text>
+                <Text className="text-sm font-semibold text-black mb-2">Type:</Text>
                 <View className="flex-row gap-2 flex-wrap">
                   {(["streak", "level", "points", "battles"] as const).map(
                     (type) => (
@@ -854,6 +862,7 @@ export default function GeneralSettings() {
               <TextInput
                 placeholderTextColor="#6B7280"
                 className="bg-gray-100 p-4 rounded-xl mb-3"
+                style={{ color: "#000000" }}
                 placeholder="Requirement (e.g., 7 for 7 days)"
                 value={achRequirement}
                 onChangeText={setAchRequirement}
@@ -863,6 +872,7 @@ export default function GeneralSettings() {
               <TextInput
                 placeholderTextColor="#6B7280"
                 className="bg-gray-100 p-4 rounded-xl mb-3"
+                style={{ color: "#000000" }}
                 placeholder="Reward (points)"
                 value={achReward}
                 onChangeText={setAchReward}
@@ -870,7 +880,7 @@ export default function GeneralSettings() {
               />
 
               <View className="flex-row items-center justify-between mb-4 bg-gray-100 p-4 rounded-xl">
-                <Text className="font-semibold">Enabled</Text>
+                <Text className="font-semibold text-black">Enabled</Text>
                 <Switch value={achEnabled} onValueChange={setAchEnabled} />
               </View>
 
@@ -902,11 +912,12 @@ export default function GeneralSettings() {
       >
         <View className="flex-1 bg-black/50 justify-end">
           <View className="bg-white rounded-t-3xl p-6">
-            <Text className="text-xl font-bold mb-4">Add Milestone</Text>
+            <Text className="text-xl font-bold mb-4 text-black">Add Milestone</Text>
 
             <TextInput
               placeholderTextColor="#6B7280"
               className="bg-gray-100 p-4 rounded-xl mb-3"
+              style={{ color: "#000000" }}
               placeholder="Days (e.g., 7)"
               value={milestoneDays}
               onChangeText={setMilestoneDays}
@@ -916,6 +927,7 @@ export default function GeneralSettings() {
             <TextInput
               placeholderTextColor="#6B7280"
               className="bg-gray-100 p-4 rounded-xl mb-3"
+              style={{ color: "#000000" }}
               placeholder="Reward (points)"
               value={milestoneReward}
               onChangeText={setMilestoneReward}
@@ -925,6 +937,7 @@ export default function GeneralSettings() {
             <TextInput
               placeholderTextColor="#6B7280"
               className="bg-gray-100 p-4 rounded-xl mb-3"
+              style={{ color: "#000000" }}
               placeholder="Badge (emoji)"
               value={milestoneBadge}
               onChangeText={setMilestoneBadge}

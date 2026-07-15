@@ -513,10 +513,11 @@ export default function NotificationManagement() {
         <View className="flex-1 bg-black/50 justify-end">
           <ScrollView>
             <View className="bg-white rounded-t-3xl p-6 mt-20">
-              <Text className="text-xl font-bold mb-4">Create Notification</Text>
+              <Text className="text-xl font-bold text-black mb-4">Create Notification</Text>
 
               <TextInput
                 placeholderTextColor="#6B7280"
+                style={{ color: "#000000" }}
                 className="bg-gray-100 p-4 rounded-xl mb-3"
                 placeholder="Notification Title"
                 value={notifTitle}
@@ -526,6 +527,7 @@ export default function NotificationManagement() {
 
               <TextInput
                 placeholderTextColor="#6B7280"
+                style={{ color: "#000000" }}
                 className="bg-gray-100 p-4 rounded-xl mb-3 h-32"
                 placeholder="Notification Message"
                 value={notifMessage}
@@ -536,7 +538,7 @@ export default function NotificationManagement() {
               />
 
               <View className="mb-3">
-                <Text className="text-sm font-semibold mb-2">
+                <Text className="text-sm font-semibold text-black mb-2">
                   Redirect (Optional):
                 </Text>
                 <View
@@ -553,6 +555,7 @@ export default function NotificationManagement() {
                         key={option.value}
                         label={option.label}
                         value={option.value}
+                        style={{ color: "#000000" }}
                       />
                     ))}
                   </Picker>

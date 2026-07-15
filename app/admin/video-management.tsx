@@ -408,6 +408,7 @@ export default function VideoManagement() {
               className="bg-white border border-gray-300 rounded-lg p-3"
               placeholder="Enter video name"
               placeholderTextColor="#6B7280"
+              style={{ color: "#000000" }}
               value={videoName}
               onChangeText={(text) =>
                 setVideoName(text.slice(0, MAX_CHARACTER_LIMIT))
@@ -426,6 +427,7 @@ export default function VideoManagement() {
               className="bg-white border border-gray-300 rounded-lg p-3 h-24"
               placeholder="Enter video description"
               placeholderTextColor="#6B7280"
+              style={{ color: "#000000" }}
               value={description}
               onChangeText={(text) =>
                 setDescription(text.slice(0, MAX_CHARACTER_LIMIT))
@@ -447,6 +449,7 @@ export default function VideoManagement() {
               className="bg-white border border-gray-300 rounded-lg p-3"
               placeholder="https://www.youtube.com/watch?v=..."
               placeholderTextColor="#6B7280"
+              style={{ color: "#000000" }}
               value={videoUrl}
               onChangeText={setVideoUrl}
               keyboardType="url"

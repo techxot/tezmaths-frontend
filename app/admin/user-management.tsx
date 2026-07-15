@@ -1,19 +1,19 @@
-import { ref, remove } from "firebase/database";
+import * as FileSystem from "expo-file-system";
 import { useRouter } from "expo-router";
-import React, { useEffect, useState, useCallback, useRef } from "react";
+import * as Sharing from "expo-sharing";
+import { ref, remove } from "firebase/database";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   FlatList,
+  RefreshControl,
   Text,
   TextInput,
   TouchableOpacity,
   View,
-  ActivityIndicator,
-  RefreshControl,
 } from "react-native";
 import { auth, database } from "../../firebase/firebaseConfig";
-import * as FileSystem from "expo-file-system";
-import * as Sharing from "expo-sharing";
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL;
 
@@ -499,6 +499,7 @@ export default function UserManagement() {
       {/* Search */}
       <TextInput
         placeholderTextColor="#6B7280"
+        style={{color: "#000000"}}
         className="bg-white border border-gray-300 rounded-lg p-3 mb-4"
         placeholder="Search by name, username, email or phone"
         value={searchQuery}

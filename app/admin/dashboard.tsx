@@ -108,7 +108,7 @@ const Dashboard = () => {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const lastFetchedAt = useRef<number>(0);
-  const CACHE_MS = 60_000; // re-use stats for 60s unless user pulls to refresh
+  const CACHE_MS = 5 * 60_000; // re-use stats for 5 min unless user pulls to refresh
 
   const fetchDashboardData = useCallback(async (force = false) => {
     const now = Date.now();

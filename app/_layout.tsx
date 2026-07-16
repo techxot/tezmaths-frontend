@@ -11,6 +11,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Appearance, AppState, Image, Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { auth } from "../firebase/firebaseConfig";
 import { DataManager } from "../utils/DataManager";
+import { persistNow as persistBandwidthStats, loadPersistedReport } from "../utils/bandwidthTracker";
 import UserListenerService from "../utils/UserListenerService";
 import { ReferralHandler } from "../utils/referralsHandler";
 import {
@@ -27,14 +28,45 @@ import {
 // other library that reads Appearance.getColorScheme() see light mode.
 Appearance.setColorScheme("light");
 
-// ── Re-force light mode on app resume ────────────────────────────────────────
+// ── Re-force light mode on app resume + persist bandwidth stats on background ─
 // Android resets the color scheme when the app resumes from background/screen-off.
 // This listener ensures light mode is re-applied immediately.
 AppState.addEventListener("change", (state) => {
   if (state === "active") {
     Appearance.setColorScheme("light");
   }
+  if (state === "background") {
+    // Persist bandwidth tracking data when app goes to background
+    persistBandwidthStats();
+    // Also prune stale DataManager cache entries
+    DataManager.pruneStaleEntries();
+  }
 });
+
+// Load persisted bandwidth report from previous session
+loadPersistedReport().catch(() => {});
+
+// Expose bandwidth report globally for debugging in production
+// Access via: global.__getBandwidthReport() in the JS debugger
+if (typeof global !== 'undefined') {
+  (global as any).__getBandwidthReport = () => {
+    const { getBandwidthReport } = require('../utils/bandwidthTracker');
+    const report = getBandwidthReport();
+    console.log('\n📊 BANDWIDTH REPORT');
+    console.log(`Session: ${report.sessionDurationSec}s | Reads: ${report.totalReads} | Downloaded: ${report.totalKB}KB | Cache hits: ${report.totalCacheHits} (${report.cacheHitRate})`);
+    console.log('\nPer Screen:');
+    Object.entries(report.perScreen)
+      .sort(([, a]: any, [, b]: any) => b.bytes - a.bytes)
+      .forEach(([screen, data]: any) => {
+        console.log(`  ${screen}: ${data.reads} reads, ${(data.bytes / 1024).toFixed(1)}KB, ${data.cacheHits} cache hits`);
+      });
+    console.log('\nTop paths:');
+    report.topPaths.slice(0, 10).forEach((p: any, i: number) => {
+      console.log(`  ${i + 1}. [${p.screen}] ${p.path} — ${p.calls} calls, ${(p.totalBytes / 1024).toFixed(1)}KB total, avg ${(p.avgBytes / 1024).toFixed(1)}KB`);
+    });
+    return report;
+  };
+}
 
 const PLAY_STORE_URL =
   "https://play.google.com/store/apps/details?id=com.tezmathsteam.tezmaths";
@@ -166,12 +198,12 @@ export default function RootLayout() {
         try {
           const allKeys = await AsyncStorage.getAllKeys();
           const disposableKeys = allKeys.filter(k =>
-            k.startsWith('quizCache_level_') ||
+            // NOTE: quizCache_level_* is intentionally NOT cleared here.
+            // QuizCacheService manages its own 24hr TTL. Clearing it on every
+            // app launch caused 9MB+ re-downloads per session (the #1 bandwidth issue).
             k.startsWith('battleState_') ||
             k.startsWith('roomData_') ||
             k.startsWith('playerData_') ||
-            k.startsWith('subscriptionCache_') ||
-            k.startsWith('subscriptionCacheTime_') ||
             k.startsWith('userProgress_cache') ||
             k.startsWith('userProgress_cacheTime') ||
             k === 'preGeneratedQuestions' ||

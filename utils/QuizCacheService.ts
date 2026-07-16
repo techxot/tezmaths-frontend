@@ -2,6 +2,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { get, ref, query, orderByChild, equalTo } from "firebase/database";
 import { database } from "../firebase/firebaseConfig";
+import { trackRead, trackCacheHit } from "./bandwidthTracker";
 
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
@@ -25,6 +26,7 @@ export async function getQuizzesByLevel(level: number): Promise<any[]> {
     if (cached) {
       const entry: CacheEntry = JSON.parse(cached);
       if (Date.now() - entry.timestamp < CACHE_TTL_MS) {
+        trackCacheHit("QuizCache", `quizzes/level=${level}`);
         return entry.data;
       }
     }
@@ -43,6 +45,9 @@ export async function getQuizzesByLevel(level: number): Promise<any[]> {
   if (!snapshot.exists()) return [];
 
   const quizzes = Object.values(snapshot.val());
+
+  // Track the network download
+  trackRead("QuizCache", `quizzes/level=${level}`, snapshot.val());
 
   // Persist to cache
   try {

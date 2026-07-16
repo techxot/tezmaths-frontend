@@ -2,6 +2,7 @@
 import { FontAwesome } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { get, ref } from "firebase/database";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -173,6 +174,30 @@ export default function LearnScreen() {
         setLoading(false);
         return;
       }
+
+      // L1: Check AsyncStorage cache (24hr TTL) before hitting Firebase
+      const VIDEOS_STORAGE_KEY = "videosListCache";
+      const VIDEOS_STORAGE_TIME_KEY = "videosListCacheTime";
+      const VIDEOS_STORAGE_TTL = 24 * 60 * 60 * 1000; // 24 hours
+
+      try {
+        const cachedVideos = await AsyncStorage.getItem(VIDEOS_STORAGE_KEY);
+        const cachedTime = await AsyncStorage.getItem(VIDEOS_STORAGE_TIME_KEY);
+        if (cachedVideos && cachedTime) {
+          const age = now - parseInt(cachedTime);
+          if (age < VIDEOS_STORAGE_TTL) {
+            const videoList: Video[] = JSON.parse(cachedVideos);
+            setVideos(videoList);
+            setFilteredVideos(videoList);
+            setVideosCache(videoList);
+            setLastVideosFetch(now);
+            setLoading(false);
+            return;
+          }
+        }
+      } catch { /* cache miss, fetch from Firebase */ }
+
+      // L2: Firebase read (only when cache is cold/expired)
       setLoading(true);
       const videosSnapshot = await get(ref(database, "videos"));
       if (videosSnapshot.exists()) {
@@ -186,6 +211,12 @@ export default function LearnScreen() {
         setFilteredVideos(videoList);
         setVideosCache(videoList);
         setLastVideosFetch(now);
+
+        // Persist to AsyncStorage for next app launch
+        try {
+          await AsyncStorage.setItem(VIDEOS_STORAGE_KEY, JSON.stringify(videoList));
+          await AsyncStorage.setItem(VIDEOS_STORAGE_TIME_KEY, now.toString());
+        } catch { /* non-critical */ }
       } else {
         setVideos([]);
         setFilteredVideos([]);

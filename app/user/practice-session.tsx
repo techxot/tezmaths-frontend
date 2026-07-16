@@ -920,8 +920,8 @@ export default function PracticeSession() {
           completedAt: Date.now(),
           totalQuestionsAttempted: newTotalQuestionsAttempted,
         }),
-        AsyncStorage.removeItem("userProgress_cache" + user.uid),
-        AsyncStorage.removeItem("userProgress_cacheTime" + user.uid),
+        AsyncStorage.removeItem(`userProgress_cache_${user.uid}_${topicId}`),
+        AsyncStorage.removeItem(`userProgress_cacheTime_${user.uid}_${topicId}`),
       ]).catch(console.error);
 
       setPendingResultParams(resultParams);

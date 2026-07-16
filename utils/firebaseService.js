@@ -1,5 +1,5 @@
 import {
-    equalTo, get, off, onDisconnect, onValue, orderByChild, push, query,
+    equalTo, get, limitToFirst, off, onDisconnect, onValue, orderByChild, push, query,
     ref, remove, serverTimestamp, set, update
 } from "firebase/database";
 import { auth, database } from "../firebase/firebaseConfig";
@@ -61,6 +61,8 @@ export const getCurrentUserId = async () => {
 
 export const getCurrentUser = () => auth.currentUser;
 
+import { trackRead } from './bandwidthTracker';
+
 // ==================== SAFE FIREBASE OPERATIONS ====================
 
 export const safeGet = async (dbRef, screen = "Unknown") => {
@@ -71,6 +73,8 @@ export const safeGet = async (dbRef, screen = "Unknown") => {
             const { fbLog } = require('./firebaseLogger');
             fbLog(screen, dbRef.toString(), snapshot.val());
         }
+        // PRODUCTION: Track bandwidth
+        trackRead(screen, dbRef.toString(), snapshot.val());
         return {
             snapshot,
             data: snapshot.val(),
@@ -214,10 +218,12 @@ export const deleteRoom = async (roomId) => {
 };
 
 export const getRoomsByStatus = async (status) => {
+    // OPTIMIZED: Limit to 20 rooms max to avoid downloading all waiting rooms at scale
     return await safeGet(query(
         getRoomsRef(),
         orderByChild("status"),
-        equalTo(status)
+        equalTo(status),
+        limitToFirst(20)
     ));
 };
 
@@ -255,7 +261,13 @@ export const updatePlayerConnection = async (roomId, userId, connected) => {
 
 // ==================== QUESTION OPERATIONS ====================
 
+/**
+ * @deprecated DO NOT USE — downloads the ENTIRE /quizzes node (8.96 MB).
+ * Use QuizCacheService.getQuizzesByLevel(level) instead for per-level queries.
+ * Kept only for backward compatibility; will be removed in next release.
+ */
 export const getQuizzes = async () => {
+    console.warn('[BANDWIDTH WARNING] getQuizzes() downloads ALL 9MB of quizzes. Use getQuizzesByLevel(level) from QuizCacheService instead.');
     return await safeGet(getQuizzesRef());
 };
 
@@ -285,6 +297,8 @@ export const listenToRoom = (roomId, callback) => {
             const { fbLog } = require('./firebaseLogger');
             fbLog("RoomListener", `rooms/${roomId}`, roomData);
         }
+        // PRODUCTION: Track bandwidth
+        trackRead("RoomListener", `rooms/${roomId}`, roomData);
         callback(roomData);
     };
 

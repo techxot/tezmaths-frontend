@@ -103,13 +103,43 @@ export default function SubscriptionScreen() {
         setSubscriptionDetails(details);
       }
 
+      // OPTIMIZED: Cache subscriptionPricing in AsyncStorage (24hr TTL)
+      // This data changes rarely (maybe once per quarter)
       const { get, ref } = await import("firebase/database");
       const { database } = await import("../../firebase/firebaseConfig");
-      const snap = await get(ref(database, "subscriptionPricing"));
+      const AsyncStorageModule = await import("@react-native-async-storage/async-storage");
+      const AsyncStorageDefault = AsyncStorageModule.default;
 
-      if (snap.exists()) {
-        const data = snap.val();
-        const fromDB = Object.entries(data)
+      const PRICING_CACHE_KEY = "subscriptionPricingCache";
+      const PRICING_CACHE_TIME_KEY = "subscriptionPricingCacheTime";
+      const PRICING_CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours
+
+      let pricingData = null;
+      try {
+        const cachedPricing = await AsyncStorageDefault.getItem(PRICING_CACHE_KEY);
+        const cachedTime = await AsyncStorageDefault.getItem(PRICING_CACHE_TIME_KEY);
+        if (cachedPricing && cachedTime) {
+          const age = Date.now() - parseInt(cachedTime);
+          if (age < PRICING_CACHE_TTL) {
+            pricingData = JSON.parse(cachedPricing);
+          }
+        }
+      } catch { /* cache miss, fetch from Firebase */ }
+
+      if (!pricingData) {
+        const snap = await get(ref(database, "subscriptionPricing"));
+        if (snap.exists()) {
+          pricingData = snap.val();
+          // Cache for next time
+          try {
+            await AsyncStorageDefault.setItem(PRICING_CACHE_KEY, JSON.stringify(pricingData));
+            await AsyncStorageDefault.setItem(PRICING_CACHE_TIME_KEY, Date.now().toString());
+          } catch { /* non-critical */ }
+        }
+      }
+
+      if (pricingData) {
+        const fromDB = Object.entries(pricingData)
           .filter(([, p]: [string, any]) => p.enabled !== false)
           .map(([id, p]: [string, any]) => ({
             id,

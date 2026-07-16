@@ -128,7 +128,7 @@ export default function LoginScreen() {
       try {
         const allKeys = await AsyncStorage.getAllKeys();
         const disposableKeys = allKeys.filter(k =>
-          k.startsWith('quizCache_level_') ||
+          // NOTE: quizCache_level_* NOT cleared — managed by QuizCacheService 24hr TTL
           k.startsWith('battleState_') ||
           k.startsWith('roomData_') ||
           k.startsWith('playerData_') ||

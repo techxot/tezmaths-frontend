@@ -1042,6 +1042,7 @@ export default function PracticeManagement() {
               value={timerIcon}
               onChangeText={setTimerIcon}
               placeholder="e.g., ⏱️"
+              placeholderTextColor="#6B7280"
               className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
             />
 
@@ -1090,6 +1091,7 @@ export default function PracticeManagement() {
               value={levelNumber}
               onChangeText={setLevelNumber}
               placeholder="e.g., 1"
+              placeholderTextColor="#6B7280"
               keyboardType="numeric"
               className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
             />
@@ -1099,6 +1101,7 @@ export default function PracticeManagement() {
               value={levelQuestionsCount}
               onChangeText={setLevelQuestionsCount}
               placeholder="e.g., 10"
+              placeholderTextColor="#6B7280"
               keyboardType="numeric"
               className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
             />

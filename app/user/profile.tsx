@@ -343,9 +343,17 @@ ${shareConfig.hashtags}`;
           highestCompletedLevelCompleted: highestCompletedLevel,
         });
 
-        // Clear uid-scoped progress caches for this user
-        await AsyncStorage.removeItem(`userProgress_cache${userId}`);
-        await AsyncStorage.removeItem(`userProgress_cacheTime${userId}`);
+        // Clear uid-scoped progress caches for this user (all topics)
+        const allKeys = await AsyncStorage.getAllKeys();
+        const progressKeys = allKeys.filter(k => 
+          k.startsWith(`userProgress_cache_${userId}`) || 
+          k.startsWith(`userProgress_cacheTime_${userId}`) ||
+          k === `userProgress_cache${userId}` ||
+          k === `userProgress_cacheTime${userId}`
+        );
+        if (progressKeys.length > 0) {
+          await AsyncStorage.multiRemove(progressKeys);
+        }
 
         // Remove presence BEFORE signOut (auth is still valid here)
         try {
@@ -373,6 +381,7 @@ ${shareConfig.hashtags}`;
       try {
         const allKeys = await AsyncStorage.getAllKeys();
         const disposableKeys = allKeys.filter(k =>
+          // quizCache_level_* IS cleared on logout (user switching accounts)
           k.startsWith('quizCache_level_') ||
           k.startsWith('battleState_') ||
           k.startsWith('roomData_') ||

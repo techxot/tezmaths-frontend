@@ -229,7 +229,8 @@ export default function SignUpScreen() {
       try {
         const allKeys = await AsyncStorage.getAllKeys();
         const expiredKeys = allKeys.filter(k =>
-          k.startsWith('quizCache_level_') || k.startsWith('battleState_') || k.startsWith('roomData_')
+          // NOTE: quizCache_level_* NOT cleared — managed by QuizCacheService 24hr TTL
+          k.startsWith('battleState_') || k.startsWith('roomData_')
         );
         if (expiredKeys.length > 0) {
           await AsyncStorage.multiRemove(expiredKeys);

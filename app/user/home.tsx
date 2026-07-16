@@ -174,9 +174,22 @@ export default function HomeScreen() {
     const timer = setTimeout(() => setSplashMinTimeElapsed(true), 3000);
     return () => clearTimeout(timer);
   }, []);
+
+  // Cleanup all pending timeouts on unmount
+  useEffect(() => {
+    return () => {
+      for (const id of pendingHomeTimeouts.current) {
+        clearTimeout(id);
+      }
+      pendingHomeTimeouts.current.clear();
+    };
+  }, []);
   // ─────────────────────────────────────────────────────────────────────────
 
   const lastFetchTimeRef = useRef<number>(0);
+
+  // Track pending timeouts for cleanup on unmount
+  const pendingHomeTimeouts = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
 
   // User State
   const [userName, setUserName] = useState("");
@@ -689,7 +702,11 @@ export default function HomeScreen() {
         setStreakPopupType("completion");
         setShowStreakPopup(true);
         await AsyncStorage.removeItem("showStreakPopup");
-        setTimeout(() => setShowStreakPopup(false), 10000);
+        const streakTimerId = setTimeout(() => {
+          pendingHomeTimeouts.current.delete(streakTimerId);
+          setShowStreakPopup(false);
+        }, 10000);
+        pendingHomeTimeouts.current.add(streakTimerId);
       } else {
         const decayResult = await checkStreakDecay();
         if (decayResult.decayed) {
@@ -769,7 +786,15 @@ export default function HomeScreen() {
 
   useEffect(() => {
     if (params.quizCompleted === "true") {
-      setTimeout(() => checkAndUpdateStreak(), 500);
+      const streakCheckTimer = setTimeout(() => {
+        pendingHomeTimeouts.current.delete(streakCheckTimer);
+        checkAndUpdateStreak();
+      }, 500);
+      pendingHomeTimeouts.current.add(streakCheckTimer);
+      return () => {
+        clearTimeout(streakCheckTimer);
+        pendingHomeTimeouts.current.delete(streakCheckTimer);
+      };
     }
   }, [params.quizCompleted, checkAndUpdateStreak]);
 

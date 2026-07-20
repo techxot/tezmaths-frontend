@@ -16,6 +16,7 @@ import {
   View,
 } from "react-native";
 import { auth, database } from "../../firebase/firebaseConfig";
+import { useTheme } from "../../contexts/ThemeContext";
 
 // Predefined avatar options
 const avatarOptions = [
@@ -29,6 +30,7 @@ const avatarOptions = [
 
 export default function EditProfileScreen() {
   const router = useRouter();
+  const { isDark } = useTheme();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [formData, setFormData] = useState({
@@ -168,7 +170,7 @@ export default function EditProfileScreen() {
 
   if (loading) {
     return (
-      <View className="flex-1 bg-white justify-center items-center">
+      <View className="flex-1 bg-white dark:bg-dark-bg justify-center items-center">
         <ActivityIndicator size="large" color="#3B82F6" />
       </View>
     );
@@ -176,27 +178,27 @@ export default function EditProfileScreen() {
 
   return (
     <KeyboardAvoidingView
-      className="flex-1 bg-white"
+      className="flex-1 bg-white dark:bg-dark-bg"
       behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
       <ScrollView className="flex-1">
         {/* Header */}
-        <View className="bg-white px-4 pt-12 pb-6 border-b border-gray-200">
+        <View className="bg-white dark:bg-dark-bg px-4 pt-12 pb-6 border-b border-gray-200 dark:border-dark-border">
           <View className="flex-row justify-between items-center">
             <TouchableOpacity onPress={() => router.push("/user/profile")}>
               <Text className="text-primary font-semibold text-lg">Cancel</Text>
             </TouchableOpacity>
-            <Text className="text-xl font-bold text-black">Edit Profile</Text>
+            <Text className="text-xl font-bold text-gray-900 dark:text-gray-50">Edit Profile</Text>
             <TouchableOpacity
               onPress={handleSave}
               disabled={saving}
               className={`px-4 py-2 rounded-lg ${
-                hasChanges() && !saving ? "bg-primary" : "bg-gray-300"
+                hasChanges() && !saving ? "bg-primary" : "bg-gray-300 dark:bg-gray-700"
               }`}
             >
               <Text
                 className={`font-semibold ${
-                  hasChanges() && !saving ? "text-white" : "text-gray-500"
+                  hasChanges() && !saving ? "text-white" : "text-gray-500 dark:text-gray-400"
                 }`}
               >
                 {saving ? "Saving..." : "Save"}
@@ -209,14 +211,14 @@ export default function EditProfileScreen() {
         <View className="px-4 py-6">
           {/* Profile Picture Section */}
           <View className="items-center mb-8">
-            <View className="w-24 h-24 bg-gray-200 rounded-full justify-center items-center mb-4 border-2 border-primary">
+            <View className="w-24 h-24 bg-gray-200 dark:bg-gray-700 rounded-full justify-center items-center mb-4 border-2 border-primary">
               <Image
                 source={getCurrentAvatar()}
                 className="w-20 h-20 rounded-full"
                 resizeMode="contain"
               />
             </View>
-            <Text className="text-gray-600 text-sm mb-4">
+            <Text className="text-gray-600 dark:text-gray-300 text-sm mb-4">
               Select an avatar below
             </Text>
 
@@ -246,17 +248,17 @@ export default function EditProfileScreen() {
           <View className="space-y-6">
             {/* Full Name */}
             <View>
-              <Text className="text-gray-700 font-semibold mb-2">
+              <Text className="text-gray-700 dark:text-gray-300 font-semibold mb-2">
                 Full Name
               </Text>
               <TextInput
-                className="border border-gray-300 rounded-xl px-4 py-3 text-black bg-white"
+                className="border border-gray-300 dark:border-dark-border rounded-xl px-4 py-3 text-gray-900 dark:text-gray-50 bg-white dark:bg-dark-surface"
                 value={formData.fullName}
                 onChangeText={(text) =>
                   setFormData({ ...formData, fullName: text })
                 }
                 placeholder="Enter your full name"
-                placeholderTextColor="#6B7280"
+                placeholderTextColor={isDark ? "#9CA3AF" : "#6B7280"}
               />
             </View>
           </View>

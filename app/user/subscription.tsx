@@ -15,6 +15,7 @@ import {
 import { auth } from "../../firebase/firebaseConfig";
 import { initiatePayment } from "../../utils/paymentUtils";
 import { checkPremiumStatus, getSubscriptionDetails, clearPremiumCache } from "../../utils/subscriptionUtils";
+import { useTheme } from "../../contexts/ThemeContext";
 
 const BENEFITS: Record<string, string[]> = {
   monthly: [
@@ -73,13 +74,14 @@ const BenefitRow = ({ benefit }: { benefit: string }) => {
       <Text className={`mr-2 text-sm font-bold ${isCrossed ? "text-red-500" : "text-green-600"}`}>
         {isCrossed ? "✕" : "✓"}
       </Text>
-      <Text className="flex-1 text-gray-700 text-sm leading-5">{text}</Text>
+      <Text className="flex-1 text-gray-700 dark:text-gray-300 text-sm leading-5">{text}</Text>
     </View>
   );
 };
 
 export default function SubscriptionScreen() {
   const router = useRouter();
+  const { isDark } = useTheme();
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState(false);
   const [processingId, setProcessingId] = useState<string | null>(null);
@@ -265,9 +267,9 @@ export default function SubscriptionScreen() {
 
   if (loading) {
     return (
-      <View className="flex-1 justify-center items-center bg-white">
+      <View className="flex-1 justify-center items-center bg-white dark:bg-dark-bg">
         <ActivityIndicator size="large" color="#F05A2A" />
-        <Text className="text-gray-500 text-sm mt-4">Loading...</Text>
+        <Text className="text-gray-500 dark:text-gray-400 text-sm mt-4">Loading...</Text>
       </View>
     );
   }
@@ -283,7 +285,7 @@ export default function SubscriptionScreen() {
     ));
 
     return (
-      <View className="flex-1 bg-white">
+      <View className="flex-1 bg-white dark:bg-dark-bg">
         <ImageBackground
           source={require("../../assets/gradient.jpg")}
           style={{ overflow: "hidden", marginTop: 20 }}
@@ -318,8 +320,8 @@ export default function SubscriptionScreen() {
             )}
           </View>
 
-          <View className="bg-green-50 border border-green-200 rounded-2xl p-4 mb-6">
-            <Text className="text-green-700 font-bold text-center text-sm">
+          <View className="bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-2xl p-4 mb-6">
+            <Text className="text-green-700 dark:text-green-400 font-bold text-center text-sm">
               ✓ You are enjoying all premium benefits
             </Text>
           </View>
@@ -327,20 +329,20 @@ export default function SubscriptionScreen() {
           {/* ADDED: Cancel Button */}
           {subscriptionDetails.autoRenew !== false && (
             <TouchableOpacity
-              className="bg-red-50 border border-red-200 py-4 rounded-2xl mb-4"
+              className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 py-4 rounded-2xl mb-4"
               onPress={handleCancelSubscription}
               disabled={cancelling}
             >
               {cancelling ? (
                 <ActivityIndicator color="#DC2626" />
               ) : (
-                <Text className="text-red-600 text-center font-bold">Cancel Auto-Renewal</Text>
+                <Text className="text-red-600 dark:text-red-400 text-center font-bold">Cancel Auto-Renewal</Text>
               )}
             </TouchableOpacity>
           )}
 
-          <TouchableOpacity className="bg-custom-gray py-4 rounded-2xl" onPress={() => router.replace("/user/home")}>
-            <Text className="text-gray-700 text-center font-bold">Go Back</Text>
+          <TouchableOpacity className="bg-custom-gray dark:bg-dark-surface py-4 rounded-2xl" onPress={() => router.replace("/user/home")}>
+            <Text className="text-gray-700 dark:text-gray-300 text-center font-bold">Go Back</Text>
           </TouchableOpacity>
         </ScrollView>
       </View>
@@ -349,13 +351,13 @@ export default function SubscriptionScreen() {
 
   // ─── Plan Cards (Not Premium) ──────────────────────────────────────────────
   return (
-    <View className="flex-1 bg-white">
+    <View className="flex-1 bg-white dark:bg-dark-bg">
       {processing && (
         <Modal transparent visible animationType="fade">
           <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center' }}>
-            <View className="bg-white rounded-3xl p-8 items-center mx-8">
+            <View className="bg-white dark:bg-dark-surface rounded-3xl p-8 items-center mx-8">
               <ActivityIndicator size="large" color="#F05A2A" />
-              <Text className="text-gray-800 font-bold mt-4 text-center">
+              <Text className="text-gray-800 dark:text-gray-100 font-bold mt-4 text-center">
                 Processing payment...
               </Text>
             </View>
@@ -377,10 +379,10 @@ export default function SubscriptionScreen() {
       <ScrollView className="flex-1" showsVerticalScrollIndicator={false}>
         <View className="px-5 pt-8 pb-10">
           <View className="items-center mb-8">
-            <Text className="text-custom-purple text-3xl font-bold text-center mb-2">
+            <Text className="text-custom-purple dark:text-[#B84C8A] text-3xl font-bold text-center mb-2">
               Choose Your Plan
             </Text>
-            <Text className="text-gray-400 text-center italic text-sm leading-5">
+            <Text className="text-gray-400 dark:text-gray-400 text-center italic text-sm leading-5">
               Unlock your true potential and boost{"\n"}your brain power.
             </Text>
           </View>
@@ -389,16 +391,16 @@ export default function SubscriptionScreen() {
             <View
               key={plan.id}
               className="rounded-3xl mb-6 overflow-hidden"
-              style={{ backgroundColor: "#FEF4EC", borderWidth: 2, borderColor: "#FDBA74" }}
+              style={{ backgroundColor: isDark ? "#25253A" : "#FEF4EC", borderWidth: 2, borderColor: isDark ? "#374151" : "#FDBA74" }}
             >
               <View
                 className="items-center py-5"
-                style={{ borderBottomWidth: 2, borderBottomColor: "#FDBA74" }}
+                style={{ borderBottomWidth: 2, borderBottomColor: isDark ? "#374151" : "#FDBA74" }}
               >
                 {plan.discount > 0 ? (
                   <>
                     <Text
-                      className="text-lg font-bold text-gray-400"
+                      className="text-lg font-bold text-gray-400 dark:text-gray-500"
                       style={{ textDecorationLine: "line-through" }}
                     >
                       ₹{plan.price}/{plan.label}

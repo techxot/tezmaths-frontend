@@ -17,6 +17,7 @@ import ViewShot from "react-native-view-shot";
 import SoundManager from "../../components/soundManager";
 import { updateUserScore } from "../../utils/firebaseService";
 import { auth } from "../../firebase/firebaseConfig";
+import { useTheme } from "../../contexts/ThemeContext";
 
 // Import logo as a module declaration instead of direct import
 const logo = require("../../assets/branding/tezmaths-full-logo.png");
@@ -39,6 +40,7 @@ export default function ResultsScreen() {
   const viewShotRef = useRef<ViewShot>(null);
   const [userData, setUserData] = useState({ username: "player" });
   const [isSharing, setIsSharing] = useState(false);
+  const { isDark } = useTheme();
 
   const [isNavigating, setIsNavigating] = useState(false);
 
@@ -307,14 +309,14 @@ export default function ResultsScreen() {
 
   return (
     <ScrollView
-      className="bg-white"
+      className="bg-white dark:bg-dark-bg"
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{
         flexGrow: 1,
       }}
       showsVerticalScrollIndicator={false}
     >
-      <View className="flex-1 bg-white justify-center items-center p-4">
+      <View className="flex-1 bg-white dark:bg-dark-bg justify-center items-center p-4">
         <View className="scale-90 w-full items-center">
           {/* Shareable Card wrapped in ViewShot */}
           <ViewShot
@@ -382,13 +384,13 @@ export default function ResultsScreen() {
           {/* Action Buttons */}
           <View className="flex-row justify-between mt-5 w-full max-w-md gap-1">
             <TouchableOpacity
-              className="py-3 px-4 flex-1 border border-black rounded-full"
+              className="py-3 px-4 flex-1 border border-black dark:border-dark-border rounded-full"
               onPress={handleRematch}
               disabled={isNavigating}
               activeOpacity={0.7}
             >
               <View className="flex flex-row items-center justify-center gap-2">
-                <Text className="font-black text-xl text-center text-black">
+                <Text className="font-black text-xl text-center text-black dark:text-gray-50">
                   Rematch
                 </Text>
               </View>
@@ -397,13 +399,13 @@ export default function ResultsScreen() {
           {/* Action Buttons */}
           <View className="flex-row justify-between mt-1.5 w-full max-w-md gap-1">
             <TouchableOpacity
-              className="py-3 px-4 flex-1 border border-black rounded-full"
+              className="py-3 px-4 flex-1 border border-black dark:border-dark-border rounded-full"
               onPress={handleHomeNavigation}
               disabled={isNavigating}
               activeOpacity={0.7}
             >
               <View className="flex flex-row items-center justify-center gap-2">
-                <Text className="font-black text-xl text-center text-black">Home</Text>
+                <Text className="font-black text-xl text-center text-black dark:text-gray-50">Home</Text>
                 <Image
                   source={require("../../assets/icons/home.png")}
                   style={{ width: 18, height: 18 }}
@@ -413,13 +415,13 @@ export default function ResultsScreen() {
             </TouchableOpacity>
 
             <TouchableOpacity
-              className="py-3 px-4 flex-1 border border-black rounded-full"
+              className="py-3 px-4 flex-1 border border-black dark:border-dark-border rounded-full"
               onPress={shareImageAndText}
               disabled={isSharing}
               activeOpacity={0.7}
             >
               <View className="flex flex-row items-center justify-center gap-2">
-                <Text className="font-black text-xl text-center text-black">Share</Text>
+                <Text className="font-black text-xl text-center text-black dark:text-gray-50">Share</Text>
                 <Image
                   source={require("../../assets/icons/share.png")}
                   style={{ width: 18, height: 18 }}

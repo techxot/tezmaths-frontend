@@ -22,6 +22,7 @@ import { syncPermissionsToRTDB } from "../../utils/useContacts";
 import { AdProvider } from "../../utils/adContext";
 import { Image, ImageBackground, Text, View } from "react-native";
 import { onAuthStateChanged } from "firebase/auth";
+import { useTheme } from "../../contexts/ThemeContext";
 
 const { width } = Dimensions.get("window");
 const ACTIVE_COLOR = "#F97316";
@@ -32,6 +33,7 @@ const ACTIVE_COLOR = "#F97316";
 export default function TabsLayout() {
   const router = useRouter();
   const segments = useSegments();
+  const { isDark } = useTheme();
   const tabHistory = useRef<string[]>(["home"]);
   const [userId, setUserId] = useState<string | null>(auth.currentUser?.uid ?? null);
 
@@ -165,9 +167,9 @@ export default function TabsLayout() {
 
   return (
     <AdProvider>
-      <SafeAreaView style={styles.container}>
-        <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
-        <View style={{ backgroundColor: "#fff", paddingHorizontal: 16, paddingVertical: 8, flexDirection: "row", alignItems: "center", gap: 8, marginBottom: -5 }}>
+      <SafeAreaView style={[styles.container, isDark && styles.containerDark]}>
+        <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={isDark ? "#1A1A2E" : "#ffffff"} />
+        <View style={[styles.header, isDark && styles.headerDark]}>
           <Image
             source={require("../../assets/branding/png-logo.png")}
             style={{ width: 28, height: 28 }}
@@ -176,7 +178,7 @@ export default function TabsLayout() {
             <Text style={{ color: "#F97316", fontSize: 15, fontWeight: "900", lineHeight: 18 }}>
               TezMaths
             </Text>
-            <Text style={{ color: "#555", fontSize: 10 }}>
+            <Text style={{ color: isDark ? "#9CA3AF" : "#555", fontSize: 10 }}>
               Calculation Speed Booster
             </Text>
           </View>
@@ -186,9 +188,10 @@ export default function TabsLayout() {
             headerShown: false,
             tabBarShowLabel: false,
             tabBarActiveTintColor: ACTIVE_COLOR,
-            tabBarInactiveTintColor: "#aaaaaa",
-            tabBarStyle: styles.tabBar,
+            tabBarInactiveTintColor: isDark ? "#9CA3AF" : "#aaaaaa",
+            tabBarStyle: isDark ? styles.tabBarDark : styles.tabBar,
             tabBarItemStyle: styles.tabBarItem,
+            sceneStyle: { backgroundColor: isDark ? "#1A1A2E" : "#ffffff" },
             tabBarButton: (props: any) => {
               const { onPress, children, ...rest } = props;
               return (
@@ -299,10 +302,33 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "#ffffff",
   },
+  containerDark: {
+    backgroundColor: "#1A1A2E",
+  },
+  header: {
+    backgroundColor: "#fff",
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: -5,
+  },
+  headerDark: {
+    backgroundColor: "#1A1A2E",
+  },
   tabBar: {
     backgroundColor: "#fff",
     borderTopWidth: 1,
     borderTopColor: "#e0e0e0",
+    height: 70,
+    paddingTop: 10,
+    paddingBottom: 10,
+  },
+  tabBarDark: {
+    backgroundColor: "#25253A",
+    borderTopWidth: 1,
+    borderTopColor: "#374151",
     height: 70,
     paddingTop: 10,
     paddingBottom: 10,

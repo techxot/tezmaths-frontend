@@ -29,6 +29,8 @@ import { auth, database } from "../../firebase/firebaseConfig";
 import { BANNER_AD_UNIT_ID } from "../../utils/adService";
 import { useAds } from "../../utils/adContext";
 import ContactsInviteModal from "../../components/ContactsInviteModal";
+import ThemeToggle from "../../components/ThemeToggle";
+import { useTheme } from "../../contexts/ThemeContext";
 import { DataManager } from "@/utils/DataManager";
 
 // ─── Config ───────────────────────────────────────────────────────────────────
@@ -67,6 +69,7 @@ export default function ProfileScreen() {
   const currentUserId = auth.currentUser?.uid;
   const router = useRouter();
   const { showAds } = useAds();
+  const { isDark } = useTheme();
 
   // ─── State ─────────────────────────────────────────────────────────────────
 
@@ -431,7 +434,7 @@ ${shareConfig.hashtags}`;
 
   if (loading) {
     return (
-      <View className="flex-1 bg-white justify-center items-center">
+      <View className="flex-1 bg-white dark:bg-dark-bg justify-center items-center">
         <ActivityIndicator size="large" color="#F05A2A" />
       </View>
     );
@@ -440,7 +443,7 @@ ${shareConfig.hashtags}`;
   // ─── Render ────────────────────────────────────────────────────────────────
 
   return (
-    <View className="flex-1 bg-white">
+    <View className="flex-1 bg-white dark:bg-dark-bg">
       {/* Header */}
       <ImageBackground
         source={require("../../assets/gradient.jpg")}
@@ -459,19 +462,19 @@ ${shareConfig.hashtags}`;
       </ImageBackground>
 
       <ScrollView
-        className="flex-1 bg-white"
+        className="flex-1 bg-white dark:bg-dark-bg"
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor="#F97316" colors={["#F97316"]} progressBackgroundColor={isDark ? "#25253A" : "#ffffff"} />
         }
       >
-        <View className="bg-white px-4 pt-12 pb-6 flex flex-col gap-8">
+        <View className="bg-white dark:bg-dark-bg px-4 pt-12 pb-6 flex flex-col gap-8">
 
           {/* Profile Card */}
-          <View className="bg-white border border-primary rounded-2xl p-6 shadow-sm">
+          <View className="bg-white dark:bg-dark-surface border border-primary rounded-2xl p-6 shadow-sm">
             <View className="flex-row justify-between items-start">
               <View className="flex flex-row items-center justify-between w-full">
                 <View className="flex-row items-center">
-                  <View className="w-16 h-16 bg-gray-200 rounded-full mr-4 justify-center items-center overflow-hidden">
+                  <View className="w-16 h-16 bg-gray-200 dark:bg-gray-700 rounded-full mr-4 justify-center items-center overflow-hidden">
                     <Image
                       source={getAvatarSource()}
                       className="w-full h-full"
@@ -480,19 +483,19 @@ ${shareConfig.hashtags}`;
                   </View>
                   <View>
                     <View className="flex flex-row items-center gap-2">
-                      <Text className="text-2xl font-black text-custom-purple w-fit">
+                      <Text className="text-2xl font-black text-custom-purple dark:text-gray-50 w-fit">
                         {userData.fullName}
                       </Text>
                       <TouchableOpacity onPress={handleEditProfile}>
                         <Image
                           source={require("../../assets/icons/edit-profile.png")}
                           style={{ width: 18, height: 18 }}
-                          tintColor="#000"
+                          tintColor={isDark ? "#D1D5DB" : "#000"}
                         />
                       </TouchableOpacity>
                     </View>
                     <View className="flex justify-between flex-row gap-1 max-w-64 mt-2">
-                      <Text className="text-gray-600 text-lg">
+                      <Text className="text-gray-600 dark:text-gray-300 text-lg">
                         @{userData.username}
                       </Text>
                       <TouchableOpacity
@@ -510,31 +513,41 @@ ${shareConfig.hashtags}`;
             </View>
           </View>
 
+          {/* Settings */}
+          <View className="bg-white dark:bg-dark-surface border border-gray-200 dark:border-dark-border rounded-2xl overflow-hidden">
+            <View className="px-5 pt-4 pb-2">
+              <Text className="text-xs font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">
+                Settings
+              </Text>
+            </View>
+            <ThemeToggle />
+          </View>
+
           {/* Stats Section */}
-          <View className="border border-primary rounded-xl">
-            <Text className="text-custom-purple text-xl w-full text-center font-black py-2 border-b border-primary">
+          <View className="border border-primary rounded-xl dark:bg-dark-surface">
+            <Text className="text-custom-purple dark:text-gray-50 text-xl w-full text-center font-black py-2 border-b border-primary">
               Your Stats
             </Text>
             <View className="flex-row justify-between p-4">
               <View className="items-center">
-                <Text className="text-2xl font-black text-custom-purple">
+                <Text className="text-2xl font-black text-custom-purple dark:text-gray-50">
                   {userData.highScore % 1 !== 0
                     ? Math.round(userData.highScore * 10) / 10
                     : userData.highScore || 0}
                 </Text>
-                <Text className="text-custom-purple text-lg">High Score</Text>
+                <Text className="text-custom-purple dark:text-gray-300 text-lg">High Score</Text>
               </View>
               <View className="items-center">
-                <Text className="text-2xl font-black text-custom-purple">
+                <Text className="text-2xl font-black text-custom-purple dark:text-gray-50">
                   {formatNumber(userData.totalPoints || 0)}
                 </Text>
-                <Text className="text-custom-purple text-lg">Total Points</Text>
+                <Text className="text-custom-purple dark:text-gray-300 text-lg">Total Points</Text>
               </View>
               <View className="items-center">
-                <Text className="text-2xl font-black text-custom-purple">
+                <Text className="text-2xl font-black text-custom-purple dark:text-gray-50">
                   #{userRank > 0 ? (userRank) : "—"}
                 </Text>
-                <Text className="text-custom-purple text-lg">Ranking</Text>
+                <Text className="text-custom-purple dark:text-gray-300 text-lg">Ranking</Text>
               </View>
             </View>
           </View>
@@ -637,7 +650,7 @@ ${shareConfig.hashtags}`;
 
           {/* Social Links */}
           <View>
-            <Text className="font-bold text-3xl text-custom-purple text-center border-b-2 pb-2 mb-4">
+            <Text className="font-bold text-3xl text-custom-purple dark:text-gray-50 text-center border-b-2 dark:border-dark-border pb-2 mb-4">
               LINKS
             </Text>
             <View className="flex-row justify-around">

@@ -16,6 +16,7 @@ import {
 } from "react-native";
 import * as XLSX from "xlsx";
 import { database } from "../../firebase/firebaseConfig";
+import { useTheme } from "../../contexts/ThemeContext";
 
 type TabType = "topics" | "content";
 
@@ -39,6 +40,7 @@ interface StudyContent {
 }
 
 export default function StudyWallManagement() {
+  const { isDark } = useTheme();
   const [activeTab, setActiveTab] = useState<TabType>("topics");
   const [loading, setLoading] = useState(true);
 
@@ -351,30 +353,30 @@ export default function StudyWallManagement() {
 
   if (loading) {
     return (
-      <View className="flex-1 justify-center items-center bg-custom-gray">
+      <View className="flex-1 justify-center items-center bg-custom-gray dark:bg-dark-bg">
         <ActivityIndicator size="large" color="#F97316" />
       </View>
     );
   }
 
   return (
-    <View className="flex-1 bg-custom-gray">
+    <View className="flex-1 bg-custom-gray dark:bg-dark-bg">
       {/* Header */}
-      <View className="p-6 bg-white border-b border-gray-200">
-        <Text className="text-3xl font-bold text-black text-center">
+      <View className="p-6 bg-white dark:bg-dark-surface border-b border-gray-200 dark:border-dark-border">
+        <Text className="text-3xl font-bold text-black dark:text-gray-50 text-center">
           Study Wall Management
         </Text>
       </View>
 
       {/* Tab Buttons */}
-      <View className="flex-row bg-white border-b border-gray-200">
+      <View className="flex-row bg-white dark:bg-dark-surface border-b border-gray-200 dark:border-dark-border">
         <TouchableOpacity
           className={`flex-1 py-4 ${activeTab === "topics" ? "border-b-2 border-primary" : ""
             }`}
           onPress={() => setActiveTab("topics")}
         >
           <Text
-            className={`text-center font-semibold ${activeTab === "topics" ? "text-primary" : "text-gray-600"
+            className={`text-center font-semibold ${activeTab === "topics" ? "text-primary" : "text-gray-600 dark:text-gray-300"
               }`}
           >
             Topics
@@ -386,7 +388,7 @@ export default function StudyWallManagement() {
           onPress={() => setActiveTab("content")}
         >
           <Text
-            className={`text-center font-semibold ${activeTab === "content" ? "text-primary" : "text-gray-600"
+            className={`text-center font-semibold ${activeTab === "content" ? "text-primary" : "text-gray-600 dark:text-gray-300"
               }`}
           >
             Content
@@ -397,8 +399,8 @@ export default function StudyWallManagement() {
       {/* Topics Tab */}
       {activeTab === "topics" && (
         <View className="flex-1">
-          <View className="p-4 flex-row justify-between items-center border-b border-gray-200">
-            <Text className="text-lg text-black font-bold">Topics ({topics.length})</Text>
+          <View className="p-4 flex-row justify-between items-center border-b border-gray-200 dark:border-dark-border">
+            <Text className="text-lg text-black dark:text-gray-50 font-bold">Topics ({topics.length})</Text>
             <TouchableOpacity
               className="bg-primary px-4 py-2 rounded-lg"
               onPress={handleAddTopic}
@@ -411,14 +413,14 @@ export default function StudyWallManagement() {
             {topics.map((topic) => (
               <View
                 key={topic.id}
-                className="bg-white p-4 rounded-xl mb-3 border border-gray-200"
+                className="bg-white dark:bg-dark-surface p-4 rounded-xl mb-3 border border-gray-200 dark:border-dark-border"
               >
                 <View className="flex-row items-center justify-between mb-3">
                   <View className="flex-row items-center flex-1">
                     <Text className="text-3xl mr-3">{topic.icon}</Text>
                     <View className="flex-1">
-                      <Text className="text-lg text-black font-bold">{topic.name}</Text>
-                      <Text className="text-sm text-gray-500">
+                      <Text className="text-lg text-black dark:text-gray-50 font-bold">{topic.name}</Text>
+                      <Text className="text-sm text-gray-500 dark:text-gray-400 dark:text-gray-400">
                         Order: {topic.order}
                       </Text>
                     </View>
@@ -437,7 +439,7 @@ export default function StudyWallManagement() {
                 </View>
 
                 {/* Eye Toggle for Answers */}
-                <View className="bg-gray-50 p-3 rounded-lg mb-3">
+                <View className="bg-gray-50 dark:bg-gray-800 p-3 rounded-lg mb-3">
                   <View className="flex-row items-center justify-between">
                     <View className="flex-row items-center">
                       <FontAwesome
@@ -445,7 +447,7 @@ export default function StudyWallManagement() {
                         size={16}
                         color={topic.showAnswers ? "#10B981" : "#EF4444"}
                       />
-                      <Text className="ml-2 font-semibold text-gray-700">
+                      <Text className="ml-2 font-semibold text-gray-700 dark:text-gray-200">
                         Show Answers
                       </Text>
                     </View>
@@ -487,8 +489,8 @@ export default function StudyWallManagement() {
       {/* Content Tab */}
       {activeTab === "content" && (
         <View className="flex-1">
-          <View className="p-4 border-b border-gray-200">
-            <Text className="text-sm font-semibold text-black mb-2">Select Topic:</Text>
+          <View className="p-4 border-b border-gray-200 dark:border-dark-border">
+            <Text className="text-sm font-semibold text-black dark:text-gray-50 mb-2">Select Topic:</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               <View className="flex-row gap-2">
                 {topics.map((topic) => (
@@ -496,14 +498,14 @@ export default function StudyWallManagement() {
                     key={topic.id}
                     className={`px-4 py-2 rounded-full border-2 ${selectedTopic === topic.id
                         ? "bg-primary border-primary"
-                        : "bg-white border-gray-300"
+                        : "bg-white dark:bg-dark-surface border-gray-300 dark:border-dark-border"
                       }`}
                     onPress={() => setSelectedTopic(topic.id)}
                   >
                     <Text
                       className={`font-semibold ${selectedTopic === topic.id
                           ? "text-white"
-                          : "text-gray-700"
+                          : "text-gray-700 dark:text-gray-200"
                         }`}
                     >
                       {topic.icon} {topic.name}
@@ -516,8 +518,8 @@ export default function StudyWallManagement() {
 
           {selectedTopic && (
             <>
-              <View className="p-4 flex-row justify-between items-center border-b border-gray-200">
-                <Text className="text-lg text-black font-bold">
+              <View className="p-4 flex-row justify-between items-center border-b border-gray-200 dark:border-dark-border">
+                <Text className="text-lg text-black dark:text-gray-50 font-bold">
                   Content ({contents.length})
                 </Text>
                 <TouchableOpacity
@@ -532,11 +534,11 @@ export default function StudyWallManagement() {
                 {contents.map((content) => (
                   <View
                     key={content.id}
-                    className="bg-white p-4 rounded-xl mb-3 border border-gray-200"
+                    className="bg-white dark:bg-dark-surface p-4 rounded-xl mb-3 border border-gray-200 dark:border-dark-border"
                   >
                     <View className="flex-row items-center justify-between mb-2">
                       <View className="flex-1">
-                        <Text className="text-lg font-bold text-black">
+                        <Text className="text-lg font-bold text-black dark:text-gray-50">
                           {content.title}
                         </Text>
                         <View className="flex-row items-center mt-1">
@@ -555,7 +557,7 @@ export default function StudyWallManagement() {
                               {content.type === "excel" ? "📊 Excel" : "🎥 Video"}
                             </Text>
                           </View>
-                          <Text className="text-xs text-gray-500 ml-2">
+                          <Text className="text-xs text-gray-500 dark:text-gray-400 ml-2">
                             {new Date(content.timestamp).toLocaleDateString()}
                           </Text>
                         </View>
@@ -563,16 +565,16 @@ export default function StudyWallManagement() {
                     </View>
 
                     {content.type === "excel" && content.data && (
-                      <View className="bg-gray-50 p-2 rounded mt-2">
-                        <Text className="text-xs text-gray-600">
+                      <View className="bg-gray-50 dark:bg-gray-800 p-2 rounded mt-2">
+                        <Text className="text-xs text-gray-600 dark:text-gray-300">
                           {content.data.length} rows of data
                         </Text>
                       </View>
                     )}
 
                     {content.type === "video" && content.videoId && (
-                      <View className="bg-gray-50 p-2 rounded mt-2">
-                        <Text className="text-xs text-gray-600">
+                      <View className="bg-gray-50 dark:bg-gray-800 p-2 rounded mt-2">
+                        <Text className="text-xs text-gray-600 dark:text-gray-300">
                           Video ID: {content.videoId}
                         </Text>
                       </View>
@@ -604,15 +606,15 @@ export default function StudyWallManagement() {
         onRequestClose={() => setShowTopicModal(false)}
       >
         <View className="flex-1 bg-black/50 justify-end">
-          <View className="bg-white rounded-t-3xl p-6">
-            <Text className="text-xl font-bold text-black mb-4">
+          <View className="bg-white dark:bg-dark-surface rounded-t-3xl p-6">
+            <Text className="text-xl font-bold text-black dark:text-gray-50 mb-4">
               {editingTopic ? "Edit Topic" : "Add Topic"}
             </Text>
 
             <TextInput
               placeholderTextColor="#6B7280"
-              style={{ color: "#000000" }}
-              className="bg-gray-100 p-4 rounded-xl mb-3"
+              style={{ color: isDark ? "#F9FAFB" : "#000000" }}
+              className="bg-gray-100 dark:bg-gray-700 p-4 rounded-xl mb-3"
               placeholder="Topic Name (e.g., Algebra)"
               value={topicName}
               onChangeText={setTopicName}
@@ -620,8 +622,8 @@ export default function StudyWallManagement() {
 
             <TextInput
               placeholderTextColor="#6B7280"
-              style={{ color: "#000000" }}
-              className="bg-gray-100 p-4 rounded-xl mb-3"
+              style={{ color: isDark ? "#F9FAFB" : "#000000" }}
+              className="bg-gray-100 dark:bg-gray-700 p-4 rounded-xl mb-3"
               placeholder="Icon (emoji, e.g., 📚)"
               value={topicIcon}
               onChangeText={setTopicIcon}
@@ -629,21 +631,21 @@ export default function StudyWallManagement() {
 
             <TextInput
               placeholderTextColor="#6B7280"
-              style={{ color: "#000000" }}
-              className="bg-gray-100 p-4 rounded-xl mb-3"
+              style={{ color: isDark ? "#F9FAFB" : "#000000" }}
+              className="bg-gray-100 dark:bg-gray-700 p-4 rounded-xl mb-3"
               placeholder="Order (e.g., 1)"
               value={topicOrder}
               onChangeText={setTopicOrder}
               keyboardType="numeric"
             />
 
-            <View className="flex-row items-center justify-between mb-3 bg-gray-100 p-4 rounded-xl">
-              <Text className="font-semibold text-black">Enabled</Text>
+            <View className="flex-row items-center justify-between mb-3 bg-gray-100 dark:bg-gray-700 p-4 rounded-xl">
+              <Text className="font-semibold text-black dark:text-gray-50">Enabled</Text>
               <Switch value={topicEnabled} onValueChange={setTopicEnabled} />
             </View>
 
-            <View className="flex-row items-center justify-between mb-4 bg-gray-100 p-4 rounded-xl">
-              <Text className="font-semibold text-black">Show Answers (Eye Toggle)</Text>
+            <View className="flex-row items-center justify-between mb-4 bg-gray-100 dark:bg-gray-700 p-4 rounded-xl">
+              <Text className="font-semibold text-black dark:text-gray-50">Show Answers (Eye Toggle)</Text>
               <Switch
                 value={topicShowAnswers}
                 onValueChange={setTopicShowAnswers}
@@ -677,13 +679,13 @@ export default function StudyWallManagement() {
       >
         <View className="flex-1 bg-black/50 justify-end">
           <ScrollView>
-            <View className="bg-white rounded-t-3xl p-6 mt-20">
-              <Text className="text-xl font-bold text-black mb-4">Add Content</Text>
+            <View className="bg-white dark:bg-dark-surface rounded-t-3xl p-6 mt-20">
+              <Text className="text-xl font-bold text-black dark:text-gray-50 mb-4">Add Content</Text>
 
               <TextInput
                 placeholderTextColor="#6B7280"
-                style={{ color: "#000000" }}
-                className="bg-gray-100 p-4 rounded-xl mb-3"
+                style={{ color: isDark ? "#F9FAFB" : "#000000" }}
+                className="bg-gray-100 dark:bg-gray-700 p-4 rounded-xl mb-3"
                 placeholder="Content Title"
                 value={contentTitle}
                 onChangeText={setContentTitle}
@@ -696,7 +698,7 @@ export default function StudyWallManagement() {
                   onPress={() => setContentType("excel")}
                 >
                   <Text
-                    className={`text-center font-bold ${contentType === "excel" ? "text-white" : "text-gray-700"
+                    className={`text-center font-bold ${contentType === "excel" ? "text-white" : "text-gray-700 dark:text-gray-200"
                       }`}
                   >
                     📊 Excel
@@ -708,7 +710,7 @@ export default function StudyWallManagement() {
                   onPress={() => setContentType("video")}
                 >
                   <Text
-                    className={`text-center font-bold ${contentType === "video" ? "text-white" : "text-gray-700"
+                    className={`text-center font-bold ${contentType === "video" ? "text-white" : "text-gray-700 dark:text-gray-200"
                       }`}
                   >
                     🎥 Video
@@ -741,14 +743,14 @@ export default function StudyWallManagement() {
                         key={video.id}
                         className={`p-3 mb-2 rounded-xl ${selectedVideoId === video.videoId
                             ? "bg-primary"
-                            : "bg-gray-100"
+                            : "bg-gray-100 dark:bg-gray-700"
                           }`}
                         onPress={() => setSelectedVideoId(video.videoId)}
                       >
                         <Text
                           className={`${selectedVideoId === video.videoId
                               ? "text-white font-bold"
-                              : "text-gray-700"
+                              : "text-gray-700 dark:text-gray-200"
                             }`}
                         >
                           {video.name}

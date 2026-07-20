@@ -16,6 +16,7 @@ import {
 } from "react-native";
 import * as XLSX from "xlsx";
 import { database } from "../../firebase/firebaseConfig";
+import { useTheme } from "../../contexts/ThemeContext";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -56,6 +57,7 @@ interface PracticeQuestion {
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function PracticeManagement() {
+  const { isDark } = useTheme();
   const [activeTab, setActiveTab] = useState<TabType>("topics");
   const [topics, setTopics] = useState<Topic[]>([]);
   const [loading, setLoading] = useState(true);
@@ -580,9 +582,9 @@ export default function PracticeManagement() {
 
   if (loading) {
     return (
-      <View className="flex-1 items-center justify-center bg-gray-50">
+      <View className="flex-1 items-center justify-center bg-gray-50 dark:bg-dark-bg">
         <ActivityIndicator size="large" color="#F97316" />
-        <Text className="text-gray-600 mt-4">Loading...</Text>
+        <Text className="text-gray-600 dark:text-gray-300 mt-4">Loading...</Text>
       </View>
     );
   }
@@ -590,7 +592,7 @@ export default function PracticeManagement() {
   // ─── Render ──────────────────────────────────────────────────────────────────
 
   return (
-    <View className="flex-1 bg-gray-50">
+    <View className="flex-1 bg-gray-50 dark:bg-dark-bg">
 
       {/* Header */}
       <View className="bg-blue-600 pt-12 pb-6 px-6">
@@ -599,7 +601,7 @@ export default function PracticeManagement() {
       </View>
 
       {/* Tab Bar */}
-      <View className="flex-row bg-white border-b border-gray-200">
+      <View className="flex-row bg-white dark:bg-dark-surface border-b border-gray-200 dark:border-dark-border">
         {(["topics", "questions", "timers", "levels"] as TabType[]).map((tab) => (
           <TouchableOpacity
             key={tab}
@@ -607,7 +609,7 @@ export default function PracticeManagement() {
             className={`flex-1 py-4 ${activeTab === tab ? "border-b-2 border-orange-500" : ""}`}
           >
             <Text
-              className={`text-center font-semibold capitalize ${activeTab === tab ? "text-orange-500" : "text-gray-600"
+              className={`text-center font-semibold capitalize ${activeTab === tab ? "text-orange-500" : "text-gray-600 dark:text-gray-300"
                 }`}
             >
               {tab}
@@ -623,7 +625,7 @@ export default function PracticeManagement() {
         {activeTab === "topics" && (
           <View>
             <View className="flex-row justify-between items-center mb-4">
-              <Text className="text-lg font-bold text-gray-800">
+              <Text className="text-lg font-bold text-gray-800 dark:text-gray-100 dark:text-gray-100">
                 Practice Topics ({topics.length})
               </Text>
               <TouchableOpacity
@@ -635,19 +637,19 @@ export default function PracticeManagement() {
             </View>
 
             {topics.length === 0 ? (
-              <View className="bg-white rounded-xl p-8 items-center">
-                <Text className="text-gray-500">No topics yet</Text>
+              <View className="bg-white dark:bg-dark-surface rounded-xl p-8 items-center">
+                <Text className="text-gray-500 dark:text-gray-400 dark:text-gray-400">No topics yet</Text>
               </View>
             ) : (
               topics.map((topic) => {
                 const badge = getLockBadge(topic.lockType);
                 return (
-                  <View key={topic.id} className="bg-white rounded-xl p-4 mb-3 border border-gray-200">
+                  <View key={topic.id} className="bg-white dark:bg-dark-surface rounded-xl p-4 mb-3 border border-gray-200 dark:border-dark-border">
                     <View className="flex-row items-center mb-2">
                       <Text className="text-3xl mr-3">{topic.symbol}</Text>
                       <View className="flex-1">
-                        <Text className="text-lg font-bold text-gray-800">{topic.name}</Text>
-                        <Text className="text-sm text-gray-500">Order: {topic.order}</Text>
+                        <Text className="text-lg font-bold text-gray-800 dark:text-gray-100 dark:text-gray-100">{topic.name}</Text>
+                        <Text className="text-sm text-gray-500 dark:text-gray-400 dark:text-gray-400">Order: {topic.order}</Text>
                       </View>
                       <View className="items-end gap-1">
                         <View className={`px-3 py-1 rounded-full ${badge.bg}`}>
@@ -686,20 +688,21 @@ export default function PracticeManagement() {
         {activeTab === "questions" && (
           <View>
             <View className="mb-4">
-              <Text className="text-sm font-semibold text-gray-700 mb-2">Select Topic:</Text>
-              <View className="bg-white rounded-lg border border-gray-300">
+              <Text className="text-sm font-semibold text-gray-700 dark:text-gray-200 mb-2">Select Topic:</Text>
+              <View className="bg-white dark:bg-dark-surface rounded-lg border border-gray-300 dark:border-dark-border">
                 <Picker
                   selectedValue={selectedTopic}
                   onValueChange={(value) => setSelectedTopic(value)}
-                  style={{ height: 50 }}
+                  style={{ height: 50, color: isDark ? "#F9FAFB" : "#000000" }}
+                  dropdownIconColor={isDark ? "#9CA3AF" : "#6B7280"}
                 >
-                  <Picker.Item label="-- Select a Topic --" value={null} />
+                  <Picker.Item label="-- Select a Topic --" value={null} style={{ color: isDark ? "#9CA3AF" : "#6B7280" }} />
                   {topics.map((topic) => (
                     <Picker.Item
                       key={topic.id}
                       label={`${topic.symbol} ${topic.name}`}
                       value={topic.id}
-                      style={{ color: "#000000" }}
+                      style={{ color: isDark ? "#F9FAFB" : "#000000" }}
                     />
                   ))}
                 </Picker>
@@ -741,15 +744,15 @@ export default function PracticeManagement() {
 
             {selectedTopic ? (
               questions.length === 0 ? (
-                <View className="bg-white rounded-xl p-8 items-center">
-                  <Text className="text-gray-500">No questions yet for this topic</Text>
+                <View className="bg-white dark:bg-dark-surface rounded-xl p-8 items-center">
+                  <Text className="text-gray-500 dark:text-gray-400 dark:text-gray-400">No questions yet for this topic</Text>
                 </View>
               ) : (
                 questions.map((q, index) => (
-                  <View key={q.id} className="bg-white rounded-xl p-4 mb-3 border border-gray-200">
+                  <View key={q.id} className="bg-white dark:bg-dark-surface rounded-xl p-4 mb-3 border border-gray-200 dark:border-dark-border">
                     <View className="flex-row justify-between items-start mb-2">
                       <View className="flex-1">
-                        <Text className="text-sm font-bold text-gray-800 mb-1">
+                        <Text className="text-sm font-bold text-gray-800 dark:text-gray-100 mb-1">
                           Q{index + 1}: {q.question}
                         </Text>
                         <Text className="text-sm text-green-600">Answer: {q.answer}</Text>
@@ -768,8 +771,8 @@ export default function PracticeManagement() {
                 ))
               )
             ) : (
-              <View className="bg-white rounded-xl p-8 items-center">
-                <Text className="text-gray-500">Please select a topic first</Text>
+              <View className="bg-white dark:bg-dark-surface rounded-xl p-8 items-center">
+                <Text className="text-gray-500 dark:text-gray-400 dark:text-gray-400">Please select a topic first</Text>
               </View>
             )}
           </View>
@@ -779,7 +782,7 @@ export default function PracticeManagement() {
         {activeTab === "timers" && (
           <View>
             <View className="flex-row justify-between items-center mb-4">
-              <Text className="text-lg font-bold text-gray-800">
+              <Text className="text-lg font-bold text-gray-800 dark:text-gray-100 dark:text-gray-100">
                 Timer Durations ({timerDurations.length})
               </Text>
               <TouchableOpacity
@@ -791,19 +794,19 @@ export default function PracticeManagement() {
             </View>
 
             {timerDurations.length === 0 ? (
-              <View className="bg-white rounded-xl p-8 items-center">
-                <Text className="text-gray-500">No timers yet</Text>
+              <View className="bg-white dark:bg-dark-surface rounded-xl p-8 items-center">
+                <Text className="text-gray-500 dark:text-gray-400 dark:text-gray-400">No timers yet</Text>
               </View>
             ) : (
               timerDurations.map((timer) => {
                 const badge = getLockBadge(timer.lockType);
                 return (
-                  <View key={timer.id} className="bg-white rounded-xl p-4 mb-3 border border-gray-200">
+                  <View key={timer.id} className="bg-white dark:bg-dark-surface rounded-xl p-4 mb-3 border border-gray-200 dark:border-dark-border">
                     <View className="flex-row items-center mb-2">
                       <Text className="text-3xl mr-3">{timer.icon || "⏱️"}</Text>
                       <View className="flex-1">
-                        <Text className="text-lg font-bold text-gray-800">{timer.label}</Text>
-                        <Text className="text-sm text-gray-500">
+                        <Text className="text-lg font-bold text-gray-800 dark:text-gray-100 dark:text-gray-100">{timer.label}</Text>
+                        <Text className="text-sm text-gray-500 dark:text-gray-400 dark:text-gray-400">
                           Duration: {timer.value} minutes
                         </Text>
                       </View>
@@ -844,7 +847,7 @@ export default function PracticeManagement() {
         {activeTab === "levels" && (
           <View>
             <View className="flex-row justify-between items-center mb-4">
-              <Text className="text-lg font-bold text-gray-800">
+              <Text className="text-lg font-bold text-gray-800 dark:text-gray-100 dark:text-gray-100">
                 Level Settings ({levelSettings.length})
               </Text>
               <TouchableOpacity
@@ -856,16 +859,16 @@ export default function PracticeManagement() {
             </View>
 
             {levelSettings.length === 0 ? (
-              <View className="bg-white rounded-xl p-8 items-center">
-                <Text className="text-gray-500">No level settings yet</Text>
+              <View className="bg-white dark:bg-dark-surface rounded-xl p-8 items-center">
+                <Text className="text-gray-500 dark:text-gray-400 dark:text-gray-400">No level settings yet</Text>
               </View>
             ) : (
               levelSettings.map((level) => (
-                <View key={level.level} className="bg-white rounded-xl p-4 mb-3 border border-gray-200">
+                <View key={level.level} className="bg-white dark:bg-dark-surface rounded-xl p-4 mb-3 border border-gray-200 dark:border-dark-border">
                   <View className="flex-row items-center mb-2">
                     <View className="flex-1">
-                      <Text className="text-lg font-bold text-gray-800">Level {level.level}</Text>
-                      <Text className="text-sm text-gray-500">
+                      <Text className="text-lg font-bold text-gray-800 dark:text-gray-100 dark:text-gray-100">Level {level.level}</Text>
+                      <Text className="text-sm text-gray-500 dark:text-gray-400 dark:text-gray-400">
                         Questions per level: {level.questionsPerLevel}
                       </Text>
                     </View>
@@ -905,65 +908,65 @@ export default function PracticeManagement() {
       >
         <View className="flex-1 bg-black/50 justify-center items-center px-6">
           <ScrollView style={{ width: "100%" }} contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }}>
-            <View className="bg-white rounded-2xl p-6 w-full">
-              <Text className="text-2xl font-bold text-gray-800 mb-4">
+            <View className="bg-white dark:bg-dark-surface rounded-2xl p-6 w-full">
+              <Text className="text-2xl font-bold text-gray-800 dark:text-gray-100 mb-4">
                 {editingTopic ? "Edit Topic" : "Add Topic"}
               </Text>
 
-              <Text className="text-sm font-semibold text-gray-600 mb-1">Topic Name</Text>
+              <Text className="text-sm font-semibold text-gray-600 dark:text-gray-300 mb-1">Topic Name</Text>
               <TextInput
                 placeholderTextColor="#6B7280"
                 value={topicName}
                 onChangeText={setTopicName}
                 placeholder="e.g., Addition"
-                className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
+                className="bg-gray-100 dark:bg-gray-700 rounded-lg px-4 py-3 mb-3" style={{ color: isDark ? "#F9FAFB" : "#000000" }}
               />
 
-              <Text className="text-sm font-semibold text-gray-600 mb-1">Symbol / Icon</Text>
+              <Text className="text-sm font-semibold text-gray-600 dark:text-gray-300 mb-1">Symbol / Icon</Text>
               <TextInput
                 placeholderTextColor="#6B7280"
                 value={topicSymbol}
                 onChangeText={setTopicSymbol}
                 placeholder="e.g., +"
-                className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
+                className="bg-gray-100 dark:bg-gray-700 rounded-lg px-4 py-3 mb-3" style={{ color: isDark ? "#F9FAFB" : "#000000" }}
               />
 
-              <Text className="text-sm font-semibold text-gray-600 mb-1">Order</Text>
+              <Text className="text-sm font-semibold text-gray-600 dark:text-gray-300 mb-1">Order</Text>
               <TextInput
                 placeholderTextColor="#6B7280"
                 value={topicOrder}
                 onChangeText={setTopicOrder}
                 placeholder="e.g., 1"
                 keyboardType="numeric"
-                className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
+                className="bg-gray-100 dark:bg-gray-700 rounded-lg px-4 py-3 mb-3" style={{ color: isDark ? "#F9FAFB" : "#000000" }}
               />
 
-              <Text className="text-sm font-semibold text-gray-600 mb-1">Lock Type</Text>
-              <View className="bg-gray-100 rounded-lg mb-3">
+              <Text className="text-sm font-semibold text-gray-600 dark:text-gray-300 mb-1">Lock Type</Text>
+              <View className="bg-gray-100 dark:bg-gray-700 rounded-lg mb-3">
                 <Picker
                   selectedValue={topicLockType}
                   onValueChange={(value) =>
                     setTopicLockType(value as "free" | "ad" | "subscription")
                   }
-                  style={{ height: 50,color: "#000000" }}
+                  style={{ height: 50, color: isDark ? "#F9FAFB" : "#000000" }}
                 >
-                  <Picker.Item label="✅ Free" value="free" />
-                  <Picker.Item label="📺 Watch Ad" value="ad" />
-                  <Picker.Item label="👑 Subscription" value="subscription" />
+                  <Picker.Item label="✅ Free" value="free" style={{ color: isDark ? "#F9FAFB" : "#000000" }} />
+                  <Picker.Item label="📺 Watch Ad" value="ad" style={{ color: isDark ? "#F9FAFB" : "#000000" }} />
+                  <Picker.Item label="👑 Subscription" value="subscription" style={{ color: isDark ? "#F9FAFB" : "#000000" }} />
                 </Picker>
               </View>
 
-              <Text className="text-sm font-semibold text-gray-600 mb-1">Lock Icon (emoji)</Text>
+              <Text className="text-sm font-semibold text-gray-600 dark:text-gray-300 mb-1">Lock Icon (emoji)</Text>
               <TextInput
                 placeholderTextColor="#6B7280"
                 value={topicLockIcon}
                 onChangeText={setTopicLockIcon}
                 placeholder="e.g., 🔒"
-                className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
+                className="bg-gray-100 dark:bg-gray-700 rounded-lg px-4 py-3 mb-3" style={{ color: isDark ? "#F9FAFB" : "#000000" }}
               />
 
               <View className="flex-row items-center justify-between mb-5">
-                <Text className="text-sm font-semibold text-gray-700">Enabled</Text>
+                <Text className="text-sm font-semibold text-gray-700 dark:text-gray-200">Enabled</Text>
                 <Switch
                   value={topicEnabled}
                   onValueChange={setTopicEnabled}
@@ -998,56 +1001,56 @@ export default function PracticeManagement() {
         onRequestClose={() => setShowTimerModal(false)}
       >
         <View className="flex-1 bg-black/50 justify-center items-center px-6">
-          <View className="bg-white rounded-2xl p-6 w-full">
-            <Text className="text-2xl font-bold text-gray-800 mb-4">
+          <View className="bg-white dark:bg-dark-surface rounded-2xl p-6 w-full">
+            <Text className="text-2xl font-bold text-gray-800 dark:text-gray-100 mb-4">
               {editingTimer ? "Edit Timer" : "Add Timer"}
             </Text>
 
-            <Text className="text-sm font-semibold text-gray-600 mb-1">Duration (minutes)</Text>
+            <Text className="text-sm font-semibold text-gray-600 dark:text-gray-300 mb-1">Duration (minutes)</Text>
             <TextInput
               value={timerValue}
               onChangeText={setTimerValue}
               placeholder="e.g., 10"
               placeholderTextColor="#6B7280"
               keyboardType="numeric"
-              className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
+              className="bg-gray-100 dark:bg-gray-700 rounded-lg px-4 py-3 mb-3" style={{ color: isDark ? "#F9FAFB" : "#000000" }}
             />
 
-            <Text className="text-sm font-semibold text-gray-600 mb-1">Label</Text>
+            <Text className="text-sm font-semibold text-gray-600 dark:text-gray-300 mb-1">Label</Text>
             <TextInput
               value={timerLabel}
               onChangeText={setTimerLabel}
               placeholder="e.g., 10 Min"
               placeholderTextColor="#6B7280"
-              className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
+              className="bg-gray-100 dark:bg-gray-700 rounded-lg px-4 py-3 mb-3" style={{ color: isDark ? "#F9FAFB" : "#000000" }}
             />
 
-            <Text className="text-sm font-semibold text-gray-600 mb-1">Lock Type</Text>
-            <View className="bg-gray-100 rounded-lg mb-3">
+            <Text className="text-sm font-semibold text-gray-600 dark:text-gray-300 mb-1">Lock Type</Text>
+            <View className="bg-gray-100 dark:bg-gray-700 rounded-lg mb-3">
               <Picker
                 selectedValue={timerLockType}
                 onValueChange={(value) =>
                   setTimerLockType(value as "free" | "ad" | "premium")
                 }
-                style={{ height: 50 ,color: "#000000"}}
+                style={{ height: 50, color: isDark ? "#F9FAFB" : "#000000" }}
               >
-                <Picker.Item label="✅ Free" value="free" />
-                <Picker.Item label="📺 Watch Ad" value="ad" />
-                <Picker.Item label="👑 Premium" value="premium" />
+                <Picker.Item label="✅ Free" value="free" style={{ color: isDark ? "#F9FAFB" : "#000000" }} />
+                <Picker.Item label="📺 Watch Ad" value="ad" style={{ color: isDark ? "#F9FAFB" : "#000000" }} />
+                <Picker.Item label="👑 Premium" value="premium" style={{ color: isDark ? "#F9FAFB" : "#000000" }} />
               </Picker>
             </View>
 
-            <Text className="text-sm font-semibold text-gray-600 mb-1">Icon (emoji)</Text>
+            <Text className="text-sm font-semibold text-gray-600 dark:text-gray-300 mb-1">Icon (emoji)</Text>
             <TextInput
               value={timerIcon}
               onChangeText={setTimerIcon}
               placeholder="e.g., ⏱️"
               placeholderTextColor="#6B7280"
-              className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
+              className="bg-gray-100 dark:bg-gray-700 rounded-lg px-4 py-3 mb-3" style={{ color: isDark ? "#F9FAFB" : "#000000" }}
             />
 
             <View className="flex-row items-center justify-between mb-5">
-              <Text className="text-sm font-semibold text-gray-700">Enabled</Text>
+              <Text className="text-sm font-semibold text-gray-700 dark:text-gray-200">Enabled</Text>
               <Switch
                 value={timerEnabled}
                 onValueChange={setTimerEnabled}
@@ -1081,33 +1084,33 @@ export default function PracticeManagement() {
         onRequestClose={() => setShowLevelSettingsModal(false)}
       >
         <View className="flex-1 bg-black/50 justify-center items-center px-6">
-          <View className="bg-white rounded-2xl p-6 w-full">
-            <Text className="text-2xl font-bold text-gray-800 mb-4">
+          <View className="bg-white dark:bg-dark-surface rounded-2xl p-6 w-full">
+            <Text className="text-2xl font-bold text-gray-800 dark:text-gray-100 mb-4">
               {editingLevel ? "Edit Level" : "Add Level"}
             </Text>
 
-            <Text className="text-sm font-semibold text-gray-600 mb-1">Level Number</Text>
+            <Text className="text-sm font-semibold text-gray-600 dark:text-gray-300 mb-1">Level Number</Text>
             <TextInput
               value={levelNumber}
               onChangeText={setLevelNumber}
               placeholder="e.g., 1"
               placeholderTextColor="#6B7280"
               keyboardType="numeric"
-              className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
+              className="bg-gray-100 dark:bg-gray-700 rounded-lg px-4 py-3 mb-3" style={{ color: isDark ? "#F9FAFB" : "#000000" }}
             />
 
-            <Text className="text-sm font-semibold text-gray-600 mb-1">Questions Per Level</Text>
+            <Text className="text-sm font-semibold text-gray-600 dark:text-gray-300 mb-1">Questions Per Level</Text>
             <TextInput
               value={levelQuestionsCount}
               onChangeText={setLevelQuestionsCount}
               placeholder="e.g., 10"
               placeholderTextColor="#6B7280"
               keyboardType="numeric"
-              className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
+              className="bg-gray-100 dark:bg-gray-700 rounded-lg px-4 py-3 mb-3" style={{ color: isDark ? "#F9FAFB" : "#000000" }}
             />
 
             <View className="flex-row items-center justify-between mb-5">
-              <Text className="text-sm font-semibold text-gray-700">Enabled</Text>
+              <Text className="text-sm font-semibold text-gray-700 dark:text-gray-200">Enabled</Text>
               <Switch
                 value={levelEnabled}
                 onValueChange={setLevelEnabled}
@@ -1141,32 +1144,32 @@ export default function PracticeManagement() {
         onRequestClose={() => setShowQuestionModal(false)}
       >
         <View className="flex-1 bg-black/50 justify-center items-center px-6">
-          <View className="bg-white rounded-2xl p-6 w-full">
-            <Text className="text-2xl font-bold text-gray-800 mb-4">Add Question</Text>
+          <View className="bg-white dark:bg-dark-surface rounded-2xl p-6 w-full">
+            <Text className="text-2xl font-bold text-gray-800 dark:text-gray-100 mb-4">Add Question</Text>
 
-            <Text className="text-sm font-semibold text-gray-600 mb-1">Question</Text>
+            <Text className="text-sm font-semibold text-gray-600 dark:text-gray-300 mb-1">Question</Text>
             <TextInput
               value={questionText}
               onChangeText={setQuestionText}
               placeholder="e.g., 5 + 3"
-              className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
+              className="bg-gray-100 dark:bg-gray-700 rounded-lg px-4 py-3 mb-3" style={{ color: isDark ? "#F9FAFB" : "#000000" }}
             />
 
-            <Text className="text-sm font-semibold text-gray-600 mb-1">Answer</Text>
+            <Text className="text-sm font-semibold text-gray-600 dark:text-gray-300 mb-1">Answer</Text>
             <TextInput
               value={questionAnswer}
               onChangeText={setQuestionAnswer}
               placeholder="e.g., 8"
-              className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
+              className="bg-gray-100 dark:bg-gray-700 rounded-lg px-4 py-3 mb-3" style={{ color: isDark ? "#F9FAFB" : "#000000" }}
             />
 
-            <Text className="text-sm font-semibold text-gray-600 mb-1">Level</Text>
+            <Text className="text-sm font-semibold text-gray-600 dark:text-gray-300 mb-1">Level</Text>
             <TextInput
               value={questionLevel}
               onChangeText={setQuestionLevel}
               placeholder="e.g., 1"
               keyboardType="numeric"
-              className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
+              className="bg-gray-100 dark:bg-gray-700 rounded-lg px-4 py-3 mb-3" style={{ color: isDark ? "#F9FAFB" : "#000000" }}
             />
 
             <View className="flex-row gap-3">

@@ -15,6 +15,7 @@ import {
   View,
 } from "react-native";
 import { auth, database } from "../../firebase/firebaseConfig";
+import { useTheme } from "../../contexts/ThemeContext";
 import { ReferralHandler } from "../../utils/referralsHandler";
 import {
   checkUsernameAvailability as checkUsernameAvailabilityService,
@@ -54,6 +55,7 @@ const avatarOptions = [
 
 export default function RegisterScreen() {
   const router = useRouter();
+  const { isDark } = useTheme();
   const params = useLocalSearchParams();
   const { email, isGoogleUser, displayName, userId, isReturningUser } = params;
 
@@ -419,7 +421,7 @@ export default function RegisterScreen() {
   ]);
 
   return (
-    <SafeAreaView className="flex-1 bg-white">
+    <SafeAreaView className="flex-1 bg-white dark:bg-dark-bg">
       <ScrollView
         contentContainerStyle={{
           flexGrow: 1,
@@ -427,20 +429,19 @@ export default function RegisterScreen() {
           alignItems: "center",
           paddingHorizontal: 20,
           paddingVertical: 40,
-          backgroundColor: "white",
           paddingBottom: keyboardHeight > 0 ? keyboardHeight - 30 : 30,
         }}
         keyboardShouldPersistTaps="handled"
       >
-        <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
+        <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={isDark ? "#1A1A2E" : "#ffffff"} />
 
-        <Text className="text-4xl text-black font-black text-center mb-4 font-['Poppins-Bold']">
+        <Text className="text-4xl text-black dark:text-gray-50 font-black text-center mb-4 font-['Poppins-Bold']">
           {getHeaderText()}
         </Text>
 
         {/* Avatar Selection */}
         <View className="mb-6 w-full">
-          <Text className="text-lg text-black font-semibold text-center mb-4 font-['Poppins-SemiBold']">
+          <Text className="text-lg text-black dark:text-gray-50 font-semibold text-center mb-4 font-['Poppins-SemiBold']">
             Choose your avatar
           </Text>
           <View className="flex-row flex-wrap justify-center">
@@ -450,7 +451,7 @@ export default function RegisterScreen() {
                 onPress={() => setSelectedAvatar(avatar.id)}
                 className={`m-2 p-2 rounded-full border-2 ${selectedAvatar === avatar.id
                     ? "border-primary"
-                    : "border-gray-300"
+                    : "border-gray-300 dark:border-dark-border"
                   }`}
                 activeOpacity={0.8}
               >
@@ -466,16 +467,16 @@ export default function RegisterScreen() {
 
         {/* Name Input */}
         <View className="mb-4 w-full">
-          <Text className="text-base text-black font-medium mb-2 font-['Poppins-Regular']">
+          <Text className="text-base text-black dark:text-gray-50 font-medium mb-2 font-['Poppins-Regular']">
             Name
           </Text>
           <TextInput
-            className={`bg-gray-100 text-black py-4 px-5 rounded-xl mb-4 w-full text-base font-['Poppins-Regular'] ${focusField === "fullname" ? "border-2 border-primary" : ""
+            className={`bg-gray-100 dark:bg-gray-800 text-black dark:text-gray-50 py-4 px-5 rounded-xl mb-4 w-full text-base font-['Poppins-Regular'] dark:border-dark-border ${focusField === "fullname" ? "border-2 border-primary" : ""
               }`}
             onFocus={() => setFocusField("fullname")}
             onBlur={() => setFocusField(null)}
             placeholder="Enter your full name"
-            placeholderTextColor="#6B7280"
+            placeholderTextColor={isDark ? "#9CA3AF" : "#6B7280"}
             onChangeText={setFullName}
             value={fullName}
             returnKeyType="next"
@@ -486,7 +487,7 @@ export default function RegisterScreen() {
         {/* Username Input */}
         <View className="mb-4 w-full">
           <View className="flex-row justify-between items-center mb-2">
-            <Text className="text-base text-black font-medium font-['Poppins-Regular']">
+            <Text className="text-base text-black dark:text-gray-50 font-medium font-['Poppins-Regular']">
               Username
             </Text>
             {username ? (
@@ -499,7 +500,7 @@ export default function RegisterScreen() {
             ) : null}
           </View>
           <TextInput
-            className={`bg-gray-100 text-black py-4 px-5 rounded-xl mb-4 w-full text-base font-['Poppins-Regular'] ${focusField === "username" ? "border-2 border-primary" : ""
+            className={`bg-gray-100 dark:bg-gray-800 text-black dark:text-gray-50 py-4 px-5 rounded-xl mb-4 w-full text-base font-['Poppins-Regular'] dark:border-dark-border ${focusField === "username" ? "border-2 border-primary" : ""
               }`}
             onFocus={() => setFocusField("username")}
             onBlur={() => {
@@ -507,7 +508,7 @@ export default function RegisterScreen() {
               checkUsernameAvailability();
             }}
             placeholder="Choose a username"
-            placeholderTextColor="#6B7280"
+            placeholderTextColor={isDark ? "#9CA3AF" : "#6B7280"}
             onChangeText={handleUsernameChange}
             value={username}
             returnKeyType="next"
@@ -517,11 +518,11 @@ export default function RegisterScreen() {
 
         {/* Phone Input */}
         <View className="mb-4 w-full">
-          <Text className="text-base text-black font-medium mb-2 font-['Poppins-Regular']">
+          <Text className="text-base text-black dark:text-gray-50 font-medium mb-2 font-['Poppins-Regular']">
             Phone
           </Text>
           <TextInput
-            className={`bg-gray-100 text-black py-4 px-5 rounded-xl mb-4 w-full text-base font-['Poppins-Regular'] ${focusField === "phonenumber" ? "border-2 border-primary" : ""
+            className={`bg-gray-100 dark:bg-gray-800 text-black dark:text-gray-50 py-4 px-5 rounded-xl mb-4 w-full text-base font-['Poppins-Regular'] dark:border-dark-border ${focusField === "phonenumber" ? "border-2 border-primary" : ""
               }`}
             onFocus={() => setFocusField("phonenumber")}
             onBlur={() => {
@@ -529,7 +530,7 @@ export default function RegisterScreen() {
               validatePhoneNumber();
             }}
             placeholder="Enter your phone number"
-            placeholderTextColor="#6B7280"
+            placeholderTextColor={isDark ? "#9CA3AF" : "#6B7280"}
             keyboardType="numeric"
             onChangeText={setPhoneNumber}
             value={phoneNumber}
@@ -545,16 +546,16 @@ export default function RegisterScreen() {
 
         {/* Referral Code Input */}
         <View className="mb-6 w-full">
-          <Text className="text-base text-black font-medium mb-2 font-['Poppins-Regular']">
+          <Text className="text-base text-black dark:text-gray-50 font-medium mb-2 font-['Poppins-Regular']">
             Referral Code (Optional)
           </Text>
           <TextInput
-            className={`bg-gray-100 text-black py-4 px-5 rounded-xl mb-4 w-full text-base font-['Poppins-Regular'] ${focusField === "refercode" ? "border-2 border-primary" : ""
+            className={`bg-gray-100 dark:bg-gray-800 text-black dark:text-gray-50 py-4 px-5 rounded-xl mb-4 w-full text-base font-['Poppins-Regular'] dark:border-dark-border ${focusField === "refercode" ? "border-2 border-primary" : ""
               }`}
             onFocus={() => setFocusField("refercode")}
             onBlur={() => setFocusField(null)}
             placeholder="Enter friend's username"
-            placeholderTextColor="#6B7280"
+            placeholderTextColor={isDark ? "#9CA3AF" : "#6B7280"}
             onChangeText={setReferralCode}
             value={referralCode}
             returnKeyType="done"

@@ -24,6 +24,7 @@ import { auth, database } from "../../firebase/firebaseConfig";
 import { useAds } from "../../utils/adContext";
 import { adService, BANNER_AD_UNIT_ID } from "../../utils/adService";
 import { checkPremiumStatus, getSubscriptionDetails } from "../../utils/subscriptionUtils";
+import { useTheme } from "../../contexts/ThemeContext";
 
 // Config
 const AD_EVERY_N_VIDEOS = 3;
@@ -69,6 +70,7 @@ interface StudyContent {
 export default function LearnScreen() {
   const router = useRouter();
   const { showAds } = useAds();
+  const { isDark } = useTheme();
   const [activeTab, setActiveTab] = useState<TabType>("notes");
 
   // Videos State
@@ -472,7 +474,7 @@ export default function LearnScreen() {
   const renderVideoContent = (item: Video) => {
     if (Platform.OS === "web" || !item.videoId) {
       return (
-        <View className="w-full aspect-video bg-gray-100 justify-center items-center rounded-xl border border-gray-200">
+        <View className="w-full aspect-video bg-gray-100 dark:bg-dark-surface justify-center items-center rounded-xl border border-gray-200 dark:border-dark-border">
           <FontAwesome name="youtube-play" size={48} color="#FF0000" />
           <Text className="text-red-500 font-medium text-base mt-2">
             {item.videoId ? "Watch on YouTube" : "No video available"}
@@ -500,13 +502,13 @@ export default function LearnScreen() {
 
     return (
       <View
-        className={`rounded-3xl p-4 mx-4 mb-4 shadow-sm border-2 ${isLocked ? "border-gray-300 bg-gray-50" : "border-orange-500 bg-white"
+        className={`rounded-3xl p-4 mx-4 mb-4 shadow-sm border-2 ${isLocked ? "border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-dark-surface" : "border-orange-500 bg-white dark:bg-dark-surface"
           }`}
       >
         {/* Title row */}
         <View className="flex-row items-center mb-2">
           <Text
-            className={`flex-1 text-xl font-black text-center ${isLocked ? "text-gray-500" : "text-custom-purple"
+            className={`flex-1 text-xl font-black text-center ${isLocked ? "text-gray-500 dark:text-gray-400" : "text-custom-purple dark:text-gray-50"
               }`}
           >
             {item.name}
@@ -527,10 +529,10 @@ export default function LearnScreen() {
 
         {item.description && (
           <View
-            className={`rounded-2xl p-3 mb-3 border ${isLocked ? "bg-gray-100 border-gray-200" : "bg-light-orange border-orange-200"
+            className={`rounded-2xl p-3 mb-3 border ${isLocked ? "bg-gray-100 dark:bg-dark-bg border-gray-200 dark:border-dark-border" : "bg-light-orange dark:bg-dark-bg border-orange-200 dark:border-dark-border"
               }`}
           >
-            <Text className="text-gray-700 text-sm leading-5">{item.description}</Text>
+            <Text className="text-gray-700 dark:text-gray-300 text-sm leading-5">{item.description}</Text>
           </View>
         )}
 
@@ -635,7 +637,7 @@ export default function LearnScreen() {
         activeOpacity={0.85}
         disabled={isThisLoading}
         style={{ flex: 1, margin: 8 }}
-        className="bg-white rounded-3xl overflow-hidden shadow-sm"
+        className="bg-white dark:bg-dark-surface rounded-3xl overflow-hidden shadow-sm"
       >
         <View className="relative" style={{ height: 120 }}>
 
@@ -665,7 +667,7 @@ export default function LearnScreen() {
         {/* ── Label zone ── */}
         <View className="px-4 pb-4 pt-1">
           <Text
-            className={`text-base font-extrabold leading-snug ${isLocked ? "text-gray-400" : "text-gray-900"
+            className={`text-base font-extrabold leading-snug ${isLocked ? "text-gray-400" : "text-gray-900 dark:text-gray-50"
               }`}
             numberOfLines={2}
           >
@@ -723,8 +725,8 @@ export default function LearnScreen() {
   const renderStudyContentItem = ({ item }: { item: StudyContent }) => {
     if (item.type === "video" && item.videoId) {
       return (
-        <View className="bg-white rounded-2xl p-4 mx-4 mb-4 shadow-sm border border-gray-100">
-          <Text className="text-lg font-bold text-gray-800 mb-2">{item.title}</Text>
+        <View className="bg-white dark:bg-dark-surface rounded-2xl p-4 mx-4 mb-4 shadow-sm border border-gray-100 dark:border-dark-border">
+          <Text className="text-lg font-bold text-gray-800 dark:text-gray-50 mb-2">{item.title}</Text>
           <View className="w-full aspect-video overflow-hidden rounded-xl bg-black">
             <YoutubePlayer
               height={220}
@@ -740,9 +742,9 @@ export default function LearnScreen() {
     if (item.type === "excel" && item.data) {
       const isAnswerVisible = showAnswers[item.id] ?? showAllAnswers;
       return (
-        <View className="bg-white rounded-2xl p-4 mx-4 mb-4 shadow-sm border border-gray-100">
-          <Text className="text-lg font-bold text-gray-800 mb-3">{item.title}</Text>
-          <View style={{ borderWidth: 1, borderColor: '#D1D5DB', borderRadius: 8, overflow: 'hidden' }}>
+        <View className="bg-white dark:bg-dark-surface rounded-2xl p-4 mx-4 mb-4 shadow-sm border border-gray-100 dark:border-dark-border">
+          <Text className="text-lg font-bold text-gray-800 dark:text-gray-50 mb-3">{item.title}</Text>
+          <View style={{ borderWidth: 1, borderColor: isDark ? '#374151' : '#D1D5DB', borderRadius: 8, overflow: 'hidden' }}>
             {item.data.map((row, rowIndex) => (
               <View key={rowIndex} style={{ flexDirection: "row" }}>
                 {row.map((cell, cellIndex) => {
@@ -755,10 +757,12 @@ export default function LearnScreen() {
                         flex: cellIndex === 0 ? 3 : 2,
                         paddingHorizontal: 12,
                         paddingVertical: 10,
-                        backgroundColor: rowIndex === 0 ? "#FFF3E8" : "#FFFFFF",
+                        backgroundColor: rowIndex === 0
+                          ? (isDark ? "#25253A" : "#FFF3E8")
+                          : (isDark ? "#1A1A2E" : "#FFFFFF"),
                         borderRightWidth: cellIndex < row.length - 1 ? 1 : 0,
                         borderBottomWidth: rowIndex < item.data.length - 1 ? 1 : 0,
-                        borderColor: "#D1D5DB",
+                        borderColor: isDark ? "#374151" : "#D1D5DB",
                       }}
                     >
                       <Text
@@ -767,10 +771,10 @@ export default function LearnScreen() {
                           fontWeight: rowIndex === 0 ? "700" : cellIndex === 0 ? "500" : "400",
                           color:
                             rowIndex === 0
-                              ? "#92400E"
+                              ? (isDark ? "#F9FAFB" : "#92400E")
                               : cellIndex === 0
-                                ? "#000000"
-                                : "#4B5563",
+                                ? (isDark ? "#F9FAFB" : "#000000")
+                                : (isDark ? "#D1D5DB" : "#4B5563"),
                         }}
                       >
                         {shouldHide ? "•••" : String(cell ?? "")}
@@ -792,7 +796,7 @@ export default function LearnScreen() {
   const renderEmptyVideos = () => (
     <View className="flex-1 justify-center items-center px-8 py-16">
       <FontAwesome name="video-camera" size={64} color="#9CA3AF" />
-      <Text className="text-gray-600 text-lg font-semibold mt-4 text-center">
+      <Text className="text-gray-600 dark:text-gray-300 text-lg font-semibold mt-4 text-center">
         No videos found
       </Text>
       <Text className="text-gray-400 text-sm text-center mt-2">
@@ -806,7 +810,7 @@ export default function LearnScreen() {
   const renderEmptyStudy = () => (
     <View className="flex-1 justify-center items-center px-8 py-16">
       <FontAwesome name="book" size={64} color="#9CA3AF" />
-      <Text className="text-gray-600 text-lg font-semibold mt-4 text-center">
+      <Text className="text-gray-600 dark:text-gray-300 text-lg font-semibold mt-4 text-center">
         No study materials yet
       </Text>
       <Text className="text-gray-400 text-sm text-center mt-2">
@@ -818,7 +822,7 @@ export default function LearnScreen() {
   // Loading
   if (loading) {
     return (
-      <View className="flex-1 justify-center items-center bg-white">
+      <View className="flex-1 justify-center items-center bg-white dark:bg-dark-bg">
         <ActivityIndicator size="large" color="#F05A2A" />
 
       </View>
@@ -827,7 +831,7 @@ export default function LearnScreen() {
 
   // Render
   return (
-    <View className="flex-1 bg-white">
+    <View className="flex-1 bg-white dark:bg-dark-bg">
 
       {/* Header */}
       <ImageBackground
@@ -856,7 +860,7 @@ export default function LearnScreen() {
       {/* Tab Switcher */}
       <View className="flex-row px-4 py-4 gap-3">
         <TouchableOpacity
-          className={`flex-1 py-3 px-5 rounded-3xl items-center ${activeTab === "videos" ? "bg-orange-500" : "bg-light-orange"
+          className={`flex-1 py-3 px-5 rounded-3xl items-center ${activeTab === "videos" ? "bg-orange-500" : "bg-light-orange dark:bg-dark-surface"
             }`}
           onPress={() => setActiveTab("videos")}
         >
@@ -868,7 +872,7 @@ export default function LearnScreen() {
           </Text>
         </TouchableOpacity>
         <TouchableOpacity
-          className={`flex-1 py-3 px-5 rounded-3xl items-center ${activeTab === "notes" ? "bg-orange-500" : "bg-light-orange"
+          className={`flex-1 py-3 px-5 rounded-3xl items-center ${activeTab === "notes" ? "bg-orange-500" : "bg-light-orange dark:bg-dark-surface"
             }`}
           onPress={() => setActiveTab("notes")}
         >
@@ -885,11 +889,11 @@ export default function LearnScreen() {
       {activeTab === "videos" && (
         <>
           {shouldLockVideos && (
-            <View className="mx-4 mb-3 bg-orange-50 border border-orange-300 rounded-2xl p-4 flex-row items-center gap-3">
+            <View className="mx-4 mb-3 bg-orange-50 dark:bg-dark-surface border border-orange-300 dark:border-orange-500 rounded-2xl p-4 flex-row items-center gap-3">
               <FontAwesome name="lock" size={18} color="#F97316" />
               <View className="flex-1">
-                <Text className="text-orange-700 font-bold text-sm">Yearly Plan Required for Full Video Access</Text>
-                <Text className="text-orange-600 text-xs mt-0.5">
+                <Text className="text-orange-700 dark:text-orange-300 font-bold text-sm">Yearly Plan Required for Full Video Access</Text>
+                <Text className="text-orange-600 dark:text-orange-400 text-xs mt-0.5">
                   Some videos are free to watch. Full video access is included with the Yearly Premium plan only.
                 </Text>
               </View>
@@ -908,13 +912,13 @@ export default function LearnScreen() {
               <FontAwesome
                 name="search"
                 size={18}
-                color="#9CA3AF"
+                color={isDark ? "#9CA3AF" : "#9CA3AF"}
                 style={{ position: "absolute", left: 16, top: 14, zIndex: 1 }}
               />
               <TextInput
-                className="bg-white text-black py-3 pl-12 pr-4 rounded-xl text-base border border-gray-200"
+                className="bg-white dark:bg-dark-surface text-black dark:text-gray-50 py-3 pl-12 pr-4 rounded-xl text-base border border-gray-200 dark:border-dark-border"
                 placeholder="Search videos by name"
-                placeholderTextColor="#6B7280"
+                placeholderTextColor={isDark ? "#9CA3AF" : "#6B7280"}
                 value={searchQuery}
                 onChangeText={handleSearch}
               />
@@ -941,7 +945,7 @@ export default function LearnScreen() {
         (studyTopics.length === 0 ? (
           <View className="flex-1 justify-center items-center px-8 py-16">
             <FontAwesome name="book" size={64} color="#9CA3AF" />
-            <Text className="text-gray-500 text-lg font-semibold mt-4 text-center">
+            <Text className="text-gray-500 dark:text-gray-400 text-lg font-semibold mt-4 text-center">
               No topics available yet.
             </Text>
             <Text className="text-gray-400 text-sm text-center mt-2">Check back later!</Text>
@@ -960,11 +964,11 @@ export default function LearnScreen() {
             ListHeaderComponent={
               <View className="items-center mb-8 px-4">
                 <View style={{ flexDirection: 'row', alignItems: 'center', width: '100%' }}>
-                  <View style={{ flex: 1, height: 2, backgroundColor: 'black' }} />
+                  <View style={{ flex: 1, height: 2, backgroundColor: isDark ? '#374151' : 'black' }} />
                   <Text className="text-white bg-orange-500 rounded-2xl px-4 py-2 text-lg font-bold text-center mx-3">
                     Choose Topic
                   </Text>
-                  <View style={{ flex: 1, height: 2, backgroundColor: 'black' }} />
+                  <View style={{ flex: 1, height: 2, backgroundColor: isDark ? '#374151' : 'black' }} />
                 </View>
               </View>
             }
@@ -978,7 +982,7 @@ export default function LearnScreen() {
         presentationStyle="fullScreen"
         onRequestClose={handleCloseModal}
       >
-        <View className="flex-1 bg-white" style={{ paddingTop: Platform.OS === "ios" ? 50 : 28 }}>
+        <View className="flex-1 bg-white dark:bg-dark-bg" style={{ paddingTop: Platform.OS === "ios" ? 50 : 28 }}>
 
           {/* Modal Header */}
           <ImageBackground
@@ -1023,7 +1027,7 @@ export default function LearnScreen() {
           {loadingStudy ? (
             <View className="flex-1 justify-center items-center">
               <ActivityIndicator size="large" color="#F05A2A" />
-              <Text className="text-gray-500 mt-3 text-base">Opening study materials...</Text>
+              <Text className="text-gray-500 dark:text-gray-400 mt-3 text-base">Opening study materials...</Text>
             </View>
           ) : studyContents.length === 0 ? (
             renderEmptyStudy()

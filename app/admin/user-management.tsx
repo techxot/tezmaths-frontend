@@ -14,6 +14,7 @@ import {
   View,
 } from "react-native";
 import { auth, database } from "../../firebase/firebaseConfig";
+import { useTheme } from "../../contexts/ThemeContext";
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL;
 
@@ -59,6 +60,7 @@ interface PaginationMeta {
 
 export default function UserManagement() {
   const router = useRouter();
+  const { isDark } = useTheme();
   const [users, setUsers] = useState<User[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [isDownloading, setIsDownloading] = useState(false);
@@ -272,67 +274,67 @@ export default function UserManagement() {
   // ── Row renderer ─────────────────────────────────────────────────────────────
   const renderItem = useCallback(
     ({ item }: { item: User }) => (
-      <View className="bg-white p-4 rounded-xl mb-4 border border-gray-200">
+      <View className="bg-white dark:bg-dark-surface p-4 rounded-xl mb-4 border border-gray-200 dark:border-dark-border">
         {/* Name / Username */}
-        <View className="mb-3 pb-3 border-b border-gray-200">
+        <View className="mb-3 pb-3 border-b border-gray-200 dark:border-dark-border">
           <Text className="text-lg font-black text-primary mb-1">
             {item.fullName || "N/A"}
           </Text>
-          <Text className="text-gray-600 text-sm">@{item.username || "N/A"}</Text>
+          <Text className="text-gray-600 dark:text-gray-300 text-sm">@{item.username || "N/A"}</Text>
         </View>
 
         {/* Contact Info */}
         <View className="mb-3">
-          <Text className="text-gray-600 mb-1">
-            <Text className="font-bold text-black">📧 Email:</Text>{" "}
+          <Text className="text-gray-600 dark:text-gray-300 mb-1">
+            <Text className="font-bold text-black dark:text-gray-50">📧 Email:</Text>{" "}
             {item.email || "N/A"}
           </Text>
-          <Text className="text-gray-600 mb-1">
-            <Text className="font-bold text-black">📱 Phone:</Text>{" "}
+          <Text className="text-gray-600 dark:text-gray-300 mb-1">
+            <Text className="font-bold text-black dark:text-gray-50">📱 Phone:</Text>{" "}
             {item.phoneNumber || "N/A"}
           </Text>
         </View>
 
         {/* Stats */}
-        <View className="mb-3 pb-3 border-b border-gray-200">
+        <View className="mb-3 pb-3 border-b border-gray-200 dark:border-dark-border">
           <View className="flex-row justify-between mb-2">
             <View className="flex-1">
-              <Text className="text-gray-600">
-                <Text className="font-bold text-black">🏆 High Score:</Text>{" "}
+              <Text className="text-gray-600 dark:text-gray-300">
+                <Text className="font-bold text-black dark:text-gray-50">🏆 High Score:</Text>{" "}
                 {item.highScore || 0}
               </Text>
             </View>
             <View className="flex-1">
-              <Text className="text-gray-600">
-                <Text className="font-bold text-black">⭐ Total XP:</Text>{" "}
+              <Text className="text-gray-600 dark:text-gray-300">
+                <Text className="font-bold text-black dark:text-gray-50">⭐ Total XP:</Text>{" "}
                 {item.xp || item.totalPoints || 0}
               </Text>
             </View>
           </View>
           <View className="flex-row justify-between mb-2">
             <View className="flex-1">
-              <Text className="text-gray-600">
-                <Text className="font-bold text-black">💎 Points:</Text>{" "}
+              <Text className="text-gray-600 dark:text-gray-300">
+                <Text className="font-bold text-black dark:text-gray-50">💎 Points:</Text>{" "}
                 {item.points || 0}
               </Text>
             </View>
             <View className="flex-1">
-              <Text className="text-gray-600">
-                <Text className="font-bold text-black">👥 Referrals:</Text>{" "}
+              <Text className="text-gray-600 dark:text-gray-300">
+                <Text className="font-bold text-black dark:text-gray-50">👥 Referrals:</Text>{" "}
                 {item.referrals || 0}
               </Text>
             </View>
           </View>
           <View className="flex-row justify-between">
             <View className="flex-1">
-              <Text className="text-gray-600">
-                <Text className="font-bold text-black">📤 Sent:</Text>{" "}
+              <Text className="text-gray-600 dark:text-gray-300">
+                <Text className="font-bold text-black dark:text-gray-50">📤 Sent:</Text>{" "}
                 {item.referralsSent || 0}
               </Text>
             </View>
             <View className="flex-1">
-              <Text className="text-gray-600">
-                <Text className="font-bold text-black">🎮 Level:</Text>{" "}
+              <Text className="text-gray-600 dark:text-gray-300">
+                <Text className="font-bold text-black dark:text-gray-50">🎮 Level:</Text>{" "}
                 {item.currentLevel || 0}
               </Text>
             </View>
@@ -341,23 +343,23 @@ export default function UserManagement() {
 
         {/* Additional Info */}
         <View className="mb-3">
-          <Text className="text-gray-600 mb-1">
-            <Text className="font-bold text-black">🎯 Completed:</Text>{" "}
+          <Text className="text-gray-600 dark:text-gray-300 mb-1">
+            <Text className="font-bold text-black dark:text-gray-50">🎯 Completed:</Text>{" "}
             {item.completedLevels
               ? Object.values(item.completedLevels).filter(Boolean).length
               : 0}{" "}
             levels
           </Text>
-          <Text className="text-gray-600 mb-1">
-            <Text className="font-bold text-black">👤 Avatar:</Text>{" "}
+          <Text className="text-gray-600 dark:text-gray-300 mb-1">
+            <Text className="font-bold text-black dark:text-gray-50">👤 Avatar:</Text>{" "}
             {item.avatar ?? "N/A"}
           </Text>
-          <Text className="text-gray-600 mb-1">
-            <Text className="font-bold text-black">🔥 Streak:</Text>{" "}
+          <Text className="text-gray-600 dark:text-gray-300 mb-1">
+            <Text className="font-bold text-black dark:text-gray-50">🔥 Streak:</Text>{" "}
             {item.streak || 0} days
           </Text>
-          <Text className="text-gray-600 mb-1">
-            <Text className="font-bold text-black">📅 Last Played:</Text>{" "}
+          <Text className="text-gray-600 dark:text-gray-300 mb-1">
+            <Text className="font-bold text-black dark:text-gray-50">📅 Last Played:</Text>{" "}
             {item.lastCompletionDate || "Never"}
           </Text>
           {item.isPremium && (
@@ -366,8 +368,8 @@ export default function UserManagement() {
 
           {/* Contacts badge */}
           {item.contacts ? (
-            <Text className="text-gray-600 mb-1">
-              <Text className="font-bold text-black">📋 Contacts:</Text>{" "}
+            <Text className="text-gray-600 dark:text-gray-300 mb-1">
+              <Text className="font-bold text-black dark:text-gray-50">📋 Contacts:</Text>{" "}
               {item.contacts.permissionGranted
                 ? `✓ Granted (${item.contacts.totalCount ?? 0} saved)`
                 : "✗ Permission denied"}
@@ -435,39 +437,39 @@ export default function UserManagement() {
   // ── Loading state ────────────────────────────────────────────────────────────
   if (loading && users.length === 0) {
     return (
-      <View className="flex-1 bg-custom-gray justify-center items-center">
+      <View className="flex-1 bg-custom-gray dark:bg-dark-bg justify-center items-center">
         <ActivityIndicator size="large" color="#F97316" />
-        <Text className="text-gray-500 mt-3">Loading users...</Text>
+        <Text className="text-gray-500 dark:text-gray-400 mt-3">Loading users...</Text>
       </View>
     );
   }
 
   return (
-    <View className="flex-1 bg-custom-gray p-6">
-      <Text className="text-3xl font-bold text-black text-center mb-4">
+    <View className="flex-1 bg-custom-gray dark:bg-dark-bg p-6">
+      <Text className="text-3xl font-bold text-black dark:text-gray-50 text-center mb-4">
         All Users
       </Text>
 
       {/* Stats Summary */}
-      <View className="bg-white rounded-xl p-4 mb-4 border border-gray-200">
+      <View className="bg-white dark:bg-dark-surface rounded-xl p-4 mb-4 border border-gray-200 dark:border-dark-border">
         <View className="flex-row justify-around">
           <View className="items-center">
             <Text className="text-2xl font-black text-primary">
               {meta.total}
             </Text>
-            <Text className="text-gray-600 text-sm">Total Users</Text>
+            <Text className="text-gray-600 dark:text-gray-300 text-sm">Total Users</Text>
           </View>
           <View className="items-center">
             <Text className="text-2xl font-black text-primary">
               {users.length}
             </Text>
-            <Text className="text-gray-600 text-sm">Loaded</Text>
+            <Text className="text-gray-600 dark:text-gray-300 text-sm">Loaded</Text>
           </View>
           <View className="items-center">
             <Text className="text-2xl font-black text-blue-500">
               {meta.contactsOkCount ?? 0}
             </Text>
-            <Text className="text-gray-600 text-sm">Contacts OK</Text>
+            <Text className="text-gray-600 dark:text-gray-300 text-sm">Contacts OK</Text>
           </View>
         </View>
       </View>
@@ -498,9 +500,9 @@ export default function UserManagement() {
 
       {/* Search */}
       <TextInput
-        placeholderTextColor="#6B7280"
-        style={{color: "#000000"}}
-        className="bg-white border border-gray-300 rounded-lg p-3 mb-4"
+        placeholderTextColor={isDark ? "#9CA3AF" : "#6B7280"}
+        style={{color: isDark ? "#F9FAFB" : "#000000"}}
+        className="bg-white dark:bg-gray-800 border border-gray-300 dark:border-dark-border rounded-lg p-3 mb-4 dark:text-gray-50"
         placeholder="Search by name, username, email or phone"
         value={searchQuery}
         onChangeText={handleSearchChange}
@@ -519,11 +521,11 @@ export default function UserManagement() {
         contentContainerStyle={{ paddingBottom: 30 }}
         ListFooterComponent={renderFooter}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} colors={["#F97316"]} />
+          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor="#F97316" colors={["#F97316"]} progressBackgroundColor={isDark ? "#25253A" : "#ffffff"} />
         }
         ListEmptyComponent={
           <View className="items-center justify-center py-12">
-            <Text className="text-gray-500 text-lg">No users found</Text>
+            <Text className="text-gray-500 dark:text-gray-400 text-lg">No users found</Text>
             <Text className="text-gray-400 text-sm mt-2">
               Try adjusting your search query
             </Text>

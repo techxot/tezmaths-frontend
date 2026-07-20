@@ -10,6 +10,7 @@ import { adService } from "../../utils/adService";
 import * as FB from "../../utils/firebaseService";
 import { checkPremiumStatus } from "../../utils/subscriptionUtils";
 import { useAds } from "../../utils/adContext";
+import { useTheme } from "../../contexts/ThemeContext";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -37,6 +38,7 @@ const LEVELS_CACHE_DURATION = 24 * 60 * 60 * 1000;
 export default function PracticeTimeLevelSelection() {
   const router = useRouter();
   const { showAds } = useAds();
+  const { isDark } = useTheme();
   const params = useLocalSearchParams();
   const { topicId, topicName, topicSymbol } = params as {
     topicId: string;
@@ -385,8 +387,8 @@ export default function PracticeTimeLevelSelection() {
 
   if (loading) {
     return (
-      <SafeAreaView className="flex-1 bg-white">
-        <StatusBar barStyle="dark-content" />
+      <SafeAreaView className="flex-1 bg-white dark:bg-dark-bg">
+        <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />
         <View className="flex-1 items-center justify-center">
           <ActivityIndicator size="large" color="#F97316" />
         </View>
@@ -397,7 +399,7 @@ export default function PracticeTimeLevelSelection() {
   // ─── Main render ─────────────────────────────────────────────────────────────
 
   return (
-    <SafeAreaView className="flex-1 bg-white">
+    <SafeAreaView className="flex-1 bg-white dark:bg-dark-bg">
       <StatusBar barStyle="light-content" backgroundColor="#1F2937" />
 
       {/* Header */}
@@ -417,7 +419,7 @@ export default function PracticeTimeLevelSelection() {
         </View>
       </ImageBackground>
 
-      <ScrollView className="flex-1 bg-gray-50" showsVerticalScrollIndicator={false}>
+      <ScrollView className="flex-1 bg-gray-50 dark:bg-dark-bg" showsVerticalScrollIndicator={false}>
         <View className="px-6 py-8">
 
           {/* Time Selection Section */}
@@ -446,9 +448,9 @@ export default function PracticeTimeLevelSelection() {
 
             <TouchableOpacity
               onPress={() => setShowDurationModal(true)}
-              className="bg-light-orange border-2 border-orange-500 rounded-2xl px-6 py-4 flex-row items-center justify-between"
+              className="bg-light-orange dark:bg-gray-800 border-2 border-orange-500 dark:border-orange-600 rounded-2xl px-6 py-4 flex-row items-center justify-between"
             >
-              <Text className="text-custom-purple text-xl font-bold flex-1">
+              <Text className="text-custom-purple dark:text-purple-300 text-xl font-bold flex-1">
                 {selectedDurationObj?.label || `${selectedDuration} Min`}
               </Text>
               <Text className="text-gray-400 text-xl">▼</Text>
@@ -480,16 +482,16 @@ export default function PracticeTimeLevelSelection() {
 
             <TouchableOpacity
               onPress={() => setShowLevelModal(true)}
-              className="bg-light-orange border-2 border-orange-500 rounded-2xl px-6 py-4 flex-row items-center justify-between"
+              className="bg-light-orange dark:bg-gray-800 border-2 border-orange-500 dark:border-orange-600 rounded-2xl px-6 py-4 flex-row items-center justify-between"
             >
-              <Text className="text-custom-purple text-xl font-bold flex-1">
+              <Text className="text-custom-purple dark:text-purple-300 text-xl font-bold flex-1">
                 Level {selectedLevel}
               </Text>
               <Text className="text-gray-400 text-xl">▼</Text>
             </TouchableOpacity>
 
-            <View className="mt-4 bg-blue-50 border border-blue-200 rounded-xl px-4 py-3">
-              <Text className="text-center text-blue-900 text-sm font-semibold">
+            <View className="mt-4 bg-blue-50 dark:bg-blue-900/30 border border-blue-200 dark:border-blue-700 rounded-xl px-4 py-3">
+              <Text className="text-center text-blue-900 dark:text-blue-200 text-sm font-semibold">
                 {completedLevels.length} of {maxAvailableLevels} Levels Completed
               </Text>
             </View>
@@ -522,9 +524,9 @@ export default function PracticeTimeLevelSelection() {
         onRequestClose={() => setShowDurationModal(false)}
       >
         <View className="flex-1 bg-black/50 justify-end">
-          <View className="bg-white rounded-t-3xl p-6">
+          <View className="bg-white dark:bg-dark-surface rounded-t-3xl p-6">
             <View className="flex-row items-center justify-between mb-6">
-              <Text className="text-xl font-bold text-gray-800">Select Time</Text>
+              <Text className="text-xl font-bold text-gray-800 dark:text-gray-50">Select Time</Text>
               <TouchableOpacity onPress={() => setShowDurationModal(false)}>
                 <Text className="text-gray-400 text-3xl font-light">×</Text>
               </TouchableOpacity>
@@ -541,7 +543,7 @@ export default function PracticeTimeLevelSelection() {
                 return (
                   <TouchableOpacity
                     key={duration.id}
-                    className={`py-4 flex-row items-center justify-between ${index !== durations.length - 1 ? "border-b border-gray-100" : ""
+                    className={`py-4 flex-row items-center justify-between ${index !== durations.length - 1 ? "border-b border-gray-100 dark:border-dark-border" : ""
                       }`}
                     onPress={() => handleDurationSelect(duration)}
                     disabled={isAdLoading}
@@ -549,8 +551,8 @@ export default function PracticeTimeLevelSelection() {
                     <View className="flex-row items-center gap-3">
                       <Text
                         className={`text-lg font-bold ${selectedDuration === duration.value
-                          ? "text-custom-purple"
-                          : "text-gray-800"
+                          ? "text-custom-purple dark:text-purple-300"
+                          : "text-gray-800 dark:text-gray-200"
                           }`}
                       >
                         {duration.label}
@@ -604,9 +606,9 @@ export default function PracticeTimeLevelSelection() {
         onRequestClose={() => setShowLevelModal(false)}
       >
         <View className="flex-1 bg-black/50 justify-end">
-          <View className="bg-white rounded-t-3xl p-6">
+          <View className="bg-white dark:bg-dark-surface rounded-t-3xl p-6">
             <View className="flex-row items-center justify-between mb-6">
-              <Text className="text-xl font-bold text-gray-800">Select Level</Text>
+              <Text className="text-xl font-bold text-gray-800 dark:text-gray-50">Select Level</Text>
               <TouchableOpacity onPress={() => setShowLevelModal(false)}>
                 <Text className="text-gray-400 text-3xl font-light">×</Text>
               </TouchableOpacity>
@@ -621,14 +623,14 @@ export default function PracticeTimeLevelSelection() {
                   <TouchableOpacity
                     key={level}
                     className={`py-4 flex-row items-center justify-between ${index !== generateAvailableLevels().length - 1
-                      ? "border-b border-gray-100"
+                      ? "border-b border-gray-100 dark:border-dark-border"
                       : ""
                       }`}
                     onPress={() => handleLevelSelect(level)}
                   >
                     <View className="flex-row items-center gap-3">
                       <Text
-                        className={`text-lg font-bold ${selectedLevel === level ? "text-custom-purple" : "text-gray-800"
+                        className={`text-lg font-bold ${selectedLevel === level ? "text-custom-purple dark:text-purple-300" : "text-gray-800 dark:text-gray-200"
                           }`}
                       >
                         Level {level}

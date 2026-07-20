@@ -23,6 +23,7 @@ import { getRoomQuestions, safeGet } from "../../utils/firebaseService";
 import LeaveConfirmationModal from "@/components/LeaveConfirmationModal";
 import { adService } from "@/utils/adService";
 import { useAds } from "@/utils/adContext";
+import { useTheme } from "../../contexts/ThemeContext";
 
 // Type definitions
 interface Player {
@@ -89,12 +90,14 @@ const CircularProgress = ({
     strokeWidth,
     color,
     text,
+    trackColor = "#e0e0e0",
 }: {
     size: number;
     progress: number;
     strokeWidth: number;
     color: string;
     text?: string;
+    trackColor?: string;
 }) => {
     const radius = (size - strokeWidth) / 2;
     const circumference = radius * 2 * Math.PI;
@@ -104,7 +107,7 @@ const CircularProgress = ({
         <View style={{ position: "relative", width: size, height: size }}>
             <Svg width={size} height={size}>
                 <Circle
-                    stroke="#e0e0e0"
+                    stroke={trackColor}
                     fill="none"
                     cx={size / 2}
                     cy={size / 2}
@@ -152,6 +155,7 @@ const CircularProgress = ({
 export default function BattleScreen() {
     const { roomId, battleMode: paramBattleMode, isHost: paramIsHost } = useLocalSearchParams();
     const { showAds } = useAds();
+    const { isDark } = useTheme();
     const [roomData, setRoomData] = useState<RoomData | null>(null);
     const [timeLeft, setTimeLeft] = useState(15);
     const [userAnswer, setUserAnswer] = useState("");
@@ -924,7 +928,7 @@ export default function BattleScreen() {
         players.forEach((player, index) => {
             elements.push(
                 <View key={`player-${player.id}`} className="items-center">
-                    <View className="rounded-full bg-gray-300 items-center justify-center border-2 border-primary">
+                    <View className="rounded-full bg-gray-300 dark:bg-gray-600 items-center justify-center border-2 border-primary">
                         <Image
                             source={avatarImages(player.avatar)}
                             className="w-full h-full rounded-full"
@@ -932,7 +936,7 @@ export default function BattleScreen() {
                             resizeMode="cover"
                         />
                     </View>
-                    <Text className="text-xs mt-1 text-center max-w-16 text-black" numberOfLines={1}>
+                    <Text className="text-xs mt-1 text-center max-w-16 text-black dark:text-gray-50" numberOfLines={1}>
                         {player.username || player.name}
                         {player.id === userId ? " (You)" : ""}
                     </Text>
@@ -948,7 +952,7 @@ export default function BattleScreen() {
                         <Image
                             source={require("../../assets/icons/swords.png")}
                             style={{ width: 20, height: 20 }}
-                            tintColor="#F05A2A"
+                            tintColor={isDark ? "#FF8C5A" : "#F05A2A"}
                         />
                     </View>
                 );
@@ -972,7 +976,7 @@ export default function BattleScreen() {
                     Please check your internet connection and try again.
                 </Text>
                 <TouchableOpacity
-                    className="bg-white px-6 py-3 rounded-xl"
+                    className="bg-white dark:bg-dark-surface px-6 py-3 rounded-xl"
                     onPress={() => router.replace("/user/home")}
                 >
                     <Text className="text-primary font-bold">Go Back</Text>
@@ -1021,7 +1025,7 @@ export default function BattleScreen() {
                 <ActivityIndicator size="large" color="white" />
                 <Text className="text-white mt-4">Loading questions...</Text>
                 <TouchableOpacity
-                    className="mt-4 bg-white px-4 py-2 rounded"
+                    className="mt-4 bg-white dark:bg-dark-surface px-4 py-2 rounded"
                     onPress={() => router.push("/user/home")}
                 >
                     <Text className="text-primary">Go Home</Text>
@@ -1054,7 +1058,7 @@ export default function BattleScreen() {
     }
 
     return (
-        <View className="flex-1 bg-white">
+        <View className="flex-1 bg-white dark:bg-dark-bg">
             <ImageBackground
                 source={require("../../assets/gradient.jpg")}
                 style={{ overflow: "hidden", marginTop: 20 }}
@@ -1084,7 +1088,7 @@ export default function BattleScreen() {
                     </View>
                 </View>
             </ImageBackground>
-            <ScrollView className="flex-1 bg-white" keyboardShouldPersistTaps="always" bounces={false}>
+            <ScrollView className="flex-1 bg-white dark:bg-dark-bg" keyboardShouldPersistTaps="always" bounces={false}>
                 <View className="flex-1 p-2">
                     <View className="flex-row justify-between items-center mb-2">
                         <CircularProgress
@@ -1094,6 +1098,7 @@ export default function BattleScreen() {
                             }
                             strokeWidth={8}
                             color="#F97316"
+                            trackColor={isDark ? "#374151" : "#e0e0e0"}
                             text={`${roomData?.currentQuestion + 1}/${roomData?.totalQuestions
                                 }`}
                         />
@@ -1102,7 +1107,7 @@ export default function BattleScreen() {
                                 <Text className="text-primary">Time Remaining:</Text>
                                 <Text className="text-primary font-bold">{timeLeft}s</Text>
                             </View>
-                            <View className="bg-gray-300 h-4 rounded-full overflow-hidden">
+                            <View className="bg-gray-300 dark:bg-gray-700 h-4 rounded-full overflow-hidden">
                                 <View
                                     className="h-full rounded-full transition-all duration-1000"
                                     style={{
@@ -1116,18 +1121,18 @@ export default function BattleScreen() {
 
                     {renderProfileImages()}
 
-                    <View className="bg-white overflow-hidden rounded-2xl border border-black">
-                        <Text className="text-2xl font-black bg-light-orange px-2 py-6 text-custom-purple text-center">
+                    <View className="bg-white dark:bg-dark-surface overflow-hidden rounded-2xl border border-black dark:border-dark-border">
+                        <Text className="text-2xl font-black bg-light-orange dark:bg-dark-surface px-2 py-6 text-custom-purple dark:text-pink-300 text-center">
                             {currentQuestion?.question}
                         </Text>
                         <View className="p-5">
                             <TextInput
-                                className={`bg-custom-gray p-4 py-2 rounded-xl text-xl text-center text-black border ${isAnswered || timeLeft <= 0 || isProcessing ? 'opacity-50' : ''} border-gray-100`}
+                                className={`bg-custom-gray dark:bg-gray-800 p-4 py-2 rounded-xl text-xl text-center text-black dark:text-gray-50 border ${isAnswered || timeLeft <= 0 || isProcessing ? 'opacity-50' : ''} border-gray-100 dark:border-dark-border`}
                                 ref={inputRef}
                                 value={userAnswer}
                                 onChangeText={handleInputChange}
                                 placeholder="Type Your Answer"
-                                placeholderTextColor="#555"
+                                placeholderTextColor={isDark ? "#9CA3AF" : "#555"}
                                 keyboardType="numeric"
                                 editable={!isAnswered && timeLeft > 0 && !isProcessing}
                                 autoFocus={true}

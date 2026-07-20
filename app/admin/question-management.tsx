@@ -23,6 +23,7 @@ import {
 } from "react-native";
 import * as XLSX from "xlsx";
 import { auth, database } from "../../firebase/firebaseConfig";
+import { useTheme } from "../../contexts/ThemeContext";
 
 interface Question {
   questionText: string;
@@ -39,6 +40,7 @@ interface QuizConfig {
 }
 
 export default function QuestionManagement() {
+  const { isDark } = useTheme();
   const [level, setLevel] = useState("");
   const [questions, setQuestions] = useState<Question[]>([]);
   const [loading, setLoading] = useState(false);
@@ -538,10 +540,10 @@ export default function QuestionManagement() {
   const renderQuestionCard = (question: Question, index: number) => (
     <View
       key={index}
-      className="bg-white rounded-xl p-4 mb-4 border border-gray-200"
+      className="bg-white dark:bg-dark-surface rounded-xl p-4 mb-4 border border-gray-200 dark:border-dark-border"
     >
       <View className="flex-row justify-between items-center mb-3">
-        <Text className="text-base font-medium text-gray-800">
+        <Text className="text-base font-medium text-gray-800 dark:text-gray-100">
           Question {index + 1}
         </Text>
         <TouchableOpacity
@@ -554,10 +556,10 @@ export default function QuestionManagement() {
 
       <View className="space-y-3">
         <View>
-          <Text className="text-sm text-gray-600 mb-1">Question Text</Text>
+          <Text className="text-sm text-gray-600 dark:text-gray-300 mb-1">Question Text</Text>
           <TextInput
             placeholderTextColor="#6B7280"
-            className="bg-gray-50 border border-gray-200 rounded-lg p-3 text-gray-800"
+            className="bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-dark-border rounded-lg p-3 text-gray-800 dark:text-gray-100"
             placeholder="Enter your question here..."
             value={question.questionText}
             onChangeText={(text) => updateQuestion(index, "questionText", text)}
@@ -568,10 +570,10 @@ export default function QuestionManagement() {
         </View>
 
         <View>
-          <Text className="text-sm text-gray-600 mb-1">Correct Answer</Text>
+          <Text className="text-sm text-gray-600 dark:text-gray-300 mb-1">Correct Answer</Text>
           <TextInput
             placeholderTextColor="#6B7280"
-            className="bg-gray-50 border border-gray-200 rounded-lg p-3 text-gray-800"
+            className="bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-dark-border rounded-lg p-3 text-gray-800 dark:text-gray-100"
             placeholder="Enter the correct answer"
             value={question.correctAnswer}
             onChangeText={(text) =>
@@ -581,12 +583,12 @@ export default function QuestionManagement() {
         </View>
 
         <View>
-          <Text className="text-sm text-gray-600 mb-1">
+          <Text className="text-sm text-gray-600 dark:text-gray-300 mb-1">
             Explanation (Optional)
           </Text>
           <TextInput
             placeholderTextColor="#6B7280"
-            className="bg-gray-50 border border-gray-200 rounded-lg p-3 text-gray-800"
+            className="bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-dark-border rounded-lg p-3 text-gray-800 dark:text-gray-100"
             placeholder="Explain the answer..."
             value={question.explanation}
             onChangeText={(text) => updateQuestion(index, "explanation", text)}
@@ -597,12 +599,12 @@ export default function QuestionManagement() {
         </View>
 
         <View>
-          <Text className="text-sm text-gray-600 mb-1">
+          <Text className="text-sm text-gray-600 dark:text-gray-300 mb-1">
             Time Limit (seconds)
           </Text>
           <TextInput
             placeholderTextColor="#6B7280"
-            className="bg-gray-50 border border-gray-200 rounded-lg p-3 text-gray-800"
+            className="bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-dark-border rounded-lg p-3 text-gray-800 dark:text-gray-100"
             placeholder="30"
             value={question.timeLimit.toString()}
             keyboardType="numeric"
@@ -753,9 +755,9 @@ export default function QuestionManagement() {
 
   if (!currentUser) {
     return (
-      <View className="flex-1 bg-gray-50 justify-center items-center">
+      <View className="flex-1 bg-gray-50 dark:bg-dark-bg justify-center items-center">
         <ActivityIndicator size="large" color="#3B82F6" />
-        <Text className="text-gray-600 mt-4 text-base">
+        <Text className="text-gray-600 dark:text-gray-300 mt-4 text-base">
           Checking authentication...
         </Text>
       </View>
@@ -764,12 +766,12 @@ export default function QuestionManagement() {
 
   if (!isAdmin) {
     return (
-      <View className="flex-1 bg-gray-50 justify-center items-center p-6">
-        <View className="bg-white rounded-xl p-6">
+      <View className="flex-1 bg-gray-50 dark:bg-dark-bg justify-center items-center p-6">
+        <View className="bg-white dark:bg-dark-surface rounded-xl p-6">
           <Text className="text-xl font-bold text-red-500 mb-3 text-center">
             Access Denied
           </Text>
-          <Text className="text-gray-600 text-center">
+          <Text className="text-gray-600 dark:text-gray-300 text-center">
             You need admin privileges to access the question management system.
           </Text>
         </View>
@@ -778,30 +780,30 @@ export default function QuestionManagement() {
   }
 
   return (
-    <View className="flex-1 bg-gray-50">
+    <View className="flex-1 bg-gray-50 dark:bg-dark-bg">
       <ScrollView
         className="flex-1 px-4 py-4"
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#F97316" colors={["#F97316"]} progressBackgroundColor={isDark ? "#25253A" : "#ffffff"} />
         }
         showsVerticalScrollIndicator={false}
       >
         {/* Header */}
-        <View className="bg-white py-4 mb-4 rounded-xl">
-          <Text className="text-xl font-bold text-center text-gray-800">
+        <View className="bg-white dark:bg-dark-surface py-4 mb-4 rounded-xl">
+          <Text className="text-xl font-bold text-center text-gray-800 dark:text-gray-100">
             Quiz Management
           </Text>
         </View>
 
         {/* Tab Navigation */}
-        <View className="flex-row mb-4 bg-white rounded-xl p-1">
+        <View className="flex-row mb-4 bg-white dark:bg-dark-surface rounded-xl p-1">
           <TouchableOpacity
-            className={`flex-1 py-3 rounded-lg mx-1 ${activeTab === "create" ? "bg-primary" : "bg-gray-100"
+            className={`flex-1 py-3 rounded-lg mx-1 ${activeTab === "create" ? "bg-primary" : "bg-gray-100 dark:bg-gray-700"
               }`}
             onPress={() => setActiveTab("create")}
           >
             <Text
-              className={`text-center font-medium ${activeTab === "create" ? "text-white" : "text-gray-600"
+              className={`text-center font-medium ${activeTab === "create" ? "text-white" : "text-gray-600 dark:text-gray-300"
                 }`}
             >
               Create
@@ -809,12 +811,12 @@ export default function QuestionManagement() {
           </TouchableOpacity>
 
           <TouchableOpacity
-            className={`flex-1 py-3 rounded-lg mx-1 ${activeTab === "auto-generate" ? "bg-primary" : "bg-gray-100"
+            className={`flex-1 py-3 rounded-lg mx-1 ${activeTab === "auto-generate" ? "bg-primary" : "bg-gray-100 dark:bg-gray-700"
               }`}
             onPress={() => setActiveTab("auto-generate")}
           >
             <Text
-              className={`text-center font-medium ${activeTab === "auto-generate" ? "text-white" : "text-gray-600"
+              className={`text-center font-medium ${activeTab === "auto-generate" ? "text-white" : "text-gray-600 dark:text-gray-300"
                 }`}
             >
               Auto Generate
@@ -822,12 +824,12 @@ export default function QuestionManagement() {
           </TouchableOpacity>
 
           <TouchableOpacity
-            className={`flex-1 py-3 rounded-lg mx-1 ${activeTab === "existing" ? "bg-primary" : "bg-gray-100"
+            className={`flex-1 py-3 rounded-lg mx-1 ${activeTab === "existing" ? "bg-primary" : "bg-gray-100 dark:bg-gray-700"
               }`}
             onPress={() => setActiveTab("existing")}
           >
             <Text
-              className={`text-center font-medium ${activeTab === "existing" ? "text-white" : "text-gray-600"
+              className={`text-center font-medium ${activeTab === "existing" ? "text-white" : "text-gray-600 dark:text-gray-300"
                 }`}
             >
               Existing
@@ -838,36 +840,36 @@ export default function QuestionManagement() {
         {/* Create Quiz Tab */}
         {activeTab === "create" && (
           <View className="mb-8">
-            <View className="bg-white rounded-xl p-4 mb-4">
-              <Text className="text-lg font-bold text-gray-800 mb-3">
+            <View className="bg-white dark:bg-dark-surface rounded-xl p-4 mb-4">
+              <Text className="text-lg font-bold text-gray-800 dark:text-gray-100 mb-3">
                 Create New Quiz
               </Text>
 
               <View className="space-y-4">
                 {/* Level Input */}
                 <View>
-                  <Text className="text-sm text-gray-600 mb-1">Level</Text>
+                  <Text className="text-sm text-gray-600 dark:text-gray-300 mb-1">Level</Text>
                   <TextInput
                     placeholderTextColor="#6B7280"
-                    className="bg-gray-50 border border-gray-200 rounded-lg p-3 text-gray-800"
+                    className="bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-dark-border rounded-lg p-3 text-gray-800 dark:text-gray-100"
                     placeholder="Enter level"
                     value={level}
                     onChangeText={setLevel}
                     keyboardType="numeric"
                   />
-                  <Text className="text-gray-500 text-xs mt-1">
+                  <Text className="text-gray-500 dark:text-gray-400 text-xs mt-1">
                     Points per question = level value
                   </Text>
                 </View>
 
                 {/* Max Display Questions */}
                 <View>
-                  <Text className="text-sm text-gray-600 mb-1">
+                  <Text className="text-sm text-gray-600 dark:text-gray-300 mb-1">
                     Max Questions to Display
                   </Text>
                   <TextInput
                     placeholderTextColor="#6B7280"
-                    className="bg-gray-50 border border-gray-200 rounded-lg p-3 text-gray-800"
+                    className="bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-dark-border rounded-lg p-3 text-gray-800 dark:text-gray-100"
                     placeholder="Enter number (default: 20)"
                     value={maxDisplayQuestions}
                     onChangeText={setMaxDisplayQuestions}
@@ -905,7 +907,7 @@ export default function QuestionManagement() {
             {/* Questions Section */}
             <View className="mb-4">
               <View className="flex-row justify-between items-center mb-3">
-                <Text className="text-base font-medium text-gray-800">
+                <Text className="text-base font-medium text-gray-800 dark:text-gray-100">
                   Questions ({questions.length})
                 </Text>
                 <TouchableOpacity
@@ -921,8 +923,8 @@ export default function QuestionManagement() {
               )}
 
               {questions.length === 0 && (
-                <View className="bg-white rounded-xl p-5 border border-dashed border-gray-300 items-center">
-                  <Text className="text-gray-500 text-center">
+                <View className="bg-white dark:bg-dark-surface rounded-xl p-5 border border-dashed border-gray-300 dark:border-dark-border items-center">
+                  <Text className="text-gray-500 dark:text-gray-400 text-center">
                     No questions added yet
                   </Text>
                   <Text className="text-gray-400 text-xs mt-1">
@@ -934,7 +936,7 @@ export default function QuestionManagement() {
 
             {/* Import Section */}
             <View className="bg-primary/5 rounded-xl p-4 mb-4">
-              <Text className="text-xs text-gray-600 mb-2">
+              <Text className="text-xs text-gray-600 dark:text-gray-300 mb-2">
                 {instructionsText}
               </Text>
               <TouchableOpacity
@@ -967,17 +969,17 @@ export default function QuestionManagement() {
 
         {/* Auto Generate Tab */}
         {activeTab === "auto-generate" && (
-          <View className="bg-white rounded-xl p-4">
-            <Text className="text-lg font-bold text-gray-800 mb-3">
+          <View className="bg-white dark:bg-dark-surface rounded-xl p-4">
+            <Text className="text-lg font-bold text-gray-800 dark:text-gray-100 mb-3">
               Auto Generate Questions
             </Text>
 
             <View className="space-y-4">
               <View>
-                <Text className="text-sm text-gray-600 mb-1">Level</Text>
+                <Text className="text-sm text-gray-600 dark:text-gray-300 mb-1">Level</Text>
                 <TextInput
                   placeholderTextColor="#6B7280"
-                  className="bg-gray-50 border border-gray-200 rounded-lg p-3"
+                  className="bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-dark-border rounded-lg p-3"
                   placeholder="Enter level"
                   value={autoGenLevel}
                   onChangeText={setAutoGenLevel}
@@ -986,12 +988,12 @@ export default function QuestionManagement() {
               </View>
 
               <View>
-                <Text className="text-sm text-gray-600 mb-1">
+                <Text className="text-sm text-gray-600 dark:text-gray-300 mb-1">
                   Number of Questions
                 </Text>
                 <TextInput
                   placeholderTextColor="#6B7280"
-                  className="bg-gray-50 border border-gray-200 rounded-lg p-3"
+                  className="bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-dark-border rounded-lg p-3"
                   placeholder="Enter number of questions"
                   value={autoGenCount}
                   onChangeText={setAutoGenCount}
@@ -1000,12 +1002,12 @@ export default function QuestionManagement() {
               </View>
 
               <View>
-                <Text className="text-sm text-gray-600 mb-1">
+                <Text className="text-sm text-gray-600 dark:text-gray-300 mb-1">
                   Max Questions to Display
                 </Text>
                 <TextInput
                   placeholderTextColor="#6B7280"
-                  className="bg-gray-50 border border-gray-200 rounded-lg p-3"
+                  className="bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-dark-border rounded-lg p-3"
                   placeholder="Enter number (default: 20)"
                   value={autoGenMaxDisplay}
                   onChangeText={setAutoGenMaxDisplay}
@@ -1047,7 +1049,7 @@ export default function QuestionManagement() {
                 )}
               </TouchableOpacity>
 
-              <Text className="text-gray-500 text-xs mt-1">
+              <Text className="text-gray-500 dark:text-gray-400 text-xs mt-1">
                 Generates math questions (+, -, ×, ÷) with whole number results
               </Text>
             </View>
@@ -1057,7 +1059,7 @@ export default function QuestionManagement() {
         {/* Existing Quizzes Tab */}
         {activeTab === "existing" && (
           <View className="mb-8">
-            <Text className="text-base font-medium text-gray-800 mb-3">
+            <Text className="text-base font-medium text-gray-800 dark:text-gray-100 mb-3">
               Existing Quizzes ({existingQuizzes.length})
             </Text>
 
@@ -1070,47 +1072,47 @@ export default function QuestionManagement() {
             </View>
 
             {existingQuizzes.length === 0 ? (
-              <View className="bg-white rounded-xl p-5 border border-dashed border-gray-300 items-center">
-                <Text className="text-gray-500">No quizzes found</Text>
+              <View className="bg-white dark:bg-dark-surface rounded-xl p-5 border border-dashed border-gray-300 dark:border-dark-border items-center">
+                <Text className="text-gray-500 dark:text-gray-400">No quizzes found</Text>
               </View>
             ) : (
               existingQuizzes.map((quiz) => (
                 <View
                   key={quiz.id}
-                  className="bg-white rounded-xl p-4 mb-4 border border-gray-200"
+                  className="bg-white dark:bg-dark-surface rounded-xl p-4 mb-4 border border-gray-200 dark:border-dark-border"
                 >
                   <View className="flex-row justify-between items-start mb-3">
                     <View>
-                      <Text className="text-base font-medium text-gray-800">
+                      <Text className="text-base font-medium text-gray-800 dark:text-gray-100">
                         Level {quiz.level} {quiz.autoGenerated ? "(Auto)" : ""}
                       </Text>
-                      <Text className="text-gray-500 text-xs">
+                      <Text className="text-gray-500 dark:text-gray-400 text-xs">
                         Created: {new Date(quiz.createdAt).toLocaleDateString()}
                       </Text>
                     </View>
                   </View>
 
                   <View className="grid grid-cols-2 gap-2 mb-3">
-                    <View className="bg-gray-50 p-2 rounded">
-                      <Text className="text-gray-500 text-xs">
+                    <View className="bg-gray-50 dark:bg-gray-800 p-2 rounded">
+                      <Text className="text-gray-500 dark:text-gray-400 text-xs">
                         Total Points
                       </Text>
                       <Text className="font-medium text-sm">{quiz.points}</Text>
                     </View>
-                    <View className="bg-gray-50 p-2 rounded">
-                      <Text className="text-gray-500 text-xs">Questions</Text>
+                    <View className="bg-gray-50 dark:bg-gray-800 p-2 rounded">
+                      <Text className="text-gray-500 dark:text-gray-400 text-xs">Questions</Text>
                       <Text className="font-medium text-sm">
                         {quiz.questions?.length || 0}
                       </Text>
                     </View>
-                    <View className="bg-gray-50 p-2 rounded">
-                      <Text className="text-gray-500 text-xs">
+                    <View className="bg-gray-50 dark:bg-gray-800 p-2 rounded">
+                      <Text className="text-gray-500 dark:text-gray-400 text-xs">
                         Points per Q
                       </Text>
                       <Text className="font-medium text-sm">{quiz.level}</Text>
                     </View>
-                    <View className="bg-gray-50 p-2 rounded">
-                      <Text className="text-gray-500 text-xs">Max Display</Text>
+                    <View className="bg-gray-50 dark:bg-gray-800 p-2 rounded">
+                      <Text className="text-gray-500 dark:text-gray-400 text-xs">Max Display</Text>
                       <Text className="font-medium text-sm">
                         {quiz.maxDisplayQuestions || 20}
                       </Text>
@@ -1165,11 +1167,11 @@ export default function QuestionManagement() {
         onRequestClose={() => setViewQuestionsModal(false)}
       >
         <View className="flex-1 bg-black/50 justify-center p-5">
-          <View className="bg-white rounded-xl p-5 max-h-[80%]">
+          <View className="bg-white dark:bg-dark-surface rounded-xl p-5 max-h-[80%]">
             <View className="flex-row justify-between items-center mb-4">
               <Text className="text-lg font-bold">Quiz Questions</Text>
               <TouchableOpacity onPress={() => setViewQuestionsModal(false)}>
-                <Text className="text-lg text-gray-500">✕</Text>
+                <Text className="text-lg text-gray-500 dark:text-gray-400">✕</Text>
               </TouchableOpacity>
             </View>
 
@@ -1194,18 +1196,18 @@ export default function QuestionManagement() {
         onRequestClose={() => setEditMaxDisplayModal(false)}
       >
         <View className="flex-1 bg-black/50 justify-center items-center p-5">
-          <View className="bg-white rounded-xl p-5 w-full">
+          <View className="bg-white dark:bg-dark-surface rounded-xl p-5 w-full">
             <Text className="text-lg font-bold mb-4 text-center">
               Edit Max Display Questions
             </Text>
 
-            <Text className="text-sm text-gray-600 mb-2">
+            <Text className="text-sm text-gray-600 dark:text-gray-300 mb-2">
               Maximum questions to display for this quiz:
             </Text>
 
             <TextInput
               placeholderTextColor="#6B7280"
-              className="bg-gray-50 border border-gray-200 rounded-lg p-3 mb-4"
+              className="bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-dark-border rounded-lg p-3 mb-4"
               placeholder="Enter max display"
               value={newMaxDisplay}
               onChangeText={setNewMaxDisplay}
@@ -1217,7 +1219,7 @@ export default function QuestionManagement() {
                 className="bg-gray-300 py-3 px-4 rounded-lg flex-1 mr-2"
                 onPress={() => setEditMaxDisplayModal(false)}
               >
-                <Text className="text-gray-800 text-center font-medium">
+                <Text className="text-gray-800 dark:text-gray-100 text-center font-medium">
                   Cancel
                 </Text>
               </TouchableOpacity>

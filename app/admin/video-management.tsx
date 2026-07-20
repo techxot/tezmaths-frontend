@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import YoutubePlayer from "react-native-youtube-iframe";
 import { database } from "../../firebase/firebaseConfig";
+import { useTheme } from "../../contexts/ThemeContext";
 
 const MAX_CHARACTER_LIMIT = 120;
 const MESSAGE_DISPLAY_DURATION = 3000;
@@ -28,6 +29,7 @@ interface Video {
 }
 
 export default function VideoManagement() {
+  const { isDark } = useTheme();
   const [videoName, setVideoName] = useState("");
   const [description, setDescription] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
@@ -237,17 +239,17 @@ export default function VideoManagement() {
   };
 
   const renderVideoItem = ({ item }: { item: Video }) => (
-    <View className="bg-white p-4 rounded-xl mb-4 border border-gray-200">
+    <View className="bg-white dark:bg-dark-surface p-4 rounded-xl mb-4 border border-gray-200 dark:border-dark-border">
       {/* Video Header */}
       <View className="flex-row justify-between items-start mb-3">
         <View className="flex-1 pr-3">
           <Text
-            className="text-lg font-semibold text-black"
+            className="text-lg font-semibold text-black dark:text-gray-50"
             numberOfLines={2}
           >
             {item.name}
           </Text>
-          <Text className="text-sm text-gray-600 leading-5" numberOfLines={3}>
+          <Text className="text-sm text-gray-600 dark:text-gray-300 leading-5" numberOfLines={3}>
             {item.description}
           </Text>
         </View>
@@ -267,11 +269,11 @@ export default function VideoManagement() {
 
       {/* YouTube Player */}
       <View className="mb-3">
-        <Text className="text-sm font-medium text-gray-700 mb-2">
+        <Text className="text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
           Watch Video:
         </Text>
 
-        <View className="rounded-xl overflow-hidden border border-gray-200 bg-black">
+        <View className="rounded-xl overflow-hidden border border-gray-200 dark:border-dark-border bg-black">
           <YoutubePlayer
             height={200}
             play={false}
@@ -280,31 +282,31 @@ export default function VideoManagement() {
           />
         </View>
 
-        <View className="bg-primary-100 px-4 py-2 rounded-b-lg border-t border-primary-200">
-          <Text className="text-xs text-primary-600 font-medium text-center">
+        <View className="bg-light-orange dark:bg-dark-surface px-4 py-2 rounded-b-lg border-t border-orange-200 dark:border-dark-border">
+          <Text className="text-xs text-gray-600 dark:text-gray-400 font-medium text-center">
             Video plays directly in the app - Tap fullscreen for better experience
           </Text>
         </View>
       </View>
 
       {/* Video Details */}
-      <View className="bg-custom-gray p-3 rounded-lg">
+      <View className="bg-custom-gray dark:bg-gray-800 p-3 rounded-lg">
         <View className="flex-row items-center justify-between mb-2">
-          <Text className="text-xs font-medium text-gray-600 uppercase tracking-wide">
+          <Text className="text-xs font-medium text-gray-600 dark:text-gray-300 uppercase tracking-wide">
             Video Details
           </Text>
         </View>
 
         <View className="flex-row items-center mb-1">
           <FontAwesome name="play" size={12} color="#6B7280" />
-          <Text className="text-xs text-gray-600 ml-2">
+          <Text className="text-xs text-gray-600 dark:text-gray-300 ml-2">
             Video ID: {item.videoId}
           </Text>
         </View>
 
         <View className="flex-row items-center">
           <FontAwesome name="calendar" size={12} color="#6B7280" />
-          <Text className="text-xs text-gray-600 ml-2">
+          <Text className="text-xs text-gray-600 dark:text-gray-300 ml-2">
             Added: {new Date(item.timestamp).toLocaleDateString()}
           </Text>
         </View>
@@ -317,14 +319,14 @@ export default function VideoManagement() {
       )}
 
       {/* Per-video lock toggle */}
-      <View className="bg-gray-50 p-3 rounded-lg mt-3 flex-row items-center justify-between">
+      <View className="bg-gray-50 dark:bg-gray-800 p-3 rounded-lg mt-3 flex-row items-center justify-between">
         <View className="flex-row items-center">
           <FontAwesome
             name={item.locked ? "lock" : "unlock"}
             size={16}
             color={item.locked ? "#EF4444" : "#10B981"}
           />
-          <Text className="ml-2 font-semibold text-gray-700">
+          <Text className="ml-2 font-semibold text-gray-700 dark:text-gray-200">
             {item.locked ? "Locked (subscription)" : "Unlocked (free)"}
           </Text>
         </View>
@@ -340,25 +342,25 @@ export default function VideoManagement() {
   );
 
   return (
-    <View className="flex-1 bg-custom-gray">
+    <View className="flex-1 bg-custom-gray dark:bg-dark-bg">
       <ScrollView showsVerticalScrollIndicator={false} className="flex-1">
         {/* Page Header */}
         <View className="p-6">
-          <Text className="text-3xl font-bold text-black text-center mb-2">
+          <Text className="text-3xl font-bold text-black dark:text-gray-50 text-center mb-2">
             Video Management
           </Text>
-          <Text className="text-gray-600 text-center mb-8">
+          <Text className="text-gray-600 dark:text-gray-300 text-center mb-8">
             Add and manage YouTube videos with lock controls
           </Text>
         </View>
 
         {/* Global Videos Section Lock/Unlock */}
-        <View className="bg-white mx-5 p-6 rounded-2xl shadow-sm border-2 border-primary mb-6">
-          <Text className="text-xl font-semibold text-gray-700 mb-4 text-center">
+        <View className="bg-white dark:bg-dark-surface mx-5 p-6 rounded-2xl shadow-sm border-2 border-primary mb-6">
+          <Text className="text-xl font-semibold text-gray-700 dark:text-gray-200 mb-4 text-center">
             Videos Section Access Control
           </Text>
 
-          <View className="bg-gray-50 p-4 rounded-xl mb-4">
+          <View className="bg-gray-50 dark:bg-gray-800 p-4 rounded-xl mb-4">
             <View className="flex-row items-center justify-between">
               <View className="flex-1 mr-4">
                 <View className="flex-row items-center mb-2">
@@ -367,11 +369,11 @@ export default function VideoManagement() {
                     size={20}
                     color={videosSectionLocked ? "#EF4444" : "#10B981"}
                   />
-                  <Text className="ml-2 font-bold text-gray-800 text-lg">
+                  <Text className="ml-2 font-bold text-gray-800 dark:text-gray-100 text-lg">
                     Videos Section
                   </Text>
                 </View>
-                <Text className="text-sm text-gray-600">
+                <Text className="text-sm text-gray-600 dark:text-gray-300">
                   {videosSectionLocked
                     ? "🔒 All videos are locked - Users need subscription"
                     : "🔓 All videos are unlocked - Available to everyone"}
@@ -387,47 +389,47 @@ export default function VideoManagement() {
             </View>
           </View>
 
-          <View className="bg-blue-50 p-3 rounded-lg border border-blue-200">
-            <Text className="text-xs text-blue-700 text-center">
+          <View className="bg-blue-50 dark:bg-blue-900/30 p-3 rounded-lg border border-blue-200 dark:border-blue-700">
+            <Text className="text-xs text-blue-700 dark:text-blue-300 text-center">
               💡 This controls access to the entire videos section. When locked, users will need a subscription to view any videos.
             </Text>
           </View>
         </View>
 
         {/* Upload Form */}
-        <View className="bg-white mx-5 p-6 rounded-2xl shadow-sm border border-gray-200 mb-6">
-          <Text className="text-xl font-semibold text-gray-700 mb-4">
+        <View className="bg-white dark:bg-dark-surface mx-5 p-6 rounded-2xl shadow-sm border border-gray-200 dark:border-dark-border mb-6">
+          <Text className="text-xl font-semibold text-gray-700 dark:text-gray-200 mb-4">
             Add New Video
           </Text>
 
           <View className="mb-4">
-            <Text className="text-sm font-medium text-gray-700 mb-2">
+            <Text className="text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
               Video Name
             </Text>
             <TextInput
-              className="bg-white border border-gray-300 rounded-lg p-3"
+              className="bg-white dark:bg-dark-surface border border-gray-300 dark:border-dark-border rounded-lg p-3"
               placeholder="Enter video name"
               placeholderTextColor="#6B7280"
-              style={{ color: "#000000" }}
+              style={{ color: isDark ? "#F9FAFB" : "#000000" }}
               value={videoName}
               onChangeText={(text) =>
                 setVideoName(text.slice(0, MAX_CHARACTER_LIMIT))
               }
             />
-            <Text className="text-xs text-gray-600 text-right mt-1">
+            <Text className="text-xs text-gray-600 dark:text-gray-300 text-right mt-1">
               {videoName.length}/{MAX_CHARACTER_LIMIT}
             </Text>
           </View>
 
           <View className="mb-4">
-            <Text className="text-sm font-medium text-gray-700 mb-2">
+            <Text className="text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
               Description
             </Text>
             <TextInput
-              className="bg-white border border-gray-300 rounded-lg p-3 h-24"
+              className="bg-white dark:bg-dark-surface border border-gray-300 dark:border-dark-border rounded-lg p-3 h-24"
               placeholder="Enter video description"
               placeholderTextColor="#6B7280"
-              style={{ color: "#000000" }}
+              style={{ color: isDark ? "#F9FAFB" : "#000000" }}
               value={description}
               onChangeText={(text) =>
                 setDescription(text.slice(0, MAX_CHARACTER_LIMIT))
@@ -436,20 +438,20 @@ export default function VideoManagement() {
               numberOfLines={4}
               textAlignVertical="top"
             />
-            <Text className="text-xs text-gray-600 text-right mt-1">
+            <Text className="text-xs text-gray-600 dark:text-gray-300 text-right mt-1">
               {description.length}/{MAX_CHARACTER_LIMIT}
             </Text>
           </View>
 
           <View className="mb-4">
-            <Text className="text-sm font-medium text-gray-700 mb-2">
+            <Text className="text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
               YouTube URL
             </Text>
             <TextInput
-              className="bg-white border border-gray-300 rounded-lg p-3"
+              className="bg-white dark:bg-dark-surface border border-gray-300 dark:border-dark-border rounded-lg p-3"
               placeholder="https://www.youtube.com/watch?v=..."
               placeholderTextColor="#6B7280"
-              style={{ color: "#000000" }}
+              style={{ color: isDark ? "#F9FAFB" : "#000000" }}
               value={videoUrl}
               onChangeText={setVideoUrl}
               keyboardType="url"
@@ -493,7 +495,7 @@ export default function VideoManagement() {
         {/* Uploaded Videos List */}
         <View className="mx-5 mb-6">
           <View className="flex-row items-center justify-between mb-4">
-            <Text className="text-xl font-semibold text-gray-700">
+            <Text className="text-xl font-semibold text-gray-700 dark:text-gray-200">
               Uploaded Videos
             </Text>
             <View className="bg-primary px-3 py-1 rounded-full">
@@ -512,12 +514,12 @@ export default function VideoManagement() {
               showsVerticalScrollIndicator={false}
             />
           ) : (
-            <View className="bg-white p-6 rounded-2xl border border-gray-200 items-center">
+            <View className="bg-white dark:bg-dark-surface p-6 rounded-2xl border border-gray-200 dark:border-dark-border items-center">
               <FontAwesome name="video-camera" size={48} color="#D1D5DB" />
-              <Text className="text-lg font-semibold text-black mt-4 mb-2">
+              <Text className="text-lg font-semibold text-black dark:text-gray-50 mt-4 mb-2">
                 No videos yet
               </Text>
-              <Text className="text-gray-600 text-center">
+              <Text className="text-gray-600 dark:text-gray-300 text-center">
                 Upload your first YouTube video to get started
               </Text>
             </View>

@@ -19,6 +19,7 @@ import {
     View,
 } from "react-native";
 import { auth, database } from "../../firebase/firebaseConfig";
+import { useTheme } from "../../contexts/ThemeContext";
 import { ReferralHandler } from "../../utils/referralsHandler";
 import { useSimpleGoogleSignIn } from "../../utils/useGoogleSignIn";
 
@@ -27,6 +28,7 @@ const LEVEL_STORAGE_KEY = "highestLevelReached";
 
 export default function LoginScreen() {
   const router = useRouter();
+  const { isDark } = useTheme();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
@@ -308,7 +310,7 @@ export default function LoginScreen() {
   const navigateToSignup = useCallback(() => router.push("/signup"), [router]);
 
   return (
-    <SafeAreaView className="flex-1 bg-white">
+    <SafeAreaView className="flex-1 bg-white dark:bg-dark-bg">
       <ScrollView
         contentContainerStyle={{
           flexGrow: 1,
@@ -319,19 +321,19 @@ export default function LoginScreen() {
         }}
         keyboardShouldPersistTaps="handled"
       >
-        <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
-        <Text className="text-4xl text-black font-black text-center mb-10 font-['Poppins-Bold']">
+        <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={isDark ? "#1A1A2E" : "#ffffff"} />
+        <Text className="text-4xl text-black dark:text-gray-50 font-black text-center mb-10 font-['Poppins-Bold']">
           Login to Your Account
         </Text>
 
         <TextInput
-          className={`bg-gray-100 text-black py-4 px-5 rounded-xl mb-4 w-full text-base ${
+          className={`bg-gray-100 dark:bg-gray-800 text-black dark:text-gray-50 py-4 px-5 rounded-xl mb-4 w-full text-base dark:border-dark-border ${
             focusField === "email" ? "border-2 border-primary" : ""
           }`}
           onFocus={() => setFocusField("email")}
           onBlur={() => setFocusField(null)}
           placeholder="Email"
-          placeholderTextColor="#6B7280"
+          placeholderTextColor={isDark ? "#9CA3AF" : "#6B7280"}
           onChangeText={setEmail}
           value={email}
           keyboardType="email-address"
@@ -340,13 +342,13 @@ export default function LoginScreen() {
         />
 
         <TextInput
-          className={`bg-gray-100 text-black py-4 px-5 rounded-xl mb-4 w-full text-base ${
+          className={`bg-gray-100 dark:bg-gray-800 text-black dark:text-gray-50 py-4 px-5 rounded-xl mb-4 w-full text-base dark:border-dark-border ${
             focusField === "password" ? "border-2 border-primary" : ""
           }`}
           onFocus={() => setFocusField("password")}
           onBlur={() => setFocusField(null)}
           placeholder="Password"
-          placeholderTextColor="#6B7280"
+          placeholderTextColor={isDark ? "#9CA3AF" : "#6B7280"}
           onChangeText={setPassword}
           value={password}
           secureTextEntry
@@ -376,7 +378,7 @@ export default function LoginScreen() {
         >
           <Text
             className={`text-base text-center ${
-              isResettingPassword ? "text-purple-400" : "text-custom-purple"
+              isResettingPassword ? "text-purple-400" : isDark ? "text-purple-300" : "text-custom-purple"
             }`}
           >
             {isResettingPassword
@@ -386,7 +388,7 @@ export default function LoginScreen() {
         </TouchableOpacity>
 
         <View className="flex-row mb-5 items-center">
-          <Text className="text-black text-base font-bold">
+          <Text className="text-black dark:text-gray-50 text-base font-bold">
             Don't have an account?
           </Text>
           <TouchableOpacity onPress={navigateToSignup}>
@@ -394,12 +396,12 @@ export default function LoginScreen() {
           </TouchableOpacity>
         </View>
 
-        <Text className="text-black text-sm font-black mb-4 text-center">
+        <Text className="text-black dark:text-gray-300 text-sm font-black mb-4 text-center">
           OR
         </Text>
 
         <TouchableOpacity
-          className="bg-white border border-black py-2 px-8 rounded-full"
+          className="bg-white dark:bg-dark-surface border border-black dark:border-dark-border py-2 px-8 rounded-full"
           style={{ opacity: !isReady || isLoading ? 0.5 : 1 }}
           onPress={handleGoogleSignIn}
           disabled={!isReady || isLoading}
@@ -409,7 +411,7 @@ export default function LoginScreen() {
               source={require("../../assets/icons/google.png")}
               style={{ width: 18, height: 18 }}
             />
-            <Text className="text-black text-lg font-bold">
+            <Text className="text-black dark:text-gray-50 text-lg font-bold">
               {isLoading ? "Signing in..." : "Sign in with Google"}
             </Text>
           </View>

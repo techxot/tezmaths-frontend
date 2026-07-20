@@ -63,7 +63,6 @@
       "iosDisplayInForeground": true
     },
     "plugins": [
-      "./plugins/withForceLightMode",
       "./plugins/withAsyncStorageSize",
       "expo-router",
       "expo-dev-client",

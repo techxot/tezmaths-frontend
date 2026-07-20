@@ -16,12 +16,14 @@ import {
 } from "react-native";
 import SoundManager from "../../components/soundManager";
 import { auth, database } from "../../firebase/firebaseConfig";
+import { useTheme } from "../../contexts/ThemeContext";
 
 const LEVELS_CACHE_KEY = "availableQuizLevels";
 const LEVELS_CACHE_TTL = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 export default function LevelSelect() {
   const router = useRouter();
+  useTheme(); // Ensure ThemeContext is active for dark: class support
 
   // State variables
   const [currentLevel, setCurrentLevel] = useState(1);
@@ -44,10 +46,10 @@ export default function LevelSelect() {
             style={{ width: 40, height: 40 }}
             tintColor="#FF6B35"
           />
-          <Text className="text-xl font-bold text-black mt-2">
+          <Text className="text-xl font-bold text-black dark:text-gray-50 mt-2">
             Opening Levels...
           </Text>
-          <Text className="text-sm text-gray-600 mt-1">
+          <Text className="text-sm text-gray-600 dark:text-gray-300 mt-1">
             Preparing your math adventure
           </Text>
         </View>
@@ -319,8 +321,8 @@ export default function LevelSelect() {
   // Show loading screen while fetching data
   if (isLoading) {
     return (
-      <SafeAreaView className="flex-1 bg-white">
-        <View className="flex-1 bg-white">
+      <SafeAreaView className="flex-1 bg-white dark:bg-dark-bg">
+        <View className="flex-1 bg-white dark:bg-dark-bg">
           <ImageBackground
             source={require("../../assets/gradient.jpg")}
             style={{ overflow: "hidden", marginTop: 20 }}
@@ -348,8 +350,8 @@ export default function LevelSelect() {
   }
 
   return (
-    <SafeAreaView className="flex-1 bg-white">
-      <View className="flex-1 bg-white">
+    <SafeAreaView className="flex-1 bg-white dark:bg-dark-bg">
+      <View className="flex-1 bg-white dark:bg-dark-bg">
         <ImageBackground
           source={require("../../assets/gradient.jpg")}
           style={{ overflow: "hidden", marginTop: 20 }}
@@ -367,7 +369,7 @@ export default function LevelSelect() {
         </ImageBackground>
         <ScrollView className="flex-1" showsVerticalScrollIndicator={false}>
           <View className="relative py-12">
-            <View className="absolute w-2 left-1/2 top-12 -translate-x-0.5 bg-black h-full"></View>
+            <View className="absolute w-2 left-1/2 top-12 -translate-x-0.5 bg-black dark:bg-gray-600 h-full"></View>
 
             {/* Continue Button */}
             <View className="px-6 mb-8">
@@ -384,8 +386,8 @@ export default function LevelSelect() {
 
             {/* Select Level Section */}
             <View className="items-center mb-8">
-              <View className="border-4 border-black rounded-full w-40 h-40 justify-center items-center bg-white">
-                <Text className="text-white bg-black rounded-xl px-4 py-2 text-lg font-bold text-center">
+              <View className="border-4 border-black dark:border-dark-border rounded-full w-40 h-40 justify-center items-center bg-white dark:bg-dark-surface">
+                <Text className="text-white bg-black dark:bg-gray-700 rounded-xl px-4 py-2 text-lg font-bold text-center">
                   Select Level
                 </Text>
               </View>
@@ -407,7 +409,7 @@ export default function LevelSelect() {
                           ? "bg-primary"
                           : isUnlocked
                             ? "bg-primary"
-                            : "bg-gray-300"
+                            : "bg-gray-300 dark:bg-gray-600"
                         }`}
                       onPress={() => isUnlocked && handleLevelSelect(level)}
                       disabled={
@@ -419,7 +421,7 @@ export default function LevelSelect() {
                       <Text
                         className={`text-2xl font-bold ${isUnlocked || isCompleted || isCurrent
                           ? "text-white"
-                          : "text-gray-500"
+                          : "text-gray-500 dark:text-gray-400"
                           }`}
                       >
                         {level}

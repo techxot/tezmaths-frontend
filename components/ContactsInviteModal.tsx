@@ -16,6 +16,7 @@ import {
   inviteViaWhatsApp,
   inviteViaSMS,
 } from '../utils/useContacts';
+import { useTheme } from '../contexts/ThemeContext';
 
 interface Contact {
   id: string;
@@ -72,7 +73,7 @@ const ContactRow = React.memo(({
   };
 
   return (
-    <View className="flex-row items-center px-4 py-3 border-b border-gray-100">
+    <View className="flex-row items-center px-4 py-3 border-b border-gray-100 dark:border-dark-border">
       {/* Avatar */}
       <View
         className="w-11 h-11 rounded-full justify-center items-center mr-3"
@@ -85,16 +86,16 @@ const ContactRow = React.memo(({
 
       {/* Name & phone */}
       <View className="flex-1">
-        <Text className="text-gray-900 font-semibold text-base" numberOfLines={1}>
+        <Text className="text-gray-900 dark:text-gray-50 font-semibold text-base" numberOfLines={1}>
           {contact.name}
         </Text>
-        <Text className="text-gray-500 text-sm">{contact.phone}</Text>
+        <Text className="text-gray-500 dark:text-gray-400 text-sm">{contact.phone}</Text>
       </View>
 
       {/* Action buttons */}
       {invited ? (
-        <View className="bg-green-100 px-3 py-1.5 rounded-full">
-          <Text className="text-green-700 text-xs font-semibold">Invited ✓</Text>
+        <View className="bg-green-100 dark:bg-green-900 px-3 py-1.5 rounded-full">
+          <Text className="text-green-700 dark:text-green-300 text-xs font-semibold">Invited ✓</Text>
         </View>
       ) : (
         <View className="flex-row gap-2">
@@ -129,6 +130,7 @@ export default function ContactsInviteModal({
   const [permissionDenied, setPermissionDenied] = useState(false);
   const [invitedIds, setInvitedIds] = useState<Set<string>>(new Set());
   const [copied, setCopied] = useState(false);
+  const { isDark } = useTheme();
 
   // Load contacts when modal opens
   const loadContacts = useCallback(async () => {
@@ -177,21 +179,21 @@ export default function ContactsInviteModal({
       presentationStyle="pageSheet"
       onRequestClose={onClose}
     >
-      <View className="flex-1 bg-white">
+      <View className="flex-1 bg-white dark:bg-dark-bg">
 
         {/* Header */}
-        <View className="flex-row items-center justify-between px-4 py-4 border-b border-gray-200">
+        <View className="flex-row items-center justify-between px-4 py-4 border-b border-gray-200 dark:border-dark-border">
           <TouchableOpacity onPress={onClose}>
             <Text className="text-primary font-semibold text-base">Cancel</Text>
           </TouchableOpacity>
-          <Text className="text-gray-900 text-lg font-black">Invite Friends</Text>
+          <Text className="text-gray-900 dark:text-gray-50 text-lg font-black">Invite Friends</Text>
           <View style={{ width: 60 }} />
         </View>
 
         {/* Referral code banner */}
-        <View className="mx-4 mt-4 bg-orange-50 border border-orange-200 rounded-xl p-3 flex-row items-center justify-between">
+        <View className="mx-4 mt-4 bg-orange-50 dark:bg-dark-surface border border-orange-200 dark:border-dark-border rounded-xl p-3 flex-row items-center justify-between">
           <View>
-            <Text className="text-gray-500 text-xs">Your referral code</Text>
+            <Text className="text-gray-500 dark:text-gray-400 text-xs">Your referral code</Text>
             <Text className="text-primary font-black text-lg tracking-wider">
               {referralCode.toUpperCase()}
             </Text>
@@ -208,8 +210,8 @@ export default function ContactsInviteModal({
 
         {/* Stats row */}
         {invitedIds.size > 0 && (
-          <View className="mx-4 mt-2 bg-green-50 rounded-lg p-2">
-            <Text className="text-green-700 text-center text-sm font-semibold">
+          <View className="mx-4 mt-2 bg-green-50 dark:bg-green-900/30 rounded-lg p-2">
+            <Text className="text-green-700 dark:text-green-300 text-center text-sm font-semibold">
               🎉 {invitedIds.size} friend{invitedIds.size > 1 ? 's' : ''} invited this session
             </Text>
           </View>
@@ -219,8 +221,9 @@ export default function ContactsInviteModal({
         {!permissionDenied && !loading && (
           <View className="px-4 py-3">
             <TextInput
-              className="bg-gray-100 rounded-xl px-4 py-3 text-gray-800"
+              className="bg-gray-100 dark:bg-gray-800 rounded-xl px-4 py-3 text-gray-800 dark:text-gray-50"
               placeholder="Search contacts..."
+              placeholderTextColor={isDark ? '#9CA3AF' : '#9CA3AF'}
               value={search}
               onChangeText={setSearch}
               clearButtonMode="while-editing"
@@ -232,15 +235,15 @@ export default function ContactsInviteModal({
         {loading ? (
           <View className="flex-1 justify-center items-center">
             <ActivityIndicator size="large" color="#F97316" />
-            <Text className="text-gray-500 mt-3">Loading contacts...</Text>
+            <Text className="text-gray-500 dark:text-gray-400 mt-3">Loading contacts...</Text>
           </View>
         ) : permissionDenied ? (
           <View className="flex-1 justify-center items-center px-8">
             <Text className="text-4xl mb-4">📵</Text>
-            <Text className="text-gray-800 font-bold text-lg text-center mb-2">
+            <Text className="text-gray-800 dark:text-gray-50 font-bold text-lg text-center mb-2">
               Contacts Access Needed
             </Text>
-            <Text className="text-gray-500 text-center mb-6">
+            <Text className="text-gray-500 dark:text-gray-400 text-center mb-6">
               Allow TezMaths to access your contacts so you can invite friends directly.
             </Text>
             <TouchableOpacity
@@ -260,11 +263,11 @@ export default function ContactsInviteModal({
           </View>
         ) : filteredContacts.length === 0 ? (
           <View className="flex-1 justify-center items-center">
-            <Text className="text-gray-400 text-base">No contacts found</Text>
+            <Text className="text-gray-400 dark:text-gray-500 text-base">No contacts found</Text>
           </View>
         ) : (
           <>
-            <Text className="px-4 pb-1 text-gray-400 text-xs">
+            <Text className="px-4 pb-1 text-gray-400 dark:text-gray-500 text-xs">
               {filteredContacts.length} contact{filteredContacts.length !== 1 ? 's' : ''}
             </Text>
             <FlatList

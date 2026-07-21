@@ -109,7 +109,7 @@ export default function RegisterScreen() {
 
         try {
           const userIdToUse = Array.isArray(userId) ? userId[0] : userId;
-          const userRef = ref(database, `users/${userIdToUse}`);
+          const userRef = ref(database, `users/${userIdToUse}/profile`);
           const snapshot = await get(userRef);
 
           if (snapshot.exists()) {
@@ -189,8 +189,8 @@ export default function RegisterScreen() {
       const userId = usernameSnap.val();
       if (!userId) return null;
 
-      // Fetch only the specific user's data
-      const userRef = ref(database, `users/${userId}`);
+      // Fetch only the specific user's stats data (for referral processing)
+      const userRef = ref(database, `users/${userId}/stats`);
       const userSnap = await get(userRef);
 
       if (!userSnap.exists()) return null;
@@ -232,7 +232,7 @@ export default function RegisterScreen() {
           typeof referrerData.xp === "number" ? referrerData.xp : 0;
         const updatedXP = currentXP + referralXP;
 
-        const referrerRef = ref(database, `users/${referrerId}`);
+        const referrerRef = ref(database, `users/${referrerId}/stats`);
         await update(referrerRef, {
           referrals: updatedReferrals,
           xp: updatedXP,
@@ -346,7 +346,7 @@ export default function RegisterScreen() {
       } else {
         // For returning users, only update XP if referral succeeded
         if (referralSuccess) {
-          const userRef = ref(database, `users/${userIdToUse}`);
+          const userRef = ref(database, `users/${userIdToUse}/stats`);
           const existingSnap = await get(userRef);
           const existingXp = existingSnap.exists() ? (existingSnap.val().xp || 0) : 0;
           registrationData.xp = existingXp + 5;
@@ -355,7 +355,7 @@ export default function RegisterScreen() {
 
       // If this is a Google user, preserve some Google-specific fields
       if (isGoogleUser === "true") {
-        const userRef = ref(database, `users/${userIdToUse}`);
+        const userRef = ref(database, `users/${userIdToUse}/profile`);
         const existingSnapshot = await get(userRef);
 
         if (existingSnapshot.exists()) {
@@ -377,9 +377,14 @@ export default function RegisterScreen() {
       await update(ref(database), registrationUpdates);
 
       // Cache the full user data (read fresh after merge)
-      const userRef = ref(database, `users/${userIdToUse}`);
-      const freshSnap = await get(userRef);
-      const fullUserData = freshSnap.exists() ? freshSnap.val() : registrationData;
+      const [profileSnap, statsSnap] = await Promise.all([
+        get(ref(database, `users/${userIdToUse}/profile`)),
+        get(ref(database, `users/${userIdToUse}/stats`)),
+      ]);
+      const fullUserData = {
+        ...(profileSnap.exists() ? profileSnap.val() : {}),
+        ...(statsSnap.exists() ? statsSnap.val() : {}),
+      };
       await AsyncStorage.setItem("userData", JSON.stringify(fullUserData));
       await AsyncStorage.setItem("lastLogin", Date.now().toString());
 

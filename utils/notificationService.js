@@ -92,7 +92,7 @@ export const registerForPushNotificationsAsync = async (userId) => {
         }
 
         // ── Step 5: Save to RTDB ─────────────────────────────────────────
-        await update(ref(database, `users/${userId}`), {
+        await update(ref(database, `users/${userId}/profile`), {
             fcmToken,
             lastTokenUpdate: Date.now(),
             platform: Platform.OS,
@@ -102,7 +102,7 @@ export const registerForPushNotificationsAsync = async (userId) => {
         set(ref(database, `fcmTokens/${userId}`), fcmToken).catch(() => {});
 
         // ── Step 6: Verify write succeeded ───────────────────────────────
-        const verifySnap = await get(ref(database, `users/${userId}/fcmToken`));
+        const verifySnap = await get(ref(database, `users/${userId}/profile/fcmToken`));
         console.log("[FCM] token saved verify:", verifySnap.exists(), verifySnap.val()?.slice(0, 20));
 
         return fcmToken;
@@ -139,7 +139,7 @@ export const setupTokenRefreshListener = (userId) => {
         }
 
         try {
-            await update(ref(database, `users/${userId}`), {
+            await update(ref(database, `users/${userId}/profile`), {
                 fcmToken: newToken,
                 lastTokenUpdate: Date.now(),
                 platform: Platform.OS,

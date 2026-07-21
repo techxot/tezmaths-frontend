@@ -6,6 +6,7 @@ import {
   push,
   ref,
   remove,
+  runTransaction,
   serverTimestamp,
   update,
 } from "firebase/database";
@@ -181,6 +182,8 @@ export default function QuestionManagement() {
         }
         if (removePromises.length > 0) {
           await Promise.all(removePromises);
+          // Decrement counter by number removed
+          runTransaction(ref(database, "_counts/quizzes"), (current) => Math.max(0, (current || 0) - removePromises.length)).catch(() => {});
         }
       }
 
@@ -210,6 +213,9 @@ export default function QuestionManagement() {
       };
 
       await push(ref(database, "quizzes"), quizData);
+
+      // Update quiz counter (avoids full node download for dashboard stats)
+      runTransaction(ref(database, "_counts/quizzes"), (current) => (current || 0) + 1).catch(() => {});
 
       Alert.alert(
         "Success",
@@ -345,6 +351,8 @@ export default function QuestionManagement() {
             try {
               const quizRef = ref(database, `quizzes/${quizId}`);
               await remove(quizRef);
+              // Update quiz counter
+              runTransaction(ref(database, "_counts/quizzes"), (current) => Math.max(0, (current || 0) - 1)).catch(() => {});
               await fetchExistingQuizzes();
               Alert.alert("Success", "Quiz deleted successfully");
             } catch (error: any) {
@@ -652,6 +660,9 @@ export default function QuestionManagement() {
       };
 
       await push(ref(database, "quizzes"), quizData);
+
+      // Update quiz counter
+      runTransaction(ref(database, "_counts/quizzes"), (current) => (current || 0) + 1).catch(() => {});
 
       Alert.alert(
         "Success",

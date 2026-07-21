@@ -24,9 +24,10 @@ export const updateUserStreak = async () => {
     try {
         const userId = await FB.getCurrentUserId();
 
-        const { data: userData, exists } = await FB.safeGet(FB.getUserRef(userId));
+        // Read stats + progress fields needed for streak calculation
+        const userData = await FB.getUserData(userId);
 
-        if (!exists) {
+        if (!userData || Object.keys(userData).length === 0) {
             return { success: false, streak: 0 };
         }
 
@@ -113,8 +114,8 @@ export const checkStreakDecay = async () => {
 
         // Only fetch from Firebase if no local cache available
         if (lastCompletionDate === null && currentStreak === 0) {
-            const { data: userData, exists } = await FB.safeGet(FB.getUserRef(userId));
-            if (!exists) {
+            const userData = await FB.getUserData(userId);
+            if (!userData || Object.keys(userData).length === 0) {
                 const result = { decayed: false, newStreak: 0 };
                 await cacheStreakResult(result);
                 return result;

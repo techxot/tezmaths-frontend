@@ -69,7 +69,7 @@ export const canPlayBattle = async (userId: string, limit?: number): Promise<boo
     const isPremium = await checkPremiumStatus(userId);
     if (isPremium) return true;
 
-    const limitRef = ref(database, `users/${userId}/dailyLimits/battle`);
+    const limitRef = ref(database, `users/${userId}/meta/dailyLimits/battle`);
     const snapshot = await get(limitRef);
 
     if (!snapshot.exists()) return true;
@@ -91,7 +91,7 @@ export const canPlayBattle = async (userId: string, limit?: number): Promise<boo
 
 export const incrementBattleCount = async (userId: string): Promise<void> => {
   try {
-    const limitRef = ref(database, `users/${userId}/dailyLimits/battle`);
+    const limitRef = ref(database, `users/${userId}/meta/dailyLimits/battle`);
     const snapshot = await get(limitRef);
 
     if (!snapshot.exists()) {
@@ -119,7 +119,7 @@ export const getRemainingBattles = async (userId: string): Promise<number> => {
     const isPremium = await checkPremiumStatus(userId);
     if (isPremium) return -1;
 
-    const limitRef = ref(database, `users/${userId}/dailyLimits/battle`);
+    const limitRef = ref(database, `users/${userId}/meta/dailyLimits/battle`);
     const snapshot = await get(limitRef);
     const limit = await getBattleLimit();
 
@@ -138,7 +138,7 @@ export const getRemainingBattles = async (userId: string): Promise<number> => {
 
 export const resetDailyLimits = async (userId: string): Promise<void> => {
   try {
-    const limitsRef = ref(database, `users/${userId}/dailyLimits`);
+    const limitsRef = ref(database, `users/${userId}/meta/dailyLimits`);
     await update(limitsRef, {
       battle: { count: 0, lastReset: Date.now() },
     });
@@ -158,7 +158,7 @@ export const getBattleStats = async (userId: string, limit?: number): Promise<{
     const isPremium = await checkPremiumStatus(userId);
     const resolvedLimit = limit ?? await getBattleLimit();
 
-    const limitRef = ref(database, `users/${userId}/dailyLimits/battle`);
+    const limitRef = ref(database, `users/${userId}/meta/dailyLimits/battle`);
     const snapshot = await get(limitRef);
 
     if (!snapshot.exists()) {

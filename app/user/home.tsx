@@ -368,8 +368,17 @@ export default function HomeScreen() {
 
   const fetchUserData = async (userId: string): Promise<Record<string, any>> => {
     try {
-      const snapshot = await get(ref(database, `users/${userId}`));
-      return snapshot.exists() ? snapshot.val() : {};
+      // Read from split subnodes and merge into flat object
+      const [profileSnap, statsSnap, progressSnap] = await Promise.all([
+        get(ref(database, `users/${userId}/profile`)),
+        get(ref(database, `users/${userId}/stats`)),
+        get(ref(database, `users/${userId}/progress`)),
+      ]);
+      return {
+        ...(profileSnap.exists() ? profileSnap.val() : {}),
+        ...(statsSnap.exists() ? statsSnap.val() : {}),
+        ...(progressSnap.exists() ? progressSnap.val() : {}),
+      };
     } catch { return {}; }
   };
 
@@ -390,7 +399,7 @@ export default function HomeScreen() {
   };
 
   const fetchCompletedQuizzes = async (userId: string) => {
-    const userRef = ref(database, `users/${userId}/completedQuizzes`);
+    const userRef = ref(database, `users/${userId}/progress/completedQuizzes`);
     const snapshot = await get(userRef);
     return snapshot.exists() ? snapshot.val() : {};
   };
@@ -712,7 +721,7 @@ export default function HomeScreen() {
         if (decayResult.decayed) {
           setUserStreak(0);
         } else {
-          const snapshot = await get(ref(database, `users/${userId}/streak`));
+          const snapshot = await get(ref(database, `users/${userId}/stats/streak`));
           if (snapshot.exists()) setUserStreak(snapshot.val() || 0);
         }
       }

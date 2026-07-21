@@ -58,8 +58,8 @@ export const getSubscriptionDetails = async (
       }
     }
 
-    // Cache miss - fetch from Firebase
-    const userRef = ref(database, `users/${userId}`);
+    // Cache miss - fetch from Firebase (subscription fields are in profile)
+    const userRef = ref(database, `users/${userId}/profile`);
     const snapshot = await get(userRef);
 
     if (!snapshot.exists()) {
@@ -147,7 +147,7 @@ export const activateSubscription = async (
     const endDate = new Date();
     endDate.setMonth(endDate.getMonth() + monthsToAdd);
 
-    const userRef = ref(database, `users/${userId}`);
+    const userRef = ref(database, `users/${userId}/profile`);
     await update(userRef, {
       isPremium: true,
       subscriptionPlan: planId,
@@ -168,7 +168,7 @@ export const activateSubscription = async (
 
 export const cancelSubscription = async (userId: string): Promise<boolean> => {
   try {
-    const userRef = ref(database, `users/${userId}`);
+    const userRef = ref(database, `users/${userId}/profile`);
     await update(userRef, {
       autoRenew: false,
       subscriptionStatus: "cancelled",

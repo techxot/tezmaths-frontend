@@ -233,12 +233,17 @@ export default function ProfileScreen() {
       const userId = auth.currentUser?.uid;
       if (!userId) { setLoading(false); return; }
 
-      const snapshot = await get(ref(database, `users/${userId}`));
-      if (snapshot.exists()) {
-        const formattedData = formatUserData(snapshot.val());
-        setUserData(formattedData);
-        await AsyncStorage.setItem("userData", JSON.stringify(formattedData));
-      }
+      const [profileSnap, statsSnap] = await Promise.all([
+        get(ref(database, `users/${userId}/profile`)),
+        get(ref(database, `users/${userId}/stats`)),
+      ]);
+      const merged = {
+        ...(profileSnap.exists() ? profileSnap.val() : {}),
+        ...(statsSnap.exists() ? statsSnap.val() : {}),
+      };
+      const formattedData = formatUserData(merged);
+      setUserData(formattedData);
+      await AsyncStorage.setItem("userData", JSON.stringify(formattedData));
       setLoading(false);
     } catch (error) {
       console.error("[PROFILE] Failed to load user data:", error);
@@ -304,10 +309,10 @@ ${shareConfig.hashtags}`;
       if (result.action === Share.sharedAction || !result.action) {
         const userId = auth.currentUser?.uid;
         if (userId) {
-          const userRef = ref(database, `users/${userId}`);
-          const snapshot = await get(userRef);
+          const userStatsRef = ref(database, `users/${userId}/stats`);
+          const snapshot = await get(userStatsRef);
           const prevCount = snapshot.exists() ? (snapshot.val().referralsSent || 0) : 0;
-          await update(userRef, { referralsSent: prevCount + 1 });
+          await update(userStatsRef, { referralsSent: prevCount + 1 });
         }
       }
     } catch (error) {
@@ -339,13 +344,21 @@ ${shareConfig.hashtags}`;
       if (userId) {
         const storedLevel = await AsyncStorage.getItem(LEVEL_STORAGE_KEY);
         const highestCompletedLevel = Number(storedLevel) || 0;
-        await update(ref(database, `users/${userId}`), {
+        await update(ref(database, `users/${userId}/stats`), {
           highestCompletedLevelCompleted: highestCompletedLevel,
         });
 
-        // Clear uid-scoped progress caches for this user
-        await AsyncStorage.removeItem(`userProgress_cache${userId}`);
-        await AsyncStorage.removeItem(`userProgress_cacheTime${userId}`);
+        // Clear uid-scoped progress caches for this user (all topics)
+        const allKeys = await AsyncStorage.getAllKeys();
+        const progressKeys = allKeys.filter(k => 
+          k.startsWith(`userProgress_cache_${userId}`) || 
+          k.startsWith(`userProgress_cacheTime_${userId}`) ||
+          k === `userProgress_cache${userId}` ||
+          k === `userProgress_cacheTime${userId}`
+        );
+        if (progressKeys.length > 0) {
+          await AsyncStorage.multiRemove(progressKeys);
+        }
 
         // Remove presence BEFORE signOut (auth is still valid here)
         try {
@@ -373,6 +386,7 @@ ${shareConfig.hashtags}`;
       try {
         const allKeys = await AsyncStorage.getAllKeys();
         const disposableKeys = allKeys.filter(k =>
+          // quizCache_level_* IS cleared on logout (user switching accounts)
           k.startsWith('quizCache_level_') ||
           k.startsWith('battleState_') ||
           k.startsWith('roomData_') ||

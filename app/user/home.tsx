@@ -174,9 +174,22 @@ export default function HomeScreen() {
     const timer = setTimeout(() => setSplashMinTimeElapsed(true), 3000);
     return () => clearTimeout(timer);
   }, []);
+
+  // Cleanup all pending timeouts on unmount
+  useEffect(() => {
+    return () => {
+      for (const id of pendingHomeTimeouts.current) {
+        clearTimeout(id);
+      }
+      pendingHomeTimeouts.current.clear();
+    };
+  }, []);
   // ─────────────────────────────────────────────────────────────────────────
 
   const lastFetchTimeRef = useRef<number>(0);
+
+  // Track pending timeouts for cleanup on unmount
+  const pendingHomeTimeouts = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
 
   // User State
   const [userName, setUserName] = useState("");
@@ -355,8 +368,17 @@ export default function HomeScreen() {
 
   const fetchUserData = async (userId: string): Promise<Record<string, any>> => {
     try {
-      const snapshot = await get(ref(database, `users/${userId}`));
-      return snapshot.exists() ? snapshot.val() : {};
+      // Read from split subnodes and merge into flat object
+      const [profileSnap, statsSnap, progressSnap] = await Promise.all([
+        get(ref(database, `users/${userId}/profile`)),
+        get(ref(database, `users/${userId}/stats`)),
+        get(ref(database, `users/${userId}/progress`)),
+      ]);
+      return {
+        ...(profileSnap.exists() ? profileSnap.val() : {}),
+        ...(statsSnap.exists() ? statsSnap.val() : {}),
+        ...(progressSnap.exists() ? progressSnap.val() : {}),
+      };
     } catch { return {}; }
   };
 
@@ -377,7 +399,7 @@ export default function HomeScreen() {
   };
 
   const fetchCompletedQuizzes = async (userId: string) => {
-    const userRef = ref(database, `users/${userId}/completedQuizzes`);
+    const userRef = ref(database, `users/${userId}/progress/completedQuizzes`);
     const snapshot = await get(userRef);
     return snapshot.exists() ? snapshot.val() : {};
   };
@@ -689,13 +711,17 @@ export default function HomeScreen() {
         setStreakPopupType("completion");
         setShowStreakPopup(true);
         await AsyncStorage.removeItem("showStreakPopup");
-        setTimeout(() => setShowStreakPopup(false), 10000);
+        const streakTimerId = setTimeout(() => {
+          pendingHomeTimeouts.current.delete(streakTimerId);
+          setShowStreakPopup(false);
+        }, 10000);
+        pendingHomeTimeouts.current.add(streakTimerId);
       } else {
         const decayResult = await checkStreakDecay();
         if (decayResult.decayed) {
           setUserStreak(0);
         } else {
-          const snapshot = await get(ref(database, `users/${userId}/streak`));
+          const snapshot = await get(ref(database, `users/${userId}/stats/streak`));
           if (snapshot.exists()) setUserStreak(snapshot.val() || 0);
         }
       }
@@ -769,7 +795,15 @@ export default function HomeScreen() {
 
   useEffect(() => {
     if (params.quizCompleted === "true") {
-      setTimeout(() => checkAndUpdateStreak(), 500);
+      const streakCheckTimer = setTimeout(() => {
+        pendingHomeTimeouts.current.delete(streakCheckTimer);
+        checkAndUpdateStreak();
+      }, 500);
+      pendingHomeTimeouts.current.add(streakCheckTimer);
+      return () => {
+        clearTimeout(streakCheckTimer);
+        pendingHomeTimeouts.current.delete(streakCheckTimer);
+      };
     }
   }, [params.quizCompleted, checkAndUpdateStreak]);
 

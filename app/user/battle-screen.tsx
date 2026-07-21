@@ -188,12 +188,27 @@ export default function BattleScreen() {
     const adNavigationStarted = useRef(false)
     const roomUnsubscribeRef = useRef<(() => void) | null>(null);
 
+    // Guard against setState after unmount
+    const isMounted = useRef(true);
+    // Track all loose setTimeout IDs for cleanup
+    const pendingTimeouts = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+
     // Simplified timer management
     const timerManager = useRef({
         mainTimer: null,
         transitionTimer: null,
         questionTimer: null,
     });
+
+    /** Safe setTimeout that auto-clears on unmount and skips callback if unmounted */
+    const safeTimeout = useCallback((callback: () => void, delay: number): ReturnType<typeof setTimeout> => {
+        const id = setTimeout(() => {
+            pendingTimeouts.current.delete(id);
+            if (isMounted.current) callback();
+        }, delay);
+        pendingTimeouts.current.add(id);
+        return id;
+    }, []);
 
     useEffect(() => {
         const checkBlockedRoom = async () => {
@@ -243,6 +258,12 @@ export default function BattleScreen() {
             clearTimeout(submitTimeoutRef.current);
             submitTimeoutRef.current = null;
         }
+
+        // Clear all tracked loose timeouts
+        for (const id of pendingTimeouts.current) {
+            clearTimeout(id);
+        }
+        pendingTimeouts.current.clear();
     }, []);
 
     const clearBattleState = useCallback(async () => {
@@ -305,6 +326,8 @@ export default function BattleScreen() {
 
         if (showAds) {
             // Free user — navigate directly, no interstitial
+            // Use raw setTimeout (not safeTimeout) because isMounted may already be false
+            // when isLeaving is set before this fires
             setTimeout(doNavigate, 100);
             return;
         }
@@ -312,23 +335,23 @@ export default function BattleScreen() {
         // Subscriber path: show interstitial, with a 5-second hard fallback
         // in case the ad service never fires onAdClosed / onAdError.
         let navigated = false;
-        const fallback = setTimeout(() => {
+        const fallback = safeTimeout(() => {
             if (!navigated) { navigated = true; doNavigate(); }
         }, 5000);
 
         try {
             await adService.showInterstitialAd({
                 onAdClosed: () => {
-                    if (!navigated) { navigated = true; clearTimeout(fallback); setTimeout(doNavigate, 400); }
+                    if (!navigated) { navigated = true; clearTimeout(fallback); pendingTimeouts.current.delete(fallback); safeTimeout(doNavigate, 400); }
                 },
                 onAdError: () => {
-                    if (!navigated) { navigated = true; clearTimeout(fallback); doNavigate(); }
+                    if (!navigated) { navigated = true; clearTimeout(fallback); pendingTimeouts.current.delete(fallback); doNavigate(); }
                 },
             });
         } catch {
-            if (!navigated) { navigated = true; clearTimeout(fallback); doNavigate(); }
+            if (!navigated) { navigated = true; clearTimeout(fallback); pendingTimeouts.current.delete(fallback); doNavigate(); }
         }
-    }, [showAds]); // showAds added — was [] (stale closure bug)
+    }, [showAds, safeTimeout]);
 
     const handleTimeExpiry = useCallback(() => {
         if (roomData?.hostId === userId && !roomData.questionTransition) {
@@ -607,7 +630,7 @@ export default function BattleScreen() {
                     setNetworkError(true);
                     if (!navigationInProgress.current) {
                         navigationInProgress.current = true;
-                        setTimeout(async () => {
+                        safeTimeout(async () => {
                             await clearBattleState();
                             router.replace("/user/home");
                         }, 2000);
@@ -713,7 +736,9 @@ export default function BattleScreen() {
 
     // Cleanup on unmount
     useEffect(() => {
+        isMounted.current = true;
         return () => {
+            isMounted.current = false;
             navigationInProgress.current = true; // Prevent any new navigation
             cleanupTimers();
 
@@ -723,6 +748,8 @@ export default function BattleScreen() {
                     battleManager
                         .updatePlayerConnection(roomId as string, false)
                         .catch(() => { });
+                    // Clean up per-room Maps in BattleManager
+                    battleManager.cleanupBattleSession(roomId as string);
                 } catch (error) {
                     console.error("Cleanup error:", error);
                 }
@@ -825,7 +852,7 @@ export default function BattleScreen() {
             setUserAnswer("");
 
             // Clear feedback after 2 seconds
-            setTimeout(() => setFeedback(""), 2000);
+            safeTimeout(() => setFeedback(""), 2000);
             return;
         }
 
@@ -852,11 +879,11 @@ export default function BattleScreen() {
             setIsAnswered(true);
 
             // Clear feedback after showing for a while
-            setTimeout(() => setFeedback(""), 3000);
+            safeTimeout(() => setFeedback(""), 3000);
         } catch (error) {
             console.error("Answer submission error:", error);
             setFeedback("❌ Error submitting answer. Please try again.");
-            setTimeout(() => setFeedback(""), 2000);
+            safeTimeout(() => setFeedback(""), 2000);
         } finally {
             setIsProcessing(false);
         }
@@ -907,7 +934,7 @@ export default function BattleScreen() {
                             resizeMode="cover"
                         />
                     </View>
-                    <Text className="text-xs mt-1 text-center max-w-16" numberOfLines={1}>
+                    <Text className="text-xs mt-1 text-center max-w-16 text-black" numberOfLines={1}>
                         {player.username || player.name}
                         {player.id === userId ? " (You)" : ""}
                     </Text>

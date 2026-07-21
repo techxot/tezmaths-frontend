@@ -1,5 +1,5 @@
 import { FontAwesome } from "@expo/vector-icons";
-import { get, push, ref, remove, set, update } from "firebase/database";
+import { get, push, ref, remove, runTransaction, set, update } from "firebase/database";
 import React, { useEffect, useState } from "react";
 import {
   Alert,
@@ -129,6 +129,9 @@ export default function VideoManagement() {
         lockType: "free",
       });
 
+      // Update video counter
+      runTransaction(ref(database, "_counts/videos"), (current) => (current || 0) + 1).catch(() => {});
+
       const newVideo: Video = {
         id: newVideoRef.key!,
         name: videoName.trim(),
@@ -200,6 +203,9 @@ export default function VideoManagement() {
     try {
       const videoRef = ref(database, `videos/${videoId}`);
       await remove(videoRef);
+
+      // Update video counter
+      runTransaction(ref(database, "_counts/videos"), (current) => Math.max(0, (current || 0) - 1)).catch(() => {});
 
       setUploadedVideos((prevVideos) =>
         prevVideos.filter((video) => video.id !== videoId)

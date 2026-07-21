@@ -2,6 +2,7 @@
 import { ref, get, update } from 'firebase/database';
 import { database } from '../firebase/firebaseConfig';
 import { checkPremiumStatus } from './subscriptionUtils';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 interface DailyLimit {
   count: number;
@@ -14,18 +15,52 @@ const isNewDay = (lastReset: number): boolean => {
   return today > lastResetDate;
 };
 
+// OPTIMIZED: Cache battle limit in memory + AsyncStorage (12hr TTL)
+let _cachedBattleLimit: number | null = null;
+let _battleLimitFetchTime = 0;
+const BATTLE_LIMIT_CACHE_TTL = 12 * 60 * 60 * 1000; // 12 hours
+
 const getBattleLimit = async (): Promise<number> => {
+  const now = Date.now();
+  
+  // L1: In-memory cache
+  if (_cachedBattleLimit !== null && now - _battleLimitFetchTime < BATTLE_LIMIT_CACHE_TTL) {
+    return _cachedBattleLimit;
+  }
+
+  // L2: AsyncStorage cache
+  try {
+    const cached = await AsyncStorage.getItem('battleLimitCache');
+    const cachedTime = await AsyncStorage.getItem('battleLimitCacheTime');
+    if (cached && cachedTime && now - parseInt(cachedTime) < BATTLE_LIMIT_CACHE_TTL) {
+      _cachedBattleLimit = parseInt(cached);
+      _battleLimitFetchTime = now;
+      return _cachedBattleLimit;
+    }
+  } catch { /* cache miss */ }
+
+  // L3: Firebase read
   try {
     const locksRef = ref(database, 'featureLocks/battle');
     const snapshot = await get(locksRef);
     if (snapshot.exists()) {
       const data = snapshot.val();
-      return data.freeLimit || 3;
+      _cachedBattleLimit = data.freeLimit || 3;
+    } else {
+      _cachedBattleLimit = 3;
     }
-    return 3;
+    _battleLimitFetchTime = now;
+    
+    // Persist to AsyncStorage
+    try {
+      await AsyncStorage.setItem('battleLimitCache', _cachedBattleLimit.toString());
+      await AsyncStorage.setItem('battleLimitCacheTime', now.toString());
+    } catch { /* non-critical */ }
+    
+    return _cachedBattleLimit;
   } catch (error) {
     console.error('Error getting battle limit:', error);
-    return 3;
+    return _cachedBattleLimit ?? 3;
   }
 };
 
@@ -34,7 +69,7 @@ export const canPlayBattle = async (userId: string, limit?: number): Promise<boo
     const isPremium = await checkPremiumStatus(userId);
     if (isPremium) return true;
 
-    const limitRef = ref(database, `users/${userId}/dailyLimits/battle`);
+    const limitRef = ref(database, `users/${userId}/meta/dailyLimits/battle`);
     const snapshot = await get(limitRef);
 
     if (!snapshot.exists()) return true;
@@ -56,7 +91,7 @@ export const canPlayBattle = async (userId: string, limit?: number): Promise<boo
 
 export const incrementBattleCount = async (userId: string): Promise<void> => {
   try {
-    const limitRef = ref(database, `users/${userId}/dailyLimits/battle`);
+    const limitRef = ref(database, `users/${userId}/meta/dailyLimits/battle`);
     const snapshot = await get(limitRef);
 
     if (!snapshot.exists()) {
@@ -84,7 +119,7 @@ export const getRemainingBattles = async (userId: string): Promise<number> => {
     const isPremium = await checkPremiumStatus(userId);
     if (isPremium) return -1;
 
-    const limitRef = ref(database, `users/${userId}/dailyLimits/battle`);
+    const limitRef = ref(database, `users/${userId}/meta/dailyLimits/battle`);
     const snapshot = await get(limitRef);
     const limit = await getBattleLimit();
 
@@ -103,7 +138,7 @@ export const getRemainingBattles = async (userId: string): Promise<number> => {
 
 export const resetDailyLimits = async (userId: string): Promise<void> => {
   try {
-    const limitsRef = ref(database, `users/${userId}/dailyLimits`);
+    const limitsRef = ref(database, `users/${userId}/meta/dailyLimits`);
     await update(limitsRef, {
       battle: { count: 0, lastReset: Date.now() },
     });
@@ -123,7 +158,7 @@ export const getBattleStats = async (userId: string, limit?: number): Promise<{
     const isPremium = await checkPremiumStatus(userId);
     const resolvedLimit = limit ?? await getBattleLimit();
 
-    const limitRef = ref(database, `users/${userId}/dailyLimits/battle`);
+    const limitRef = ref(database, `users/${userId}/meta/dailyLimits/battle`);
     const snapshot = await get(limitRef);
 
     if (!snapshot.exists()) {

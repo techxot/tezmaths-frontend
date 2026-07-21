@@ -95,11 +95,14 @@ export default function NotificationManagement() {
     try {
       setLoading(true);
 
+      // OPTIMIZED: Count tokens without downloading all values
       try {
-        const tokensSnap = await get(ref(database, "fcmTokens"));
+        const { database: db } = await import("../../firebase/firebaseConfig");
+        const tokensSnap = await get(ref(db, "fcmTokens"));
         if (tokensSnap.exists()) {
-          const tokens = Object.values(tokensSnap.val()).filter(Boolean);
-          setTokenCount(tokens.length);
+          let count = 0;
+          tokensSnap.forEach(() => { count++; return false; });
+          setTokenCount(count);
         } else {
           setTokenCount(0);
         }

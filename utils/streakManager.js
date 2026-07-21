@@ -24,9 +24,10 @@ export const updateUserStreak = async () => {
     try {
         const userId = await FB.getCurrentUserId();
 
-        const { data: userData, exists } = await FB.safeGet(FB.getUserRef(userId));
+        // Read stats + progress fields needed for streak calculation
+        const userData = await FB.getUserData(userId);
 
-        if (!exists) {
+        if (!userData || Object.keys(userData).length === 0) {
             return { success: false, streak: 0 };
         }
 
@@ -97,16 +98,32 @@ export const checkStreakDecay = async () => {
             }
         }
 
-        const { data: userData, exists } = await FB.safeGet(FB.getUserRef(userId));
+        // OPTIMIZED: Try to use cached user data from AsyncStorage first
+        // instead of always hitting Firebase for full user document
+        let lastCompletionDate = null;
+        let currentStreak = 0;
 
-        if (!exists) {
-            const result = { decayed: false, newStreak: 0 };
-            await cacheStreakResult(result);
-            return result;
+        try {
+            const cachedUserRaw = await AsyncStorage.getItem("userData");
+            if (cachedUserRaw) {
+                const cachedUser = JSON.parse(cachedUserRaw);
+                lastCompletionDate = cachedUser.lastCompletionDate;
+                currentStreak = cachedUser.streak || 0;
+            }
+        } catch { /* fall through to Firebase */ }
+
+        // Only fetch from Firebase if no local cache available
+        if (lastCompletionDate === null && currentStreak === 0) {
+            const userData = await FB.getUserData(userId);
+            if (!userData || Object.keys(userData).length === 0) {
+                const result = { decayed: false, newStreak: 0 };
+                await cacheStreakResult(result);
+                return result;
+            }
+            lastCompletionDate = userData.lastCompletionDate;
+            currentStreak = userData.streak || 0;
         }
 
-        const lastCompletionDate = userData.lastCompletionDate;
-        const currentStreak = userData.streak || 0;
         const today = getLocalDateString();
 
         if (lastCompletionDate && currentStreak > 0) {

@@ -421,6 +421,9 @@ export class BattleManager {
         const now = Date.now();
         const cacheKey = `${startLevel}_${maxLevels}`;
 
+        // Prune stale cache entries on every generation attempt
+        this.pruneQuestionCache();
+
         const shouldRefresh =
             forceRefresh ||
             now - this.lastCacheTime > CACHE_DURATION ||
@@ -1404,10 +1407,11 @@ export class BattleManager {
 
     async endBattle(roomId) {
         try {
-            // NEW: Clear all tracking state
+            // Clear all tracking state for this room
             this.clearQuestionTimeout(roomId);
             this.computerScheduledQuestions.delete(roomId);
             this.questionStartTimes.delete(roomId);
+            this.activeRooms.delete(roomId);
 
             // NEW: Clear computer's answered questions cache
             if (this.computerOpponent) {
@@ -1540,7 +1544,26 @@ export class BattleManager {
             // Skip computer/AI players — they don't have real Firebase user accounts
             if (userId.startsWith('cpu_')) return;
 
-            const { data: userData } = await FB.safeGet(FB.getUserRef(userId));
+            // OPTIMIZED: Try cached user data first (from AsyncStorage or UserListenerService)
+            // to avoid a separate Firebase read just for totalPoints
+            let userData = null;
+            try {
+                const cachedUserRaw = await AsyncStorage.getItem("userData");
+                if (cachedUserRaw) {
+                    const cached = JSON.parse(cachedUserRaw);
+                    // Only use cache if it's for the current user
+                    if (cached && (userId === this.userId || userId === FB.getCurrentUser()?.uid)) {
+                        userData = cached;
+                    }
+                }
+            } catch { /* fall through to Firebase */ }
+
+            // Fallback to Firebase if no valid cache
+            if (!userData) {
+                const { data } = await FB.safeGet(FB.getUserStatsRef(userId));
+                userData = data;
+            }
+
             const currentTotalPoints = userData?.totalPoints || 0;
             const newTotalPoints = currentTotalPoints + scoreToAdd;
 
@@ -2082,6 +2105,34 @@ export class BattleManager {
             }
 
 
+        }
+    }
+
+    /**
+     * Clean up all per-room state from Maps after a battle ends or room is left.
+     * Call this whenever a room session is fully complete (after results, after leave, etc.)
+     */
+    cleanupBattleSession(roomId) {
+        if (!roomId) return;
+        this.clearQuestionTimeout(roomId);
+        this.listeners.delete(roomId);
+        this.activeRooms.delete(roomId);
+        this.computerScheduledQuestions.delete(roomId);
+        this.questionStartTimes.delete(roomId);
+        if (this.computerOpponent) {
+            this.computerOpponent.clearAnsweredQuestions(roomId);
+        }
+    }
+
+    /**
+     * Clear stale question cache entries older than CACHE_DURATION.
+     * Called automatically when generating new questions.
+     */
+    pruneQuestionCache() {
+        const now = Date.now();
+        if (now - this.lastCacheTime > CACHE_DURATION) {
+            this.questionCache.clear();
+            this.usedQuestionSignatures.clear();
         }
     }
 }

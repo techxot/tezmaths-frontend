@@ -96,17 +96,37 @@ export default function AdsSubscriptionManagement() {
     try {
       setLoading(true);
 
-      const adSettingsRef = ref(database, "adSettings");
-      const adSnapshot = await get(adSettingsRef);
-      if (adSnapshot.exists()) {
-        setAdSettings(adSnapshot.val());
-      }
+      const AsyncStorageModule = await import("@react-native-async-storage/async-storage");
+      const Storage = AsyncStorageModule.default;
+      const CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours
+      const now = Date.now();
 
-      const pricingRef = ref(database, "subscriptionPricing");
-      const pricingSnap = await get(pricingRef);
-      if (pricingSnap.exists()) {
-        const data = pricingSnap.val();
-        const list: PricingPlan[] = Object.entries(data).map(([id, p]: [string, any]) => ({
+      const cachedRead = async (path: string, cacheKey: string) => {
+        try {
+          const cached = await Storage.getItem(cacheKey);
+          const cachedTime = await Storage.getItem(`${cacheKey}_time`);
+          if (cached && cachedTime && now - parseInt(cachedTime) < CACHE_TTL) {
+            return JSON.parse(cached);
+          }
+        } catch { /* cache miss */ }
+        const snapshot = await get(ref(database, path));
+        if (snapshot.exists()) {
+          const data = snapshot.val();
+          try {
+            await Storage.setItem(cacheKey, JSON.stringify(data));
+            await Storage.setItem(`${cacheKey}_time`, now.toString());
+          } catch { /* non-critical */ }
+          return data;
+        }
+        return null;
+      };
+
+      const adData = await cachedRead("adSettings", "admin_adSettings_cache");
+      if (adData) setAdSettings(adData);
+
+      const pricingData = await cachedRead("subscriptionPricing", "admin_pricing_cache");
+      if (pricingData) {
+        const list: PricingPlan[] = Object.entries(pricingData).map(([id, p]: [string, any]) => ({
           id,
           label: p.label || id,
           price: p.price ?? 0,
@@ -119,11 +139,9 @@ export default function AdsSubscriptionManagement() {
         setPricingPlans(list);
       }
 
-      const locksRef = ref(database, "featureLocks");
-      const locksSnapshot = await get(locksRef);
-      if (locksSnapshot.exists()) {
-        const data = locksSnapshot.val();
-        const locksList: FeatureLock[] = Object.entries(data)
+      const locksData = await cachedRead("featureLocks", "admin_featureLocks_cache");
+      if (locksData) {
+        const locksList: FeatureLock[] = Object.entries(locksData)
           .filter(([id]) => id !== "practice-timer" && id !== "videos")
           .map(([id, f]: [string, any]) => ({
             id,

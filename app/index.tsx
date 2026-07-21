@@ -79,9 +79,10 @@ export default function WelcomeScreen() {
           }
 
           // Cache miss or expired — fetch from Firebase with timeout
+          // Read profile subnode (contains username, fullName, phoneNumber)
           let snapshot: any;
           try {
-            snapshot = await getWithTimeout(`users/${user.uid}`, 8000);
+            snapshot = await getWithTimeout(`users/${user.uid}/profile`, 8000);
           } catch (err) {
             console.error("Firebase read failed or timed out:", err);
             // Can't reach DB — send to home if we have any cached data, else show welcome
@@ -96,11 +97,20 @@ export default function WelcomeScreen() {
           if (snapshot.exists()) {
             const userData = snapshot.val();
 
+            // Also check meta/isnewuser for the registration flag
+            let isnewuser = userData.isnewuser;
+            if (isnewuser === undefined) {
+              try {
+                const metaSnap = await getWithTimeout(`users/${user.uid}/meta`, 5000);
+                if (metaSnap.exists()) isnewuser = metaSnap.val().isnewuser;
+              } catch { /* ignore timeout */ }
+            }
+
             const isRegistrationComplete = !!(
               userData.username &&
               userData.fullName &&
               userData.phoneNumber &&
-              userData.isnewuser !== true
+              isnewuser !== true
             );
 
             // Cache the registration status
@@ -136,20 +146,44 @@ export default function WelcomeScreen() {
               return;
             }
           } else {
-            // User doesn't exist in database
-            router.replace({
-              pathname: "/register",
-              params: {
-                email: user.email || "",
-                isGoogleUser:
-                  user.providerData[0]?.providerId === "google.com"
-                    ? "true"
-                    : "false",
-                displayName: user.displayName || "",
-                userId: user.uid,
-                isReturningUser: "false",
-              },
-            });
+            // Profile subnode doesn't exist — check if user exists at all
+            let userExists = false;
+            try {
+              const metaSnap = await getWithTimeout(`users/${user.uid}/meta`, 5000);
+              userExists = metaSnap.exists();
+            } catch { /* timeout */ }
+
+            if (userExists) {
+              // User exists but profile incomplete — send to register as returning user
+              router.replace({
+                pathname: "/register",
+                params: {
+                  email: user.email || "",
+                  isGoogleUser:
+                    user.providerData[0]?.providerId === "google.com"
+                      ? "true"
+                      : "false",
+                  displayName: user.displayName || "",
+                  userId: user.uid,
+                  isReturningUser: "true",
+                },
+              });
+            } else {
+              // User truly doesn't exist in database
+              router.replace({
+                pathname: "/register",
+                params: {
+                  email: user.email || "",
+                  isGoogleUser:
+                    user.providerData[0]?.providerId === "google.com"
+                      ? "true"
+                      : "false",
+                  displayName: user.displayName || "",
+                  userId: user.uid,
+                  isReturningUser: "false",
+                },
+              });
+            }
             return;
           }
         }

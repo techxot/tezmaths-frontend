@@ -102,12 +102,19 @@ export default function SignUpScreen() {
         return;
       }
 
-      if (userData.highestCompletedLevelCompleted !== undefined) {
-        await AsyncStorage.setItem(
-          LEVEL_STORAGE_KEY,
-          userData.highestCompletedLevelCompleted.toString()
-        );
-      }
+      // Read stats for highestCompletedLevelCompleted (lives in stats subnode)
+      try {
+        const statsSnap = await get(ref(database, `users/${user.uid}/stats`));
+        if (statsSnap.exists()) {
+          const statsData = statsSnap.val();
+          if (statsData.highestCompletedLevelCompleted !== undefined) {
+            await AsyncStorage.setItem(
+              LEVEL_STORAGE_KEY,
+              statsData.highestCompletedLevelCompleted.toString()
+            );
+          }
+        }
+      } catch (_) {}
 
       const now = new Date().getTime().toString();
       await AsyncStorage.setItem("lastLogin", now);
@@ -127,7 +134,7 @@ export default function SignUpScreen() {
       }
 
       const { user, isNewUser } = result;
-      const userRef = ref(database, `users/${user.uid}`);
+      const userRef = ref(database, `users/${user.uid}/profile`);
       const snapshot = await get(userRef);
 
       // Check for referral code
@@ -172,6 +179,7 @@ export default function SignUpScreen() {
         };
 
         await set(userRef, partialUserData);
+        await set(ref(database, `users/${user.uid}/meta`), { isnewuser: true });
 
         router.replace({
           pathname: "/register",
@@ -229,7 +237,8 @@ export default function SignUpScreen() {
       try {
         const allKeys = await AsyncStorage.getAllKeys();
         const expiredKeys = allKeys.filter(k =>
-          k.startsWith('quizCache_level_') || k.startsWith('battleState_') || k.startsWith('roomData_')
+          // NOTE: quizCache_level_* NOT cleared — managed by QuizCacheService 24hr TTL
+          k.startsWith('battleState_') || k.startsWith('roomData_')
         );
         if (expiredKeys.length > 0) {
           await AsyncStorage.multiRemove(expiredKeys);

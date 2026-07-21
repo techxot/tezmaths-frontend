@@ -178,8 +178,8 @@ export default function PracticeTimeLevelSelection() {
       const user = auth.currentUser;
       if (!user) { router.replace("/login"); return; }
 
-      const cacheKey = "userProgress_cache" + user.uid;
-      const cacheTimeKey = "userProgress_cacheTime" + user.uid;
+      const cacheKey = `userProgress_cache_${user.uid}_${topicId}`;
+      const cacheTimeKey = `userProgress_cacheTime_${user.uid}_${topicId}`;
 
       if (!forceRefresh) {
         const cachedProgress = await AsyncStorage.getItem(cacheKey);
@@ -217,7 +217,7 @@ export default function PracticeTimeLevelSelection() {
 
       const progressRef = ref(
         database,
-        `users/${user.uid}/practiceProgress/${topicId}`
+        `users/${user.uid}/progress/practiceProgress/${topicId}`
       );
       const { data: progress, exists } = await FB.safeGet(progressRef);
 

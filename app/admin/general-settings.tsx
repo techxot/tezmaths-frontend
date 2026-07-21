@@ -186,12 +186,37 @@ export default function GeneralSettings() {
     try {
       setLoading(true);
 
+      const AsyncStorageModule = await import("@react-native-async-storage/async-storage");
+      const Storage = AsyncStorageModule.default;
+      const CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours
+      const now = Date.now();
+
+      // Helper to read with cache
+      const cachedRead = async (path: string, cacheKey: string) => {
+        try {
+          const cached = await Storage.getItem(cacheKey);
+          const cachedTime = await Storage.getItem(`${cacheKey}_time`);
+          if (cached && cachedTime && now - parseInt(cachedTime) < CACHE_TTL) {
+            return JSON.parse(cached);
+          }
+        } catch { /* cache miss */ }
+
+        const snapshot = await get(ref(database, path));
+        if (snapshot.exists()) {
+          const data = snapshot.val();
+          try {
+            await Storage.setItem(cacheKey, JSON.stringify(data));
+            await Storage.setItem(`${cacheKey}_time`, now.toString());
+          } catch { /* non-critical */ }
+          return data;
+        }
+        return null;
+      };
+
       // Load Achievements
-      const achievementsRef = ref(database, "achievements");
-      const achSnapshot = await get(achievementsRef);
-      if (achSnapshot.exists()) {
-        const data = achSnapshot.val();
-        const achList: Achievement[] = Object.entries(data).map(
+      const achData = await cachedRead("achievements", "admin_achievements_cache");
+      if (achData) {
+        const achList: Achievement[] = Object.entries(achData).map(
           ([id, a]: [string, any]) => ({
             id,
             name: a.name,
@@ -207,25 +232,16 @@ export default function GeneralSettings() {
       }
 
       // Load Streak Config
-      const streakRef = ref(database, "streakConfig");
-      const streakSnapshot = await get(streakRef);
-      if (streakSnapshot.exists()) {
-        setStreakConfig(streakSnapshot.val());
-      }
+      const streakData = await cachedRead("streakConfig", "admin_streakConfig_cache");
+      if (streakData) setStreakConfig(streakData);
 
       // Load Leaderboard Config
-      const leaderboardRef = ref(database, "leaderboardConfig");
-      const leaderboardSnapshot = await get(leaderboardRef);
-      if (leaderboardSnapshot.exists()) {
-        setLeaderboardConfig(leaderboardSnapshot.val());
-      }
+      const lbData = await cachedRead("leaderboardConfig", "admin_leaderboardConfig_cache");
+      if (lbData) setLeaderboardConfig(lbData);
 
       // Load Practice Config
-      const practiceRef = ref(database, "practiceConfig");
-      const practiceSnapshot = await get(practiceRef);
-      if (practiceSnapshot.exists()) {
-        setPracticeConfig(practiceSnapshot.val());
-      }
+      const practiceData = await cachedRead("practiceConfig", "admin_practiceConfig_cache");
+      if (practiceData) setPracticeConfig(practiceData);
     } catch (error) {
       console.error("Error loading settings:", error);
     } finally {

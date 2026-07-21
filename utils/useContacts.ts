@@ -1,14 +1,14 @@
 import * as Contacts from "expo-contacts";
 import * as Notifications from "expo-notifications";
 import { Linking } from "react-native";
-import { safeUpdate, getUserRef } from "../utils/firebaseService";
+import { safeUpdate, getUserProfileRef } from "../utils/firebaseService";
 
 // ─── Sync permissions to RTDB (no prompt) ─────────────────────────────────────
 export const syncPermissionsToRTDB = async (userId: string) => {
   const { status: contactsStatus } = await Contacts.getPermissionsAsync();
   const { status: notifStatus } = await Notifications.getPermissionsAsync();
 
-  return await safeUpdate(getUserRef(userId), {
+  return await safeUpdate(getUserProfileRef(userId), {
     permissions: {
       contacts: contactsStatus,
       notifications: notifStatus,
@@ -29,7 +29,7 @@ const saveContactsToRTDB = async (
       const key = c.phone.replace(/\D/g, "").slice(-10);
       if (key.length >= 7) list[key] = { name: c.name, phone: c.phone };
     });
-    await safeUpdate(getUserRef(userId), {
+    await safeUpdate(getUserProfileRef(userId), {
       contacts: {
         permissionGranted: true,
         savedAt: Date.now(),
@@ -54,7 +54,7 @@ export const requestAndGetContacts = async (): Promise<{
       const { auth } = await import("../firebase/firebaseConfig");
       const uid = auth.currentUser?.uid;
       if (uid) {
-        await safeUpdate(getUserRef(uid), {
+        await safeUpdate(getUserProfileRef(uid), {
           contacts: { permissionGranted: false, savedAt: Date.now() },
         });
       }

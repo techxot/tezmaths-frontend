@@ -687,13 +687,14 @@ export default function PracticeManagement() {
           <View>
             <View className="mb-4">
               <Text className="text-sm font-semibold text-gray-700 mb-2">Select Topic:</Text>
-              <View className="bg-white rounded-lg border border-gray-300">
+              <View className="bg-white dark:bg-dark-surface rounded-lg border border-gray-300 dark:border-dark-border">
                 <Picker
                   selectedValue={selectedTopic}
                   onValueChange={(value) => setSelectedTopic(value)}
-                  style={{ height: 50 }}
+                  style={{ height: 50, color: "#000000" }}
+                  dropdownIconColor="#6B7280"
                 >
-                  <Picker.Item label="-- Select a Topic --" value={null} />
+                  <Picker.Item label="-- Select a Topic --" value={null} style={{ color: "#6B7280" }} />
                   {topics.map((topic) => (
                     <Picker.Item
                       key={topic.id}
@@ -1042,6 +1043,7 @@ export default function PracticeManagement() {
               value={timerIcon}
               onChangeText={setTimerIcon}
               placeholder="e.g., ⏱️"
+              placeholderTextColor="#6B7280"
               className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
             />
 
@@ -1090,6 +1092,7 @@ export default function PracticeManagement() {
               value={levelNumber}
               onChangeText={setLevelNumber}
               placeholder="e.g., 1"
+              placeholderTextColor="#6B7280"
               keyboardType="numeric"
               className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
             />
@@ -1099,6 +1102,7 @@ export default function PracticeManagement() {
               value={levelQuestionsCount}
               onChangeText={setLevelQuestionsCount}
               placeholder="e.g., 10"
+              placeholderTextColor="#6B7280"
               keyboardType="numeric"
               className="bg-gray-100 rounded-lg px-4 py-3 mb-3" style={{ color: "#000000" }}
             />

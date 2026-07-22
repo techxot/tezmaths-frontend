@@ -330,7 +330,9 @@ export default function BattleScreen() {
 
         if (showAds) {
             // Free user — navigate directly, no interstitial
-            safeTimeout(doNavigate, 100);
+            // Use raw setTimeout (not safeTimeout) because isMounted may already be false
+            // when isLeaving is set before this fires
+            setTimeout(doNavigate, 100);
             return;
         }
 

@@ -321,11 +321,16 @@ export default function QuizScreen() {
 
       if (params.isSelectedLevel !== "true") return;
 
-      const userRef = ref(database, `users/${userId}`);
-      const snapshot = await get(userRef);
+      const [profileSnap, statsSnap] = await Promise.all([
+        get(ref(database, `users/${userId}/profile`)),
+        get(ref(database, `users/${userId}/stats`)),
+      ]);
+      const userData = {
+        ...(profileSnap.exists() ? profileSnap.val() : {}),
+        ...(statsSnap.exists() ? statsSnap.val() : {}),
+      };
 
-      if (snapshot.exists()) {
-        const userData = snapshot.val();
+      if (profileSnap.exists() || statsSnap.exists()) {
         setUsername(userData.username || "player");
         setFullname(userData.fullName || "Player");
         setAvatar(userData.avatar || 0);
@@ -715,8 +720,8 @@ export default function QuizScreen() {
 
       if (isNewHighScore && userId) {
         try {
-          const userRef = ref(database, `users/${userId}`);
-          await update(userRef, {
+          const userStatsRef = ref(database, `users/${userId}/stats`);
+          await update(userStatsRef, {
             highScore: totalScore,
             highScoreTime: calculatedTimeMs,
           });
@@ -786,7 +791,7 @@ export default function QuizScreen() {
           return;
         }
 
-        const userRef = ref(database, `users/${userId}`);
+        const userRef = ref(database, `users/${userId}/stats`);
 
         // Fire and forget — don't block level transition
         updateUserStreak().then((streakResult) => {
@@ -808,23 +813,27 @@ export default function QuizScreen() {
         const nextPool = DataManager.getQuizQuestions(nextLevel);
         const nextLevelExists = !!(nextPool && nextPool.length > 0);
 
-        const updates: any = {
+        const statsUpdates: any = {
           totalPoints: newTotalPoints,
-          [`completedLevels/${currentLevel}`]: true,
           lastPlayedLevel: currentLevel,
           lastPlayedDate: Date.now(),
         };
 
         if (currentLevel >= (userData.currentLevel || 1)) {
-          updates.currentLevel = nextLevel;
+          statsUpdates.currentLevel = nextLevel;
         }
 
-        await update(userRef, updates);
+        // Write stats and progress in parallel
+        const progressRef = ref(database, `users/${userId}/progress`);
+        await Promise.all([
+          update(userRef, statsUpdates),
+          update(progressRef, { [`completedLevels/${currentLevel}`]: true }),
+        ]);
         await AsyncStorage.setItem("totalPoints", newTotalPoints.toString());
-        if (updates.currentLevel) {
+        if (statsUpdates.currentLevel) {
           await AsyncStorage.setItem(
             "currentLevel",
-            updates.currentLevel.toString()
+            statsUpdates.currentLevel.toString()
           );
         }
 

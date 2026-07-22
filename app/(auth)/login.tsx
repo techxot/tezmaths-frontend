@@ -99,12 +99,19 @@ export default function LoginScreen() {
         return;
       }
 
-      if (userData.highestCompletedLevelCompleted !== undefined) {
-        await AsyncStorage.setItem(
-          LEVEL_STORAGE_KEY,
-          userData.highestCompletedLevelCompleted.toString()
-        );
-      }
+      // Read stats for highestCompletedLevelCompleted (lives in stats subnode)
+      try {
+        const statsSnap = await get(ref(database, `users/${user.uid}/stats`));
+        if (statsSnap.exists()) {
+          const statsData = statsSnap.val();
+          if (statsData.highestCompletedLevelCompleted !== undefined) {
+            await AsyncStorage.setItem(
+              LEVEL_STORAGE_KEY,
+              statsData.highestCompletedLevelCompleted.toString()
+            );
+          }
+        }
+      } catch (_) {}
 
       await AsyncStorage.setItem("lastLogin", Date.now().toString());
       router.replace("/user/home");
@@ -163,15 +170,32 @@ export default function LoginScreen() {
         return;
       }
 
-      const userRef = ref(database, `users/${user.uid}`);
+      const userRef = ref(database, `users/${user.uid}/profile`);
       const snapshot = await get(userRef);
 
       if (!snapshot.exists()) {
-        router.push({ pathname: "/register", params: { email } });
+        // Also check if meta subnode exists (user might exist with different structure)
+        const metaSnap = await get(ref(database, `users/${user.uid}/meta`));
+        if (!metaSnap.exists()) {
+          router.push({ pathname: "/register", params: { email } });
+          return;
+        }
+        // User exists but profile subnode missing — treat as returning incomplete user
+        router.push({
+          pathname: "/register",
+          params: { email: user.email, userId: user.uid, isReturningUser: "true" },
+        });
         return;
       }
 
       const userData = snapshot.val();
+      // Also read meta to check isnewuser (it lives in meta/ after node split)
+      if (userData.isnewuser === undefined) {
+        const metaSnap = await get(ref(database, `users/${user.uid}/meta`));
+        if (metaSnap.exists() && metaSnap.val().isnewuser === true) {
+          userData.isnewuser = true;
+        }
+      }
       await handleUserRedirect(user, userData);
     } catch (error) {
       let errorMsg = "Login failed. Please check your credentials.";
@@ -243,18 +267,24 @@ export default function LoginScreen() {
       }
 
       const { user, isNewUser } = result;
-      const userRef = ref(database, `users/${user.uid}`);
+      const userRef = ref(database, `users/${user.uid}/profile`);
       const snapshot = await get(userRef);
 
       if (snapshot.exists()) {
         const userData = snapshot.val();
 
         // Check if registration is complete
+        // Also check meta/ for isnewuser flag (lives there after node split)
+        let isnewuser = userData.isnewuser;
+        if (isnewuser === undefined) {
+          const metaSnap = await get(ref(database, `users/${user.uid}/meta`));
+          if (metaSnap.exists()) isnewuser = metaSnap.val().isnewuser;
+        }
         const isRegistrationComplete = !!(
           userData.username &&
           userData.fullName &&
           userData.phoneNumber &&
-          userData.isnewuser !== true
+          isnewuser !== true
         );
 
         if (isRegistrationComplete) {
@@ -288,7 +318,8 @@ export default function LoginScreen() {
           // username and phoneNumber will be completed in registration
         };
 
-        await set(userRef, partialUserData);
+        await set(ref(database, `users/${user.uid}/profile`), partialUserData);
+        await set(ref(database, `users/${user.uid}/meta`), { isnewuser: true });
 
         router.replace({
           pathname: "/register",

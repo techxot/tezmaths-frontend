@@ -56,7 +56,7 @@ export default function EditProfileScreen() {
         return;
       }
 
-      const userRef = ref(database, `users/${userId}`);
+      const userRef = ref(database, `users/${userId}/profile`);
       const snapshot = await get(userRef);
 
       if (snapshot.exists()) {
@@ -105,7 +105,7 @@ export default function EditProfileScreen() {
         return;
       }
 
-      const userRef = ref(database, `users/${userId}`);
+      const userRef = ref(database, `users/${userId}/profile`);
       await update(userRef, {
         fullName: formData.fullName.trim(),
         avatar: formData.avatar,

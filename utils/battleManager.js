@@ -1560,7 +1560,7 @@ export class BattleManager {
 
             // Fallback to Firebase if no valid cache
             if (!userData) {
-                const { data } = await FB.safeGet(FB.getUserRef(userId));
+                const { data } = await FB.safeGet(FB.getUserStatsRef(userId));
                 userData = data;
             }
 

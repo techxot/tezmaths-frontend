@@ -450,7 +450,7 @@ export default function PracticeSession() {
   const loadUserProgress = async (uid: string) => {
     try {
       const { data, exists } = await FB.safeGet(
-        ref(database, `users/${uid}/practiceProgress/${topicId}`)
+        ref(database, `users/${uid}/progress/practiceProgress/${topicId}`)
       );
       if (exists && data) {
         setBestScore(data.bestScore || 0);
@@ -515,7 +515,7 @@ export default function PracticeSession() {
 
       try {
         const [progressResult, practiceResult] = await Promise.all([
-          FB.safeGet(ref(database, `users/${user.uid}/practiceProgress/${topicId}`)),
+          FB.safeGet(ref(database, `users/${user.uid}/progress/practiceProgress/${topicId}`)),
           FB.safeGet(ref(database, `practiceQuestions/${topicId}/level${currentLevel}`)),
         ]);
 
@@ -778,7 +778,7 @@ export default function PracticeSession() {
       const hasPassedLevel = passPercentage >= 80;
 
       if (hasPassedLevel) {
-        const progressRef = ref(database, `users/${user.uid}/practiceProgress/${topicId}`);
+        const progressRef = ref(database, `users/${user.uid}/progress/practiceProgress/${topicId}`);
 
         // Always read current completedLevels from Firebase to avoid overwriting
         const { data: progressData } = await FB.safeGet(progressRef);
@@ -909,7 +909,7 @@ export default function PracticeSession() {
         })
         .catch(console.error);
 
-      const progressRef = ref(database, `users/${user.uid}/practiceProgress/${topicId}`);
+      const progressRef = ref(database, `users/${user.uid}/progress/practiceProgress/${topicId}`);
       Promise.all([
         update(progressRef, {
           level: currentLevel,

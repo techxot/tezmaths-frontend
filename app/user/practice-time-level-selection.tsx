@@ -219,7 +219,7 @@ export default function PracticeTimeLevelSelection() {
 
       const progressRef = ref(
         database,
-        `users/${user.uid}/practiceProgress/${topicId}`
+        `users/${user.uid}/progress/practiceProgress/${topicId}`
       );
       const { data: progress, exists } = await FB.safeGet(progressRef);
 

@@ -1,17 +1,15 @@
 import { get, ref, set } from "firebase/database";
 import RazorpayCheckout from "react-native-razorpay";
-import { database } from "../firebase/firebaseConfig";
-import { auth } from "../firebase/firebaseConfig";
+import { auth, database } from "../firebase/firebaseConfig";
 import {
-  activateSubscription,
   checkPremiumStatus,
-  clearPremiumCache,
+  clearPremiumCache
 } from "./subscriptionUtils";
 
 // ─── Point to your Express backend ───────────────────────────────────────────
 // const API_BASE = "https://tezmaths-backend.autobuysell.in/api";
 // const API_BASE = "http://10.0.2.2:5000/api";
-const API_BASE = "https://tezmaths-prod.up.railway.app/api";
+const API_BASE = "https://api.tezmaths.com/api";
 
 export const callAPI = async (endpoint: string, data: object): Promise<any> => {
   const user = auth.currentUser;
@@ -145,7 +143,7 @@ const runSubscriptionFlow = async (
     });
 
     await set(
-      ref(database, `users/${userId}/razorpaySubscriptionId`),
+      ref(database, `users/${userId}/profile/razorpaySubscriptionId`),
       subscriptionId,
     );
 
@@ -248,8 +246,9 @@ const runOneTimeFlow = async (options: PaymentOptions): Promise<boolean> => {
 
 const savePaymentRecord = async (userId: string, data: object) => {
   try {
-    await set(ref(database, `users/${userId}/payments/${Date.now()}`), data);
+    await set(ref(database, `paymentHistory/${userId}/${Date.now()}`), data);
   } catch (_) {}
 };
 
 export { checkPremiumStatus as checkPremium };
+

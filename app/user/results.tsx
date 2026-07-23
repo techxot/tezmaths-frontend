@@ -327,23 +327,23 @@ export default function ResultsScreen() {
               result: "tmpfile",
               snapshotContentContainer: false,
             }}
-            style={{ backgroundColor: "white" }}
+            style={{ backgroundColor: isDark ? "#1A1A2E" : "white" }}
           >
             <View
               ref={cardRef}
               collapsable={false}
-              className="bg-custom-gray border-4 border-white p-4 rounded-3xl shadow-xl w-full"
+              className="bg-custom-gray border-4 border-white dark:border-dark-border p-4 rounded-3xl shadow-xl w-full"
               style={{
-                backgroundColor: "#f5f5f5",
+                backgroundColor: isDark ? "#25253A" : "#f5f5f5",
               }}
             >
               <View className="items-center mb-6">
-                <Text className="text-2xl font-bold text-gray-500">
+                <Text className="text-2xl font-bold text-gray-500 dark:text-gray-300">
                   @{username}
                 </Text>
               </View>
 
-              <View className="rounded-full h-40 w-40 border-4 border-primary bg-white overflow-hidden mx-auto">
+              <View className="rounded-full h-40 w-40 border-4 border-primary bg-white dark:bg-gray-700 overflow-hidden mx-auto">
                 <Image
                   source={avatarImages(avatar)}
                   style={{ width: "100%", height: "100%" }}
@@ -356,10 +356,10 @@ export default function ResultsScreen() {
                 </Text>
               </View>
 
-              <Text className="text-2xl font-bold text-center text-black mb-4">
+              <Text className="text-2xl font-bold text-center text-black dark:text-gray-50 mb-4">
                 {getMotivationalQuote()}
               </Text>
-              <Text className="text-3xl font-black text-center text-black mb-1">
+              <Text className="text-3xl font-black text-center text-black dark:text-gray-50 mb-1">
                 Score: {quizScore}
               </Text>
 
@@ -374,7 +374,7 @@ export default function ResultsScreen() {
               <View className="items-center mb-8 mt-3">
                 <Image source={logo} style={{ height: 30, width: 140 }} />
 
-                <Text className="text-black text-center">
+                <Text className="text-black dark:text-gray-300 text-center">
                   Sharpen your speed, master your math!
                 </Text>
               </View>

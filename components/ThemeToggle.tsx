@@ -32,16 +32,16 @@ export default function ThemeToggle({ style, compact = false }: ThemeToggleProps
   // Full version for profile screen — professional settings-style row
   return (
     <View
-      className="flex-row items-center justify-between px-5 py-4"
+      className="flex-row items-center justify-between px-5 py-4 border-t border-gray-100 dark:border-dark-border"
       style={style}
     >
       <View className="flex-row items-center gap-3">
-        <View className={`w-10 h-10 rounded-full items-center justify-center ${isDark ? "bg-gray-700" : "bg-light-orange"}`}>
-          <Text className="text-lg">{isDark ? "🌙" : "☀️"}</Text>
+        <View className={`w-11 h-11 rounded-xl items-center justify-center ${isDark ? "bg-indigo-900/40" : "bg-orange-50"}`}>
+          <Text className="text-xl">{isDark ? "🌙" : "☀️"}</Text>
         </View>
         <View>
           <Text className="text-base font-bold text-gray-900 dark:text-gray-50">
-            {isDark ? "Dark Mode" : "Light Mode"}
+            Dark Mode
           </Text>
           <Text className="text-xs text-gray-500 dark:text-gray-400">
             {isDark ? "Tap to switch to light" : "Tap to switch to dark"}

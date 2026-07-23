@@ -29,7 +29,6 @@ import { auth, database } from "../../firebase/firebaseConfig";
 import { BANNER_AD_UNIT_ID } from "../../utils/adService";
 import { useAds } from "../../utils/adContext";
 import ContactsInviteModal from "../../components/ContactsInviteModal";
-import ThemeToggle from "../../components/ThemeToggle";
 import { useTheme } from "../../contexts/ThemeContext";
 import { DataManager } from "@/utils/DataManager";
 
@@ -69,7 +68,7 @@ export default function ProfileScreen() {
   const currentUserId = auth.currentUser?.uid;
   const router = useRouter();
   const { showAds } = useAds();
-  const { isDark } = useTheme();
+  const { isDark, toggleTheme } = useTheme();
 
   // ─── State ─────────────────────────────────────────────────────────────────
 
@@ -93,7 +92,7 @@ export default function ProfileScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [userRank, setUserRank] = useState<number>(0);
   const [showInviteModal, setShowInviteModal] = useState(false);
-
+  const [bannerLoaded, setBannerLoaded] = useState(false);
   // ─── Rank Cache ────────────────────────────────────────────────────────────
 
   const rankCacheRef = React.useRef<number | null>(null);
@@ -258,6 +257,7 @@ export default function ProfileScreen() {
 
   const handleRefresh = async () => {
     setRefreshing(true);
+    setBannerLoaded(false);
     try {
       await loadUserData();
       await fetchUserRank();
@@ -472,112 +472,121 @@ ${shareConfig.hashtags}`;
           <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor="#F97316" colors={["#F97316"]} progressBackgroundColor={isDark ? "#25253A" : "#ffffff"} />
         }
       >
-        <View className="bg-white dark:bg-dark-bg px-4 pt-12 pb-6 flex flex-col gap-8">
+        <View className="bg-white dark:bg-dark-bg px-4 pt-4 pb-6 flex flex-col">
 
           {/* Profile Card */}
-          <View className="bg-white dark:bg-dark-surface border border-primary rounded-2xl p-6 shadow-sm">
-            <View className="flex-row justify-between items-start">
-              <View className="flex flex-row items-center justify-between w-full">
-                <View className="flex-row items-center">
-                  <View className="w-16 h-16 bg-gray-200 dark:bg-gray-700 rounded-full mr-4 justify-center items-center overflow-hidden">
-                    <Image
-                      source={getAvatarSource()}
-                      className="w-full h-full"
-                      resizeMode="cover"
-                    />
+          <View className="bg-white dark:bg-dark-surface border border-primary rounded-2xl p-5 shadow-sm mb-3">
+            <View className="flex-row items-center justify-between">
+              <View className="flex-row items-center flex-1">
+                <View className="w-16 h-16 bg-gray-200 dark:bg-gray-700 rounded-full mr-4 justify-center items-center overflow-hidden">
+                  <Image
+                    source={getAvatarSource()}
+                    className="w-full h-full"
+                    resizeMode="cover"
+                  />
+                </View>
+                <View className="flex-1">
+                  <View className="flex flex-row items-center gap-2">
+                    <Text className="text-2xl font-black text-custom-purple dark:text-gray-50">
+                      {userData.fullName}
+                    </Text>
+                    <TouchableOpacity onPress={handleEditProfile}>
+                      <Image
+                        source={require("../../assets/icons/edit-profile.png")}
+                        style={{ width: 18, height: 18 }}
+                        tintColor={isDark ? "#D1D5DB" : "#000"}
+                      />
+                    </TouchableOpacity>
                   </View>
-                  <View>
-                    <View className="flex flex-row items-center gap-2">
-                      <Text className="text-2xl font-black text-custom-purple dark:text-gray-50 w-fit">
-                        {userData.fullName}
+                  <View className="flex flex-row items-center gap-2 mt-1">
+                    <Text className="text-gray-600 dark:text-gray-300 text-base">
+                      @{userData.username}
+                    </Text>
+                    <TouchableOpacity
+                      onPress={handleLogout}
+                      className="bg-primary px-2 py-0.5 rounded-md"
+                    >
+                      <Text className="text-white font-semibold text-xs">
+                        LOG OUT
                       </Text>
-                      <TouchableOpacity onPress={handleEditProfile}>
-                        <Image
-                          source={require("../../assets/icons/edit-profile.png")}
-                          style={{ width: 18, height: 18 }}
-                          tintColor={isDark ? "#D1D5DB" : "#000"}
-                        />
-                      </TouchableOpacity>
-                    </View>
-                    <View className="flex justify-between flex-row gap-1 max-w-64 mt-2">
-                      <Text className="text-gray-600 dark:text-gray-300 text-lg">
-                        @{userData.username}
-                      </Text>
-                      <TouchableOpacity
-                        onPress={handleLogout}
-                        className="bg-primary px-2 py-1 rounded-lg"
-                      >
-                        <Text className="text-white font-semibold text-xs">
-                          LOG OUT
-                        </Text>
-                      </TouchableOpacity>
-                    </View>
+                    </TouchableOpacity>
                   </View>
                 </View>
               </View>
+              {/* Theme toggle icon */}
+              <TouchableOpacity
+                onPress={toggleTheme}
+                className={`w-10 h-10 rounded-full items-center justify-center ${isDark ? "bg-indigo-900/50" : "bg-orange-50"}`}
+              >
+                <Text className="text-lg">{isDark ? "🌙" : "☀️"}</Text>
+              </TouchableOpacity>
             </View>
-          </View>
-
-          {/* Settings */}
-          <View className="bg-white dark:bg-dark-surface border border-gray-200 dark:border-dark-border rounded-2xl overflow-hidden">
-            <View className="px-5 pt-4 pb-2">
-              <Text className="text-xs font-bold text-gray-400 dark:text-gray-500 uppercase tracking-wider">
-                Settings
-              </Text>
-            </View>
-            <ThemeToggle />
           </View>
 
           {/* Stats Section */}
-          <View className="border border-primary rounded-xl dark:bg-dark-surface">
-            <Text className="text-custom-purple dark:text-gray-50 text-xl w-full text-center font-black py-2 border-b border-primary">
+          <View className="border border-primary rounded-xl bg-white dark:bg-dark-surface overflow-hidden mb-3">
+            <Text className="text-custom-purple dark:text-gray-50 text-xl w-full text-center font-black py-3 border-b border-primary bg-orange-50/50 dark:bg-primary/10">
               Your Stats
             </Text>
             <View className="flex-row justify-between p-4">
-              <View className="items-center">
+              <View className="items-center flex-1">
                 <Text className="text-2xl font-black text-custom-purple dark:text-gray-50">
                   {userData.highScore % 1 !== 0
                     ? Math.round(userData.highScore * 10) / 10
                     : userData.highScore || 0}
                 </Text>
-                <Text className="text-custom-purple dark:text-gray-300 text-lg">High Score</Text>
+                <Text className="text-custom-purple dark:text-gray-300 text-sm">High Score</Text>
               </View>
-              <View className="items-center">
+              <View className="items-center flex-1 border-x border-gray-200 dark:border-dark-border">
                 <Text className="text-2xl font-black text-custom-purple dark:text-gray-50">
                   {formatNumber(userData.totalPoints || 0)}
                 </Text>
-                <Text className="text-custom-purple dark:text-gray-300 text-lg">Total Points</Text>
+                <Text className="text-custom-purple dark:text-gray-300 text-sm">Total Points</Text>
               </View>
-              <View className="items-center">
+              <View className="items-center flex-1">
                 <Text className="text-2xl font-black text-custom-purple dark:text-gray-50">
                   #{userRank > 0 ? (userRank) : "—"}
                 </Text>
-                <Text className="text-custom-purple dark:text-gray-300 text-lg">Ranking</Text>
+                <Text className="text-custom-purple dark:text-gray-300 text-sm">Ranking</Text>
               </View>
             </View>
           </View>
 
-          {/* Banner Ad */}
-          {showAds &&
-            <View className="items-center">
+          {/* Banner Ad — only rendered for free users */}
+          {/* {showAds && (
+            <View className="items-center mb-3">
               <BannerAd
                 unitId={BANNER_AD_UNIT_ID!}
                 size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
                 requestOptions={{ requestNonPersonalizedAdsOnly: true }}
               />
             </View>
-          }
+          )} */}
 
-          {/* Copy Confirmation */}
-          {copied && (
-            <View className="bg-green-100 border border-green-400 rounded-lg p-3">
-              <Text className="text-green-800 text-center font-medium">
-                Referral code copied to clipboard!
-              </Text>
-            </View>
-          )}
+          {/* Banner Ad — only rendered for free users */}
+{showAds && (
+  <View
+    style={{
+      alignItems: "center",
+      height: bannerLoaded ? undefined : 0,
+      marginBottom: bannerLoaded ? 12 : 0,
+      overflow: "hidden",
+    }}
+  >
+    <BannerAd
+      unitId={BANNER_AD_UNIT_ID!}
+      size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
+      requestOptions={{
+        requestNonPersonalizedAdsOnly: true,
+      }}
+      onAdLoaded={() => setBannerLoaded(true)}
+      onAdFailedToLoad={() => setBannerLoaded(false)}
+    />
+  </View>
+)}
 
           {/* Refer & Earn Section */}
+          <View className="mb-3">
           <ImageBackground
             source={require("../../assets/gradient.jpg")}
             style={{ borderRadius: 20, overflow: "hidden" }}
@@ -650,12 +659,20 @@ ${shareConfig.hashtags}`;
                   <Text className="text-white text-center font-bold">↗</Text>
                 </TouchableOpacity>
               </View>
+              {copied && (
+                <View className="bg-green-100 border border-green-400 rounded-lg p-2 mt-3">
+                  <Text className="text-green-800 text-center font-medium text-sm">
+                    Referral code copied to clipboard!
+                  </Text>
+                </View>
+              )}
             </View>
           </ImageBackground>
+          </View>
 
           {/* Social Links */}
-          <View>
-            <Text className="font-bold text-3xl text-custom-purple dark:text-gray-50 text-center border-b-2 dark:border-dark-border pb-2 mb-4">
+          <View className="bg-white dark:bg-dark-surface rounded-2xl p-4 border border-gray-200 dark:border-dark-border">
+            <Text className="font-bold text-2xl text-custom-purple dark:text-gray-50 text-center border-b border-gray-200 dark:border-dark-border pb-3 mb-4">
               LINKS
             </Text>
             <View className="flex-row justify-around">

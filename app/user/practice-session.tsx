@@ -420,10 +420,12 @@ export default function PracticeSession() {
         }
       }
 
-      const settingsRef = ref(database, "practiceLevelSettings");
-      const { data, exists } = await FB.safeGet(settingsRef);
+      // Fetch level settings from REST API (zero Firebase bandwidth)
+      const { contentApi } = await import("../../utils/contentApi");
+      const config = await contentApi.getAppConfig();
+      const data = config?.practiceLevelSettings;
 
-      if (exists && data) {
+      if (data) {
         const enabledLevels = Object.values(data)
           .filter((setting: any) => setting.enabled !== false)
           .map((setting: any) => setting.level);
@@ -514,9 +516,11 @@ export default function PracticeSession() {
       let loadedQuestions: Question[] = [];
 
       try {
-        const [progressResult, practiceResult] = await Promise.all([
+        // Fetch practice questions via REST API (zero Firebase bandwidth)
+        const { contentApi } = await import("../../utils/contentApi");
+        const [progressResult, practiceData] = await Promise.all([
           FB.safeGet(ref(database, `users/${user.uid}/progress/practiceProgress/${topicId}`)),
-          FB.safeGet(ref(database, `practiceQuestions/${topicId}/level${currentLevel}`)),
+          contentApi.getPracticeQuestions(topicId),
         ]);
 
         if (progressResult.exists && progressResult.data) {
@@ -525,8 +529,9 @@ export default function PracticeSession() {
           setTotalQuestionsAttempted(progressResult.data.totalQuestionsAttempted || 0);
         }
 
-        if (practiceResult.exists && practiceResult.data) {
-          loadedQuestions = Object.entries(practiceResult.data)
+        const levelData = practiceData?.[`level${currentLevel}`];
+        if (levelData) {
+          loadedQuestions = Object.entries(levelData)
             .map(([id, questionData]: [string, any]) => ({
               id,
               question: (questionData as any).question,
@@ -535,7 +540,7 @@ export default function PracticeSession() {
             .slice(0, questionsPerLevel);
         }
       } catch {
-        // Firebase failed (permissions, network, etc.) — fall through to generated questions
+        // API failed — fall through to generated questions
       }
 
       // Fill to questionsPerLevel with generated questions

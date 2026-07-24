@@ -168,6 +168,9 @@ export default function AdsSubscriptionManagement() {
       const adSettingsRef = ref(database, "adSettings");
       await update(adSettingsRef, newSettings);
       Alert.alert("Success", "Ad settings updated");
+      // Invalidate appConfig cache
+      const { contentApi } = await import("../../utils/contentApi");
+      contentApi.invalidate("appConfig").catch(() => {});
     } catch (error) {
       Alert.alert("Error", "Failed to update ad settings");
     }
@@ -247,6 +250,9 @@ export default function AdsSubscriptionManagement() {
       setShowPricingModal(false);
       await loadSettings();
       Alert.alert("Success", "Pricing saved successfully");
+      // Invalidate appConfig cache
+      const { contentApi } = await import("../../utils/contentApi");
+      contentApi.invalidate("appConfig").catch(() => {});
     } catch (error) {
       console.error("Error saving pricing:", error);
       Alert.alert("Error", "Failed to save pricing");

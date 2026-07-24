@@ -104,12 +104,11 @@ export default function PracticeModeSelection() {
         }
       }
 
-      const topicsRef = ref(database, "practiceTopics");
-      const result = await FB.safeGet(topicsRef);
-      const exists = result?.exists ?? false;
-      const data = result?.data ?? null;
+      // Fetch from REST API (server-cached, zero Firebase bandwidth)
+      const { contentApi } = await import("../../utils/contentApi");
+      const data = await contentApi.getPracticeTopics();
 
-      if (exists && data) {
+      if (data) {
         const topicsList: PracticeTopic[] = Object.entries(data)
           .map(([id, topicData]: [string, any]) => ({
             id,

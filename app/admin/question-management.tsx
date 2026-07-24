@@ -10,6 +10,7 @@ import {
   serverTimestamp,
   update,
 } from "firebase/database";
+import { API_URL } from "../../utils/apiConfig";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -218,6 +219,15 @@ export default function QuestionManagement() {
 
       // Update quiz counter (avoids full node download for dashboard stats)
       runTransaction(ref(database, "_counts/quizzes"), (current) => (current || 0) + 1).catch(() => {});
+
+      // Invalidate server quiz cache for this level
+      try {
+        const idToken = await auth.currentUser?.getIdToken();
+        await fetch(`${API_URL}/api/quizzes/invalidate/${levelNum}`, {
+          method: "POST",
+          headers: { "Authorization": `Bearer ${idToken}` },
+        });
+      } catch {}
 
       Alert.alert(
         "Success",

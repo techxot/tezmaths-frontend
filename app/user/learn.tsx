@@ -199,11 +199,11 @@ export default function LearnScreen() {
         }
       } catch { /* cache miss, fetch from Firebase */ }
 
-      // L2: Firebase read (only when cache is cold/expired)
+      // L2: REST API (server-cached, zero Firebase bandwidth)
       setLoading(true);
-      const videosSnapshot = await get(ref(database, "videos"));
-      if (videosSnapshot.exists()) {
-        const videosData = videosSnapshot.val();
+      const { contentApi } = await import("../../utils/contentApi");
+      const videosData = await contentApi.getVideos();
+      if (videosData) {
         const videoList: Video[] = Object.keys(videosData).map((key) => ({
           id: key,
           ...videosData[key],

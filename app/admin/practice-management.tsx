@@ -341,6 +341,10 @@ export default function PracticeManagement() {
         Alert.alert("Success", "Topic added successfully");
       }
 
+      // Invalidate server cache so clients get fresh practice topics immediately
+      const { contentApi } = await import("../../utils/contentApi");
+      contentApi.invalidate("practiceTopics").catch(() => {});
+
       setShowTopicModal(false);
       loadTopics();
     } catch (error) {
@@ -479,6 +483,11 @@ export default function PracticeManagement() {
       };
       await update(ref(database, `practiceLevelSettings/level${levelNumber}`), levelData);
       Alert.alert("Success", "Level settings saved successfully");
+
+      // Invalidate appConfig cache (contains practiceLevelSettings)
+      const { contentApi } = await import("../../utils/contentApi");
+      contentApi.invalidate("appConfig").catch(() => {});
+
       setShowLevelSettingsModal(false);
       loadLevelSettings();
     } catch (error) {
@@ -533,6 +542,11 @@ export default function PracticeManagement() {
       const questionRef = push(ref(database, `practiceQuestions/${selectedTopic}/${levelKey}`));
       await update(questionRef, { question: questionText, answer: questionAnswer });
       Alert.alert("Success", "Question added successfully");
+
+      // Invalidate practice questions cache for this topic
+      const { contentApi } = await import("../../utils/contentApi");
+      contentApi.invalidate("practiceQuestions", selectedTopic!).catch(() => {});
+
       setShowQuestionModal(false);
       loadQuestions(selectedTopic!);
     } catch (error) {

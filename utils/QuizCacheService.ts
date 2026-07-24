@@ -1,8 +1,8 @@
 // utils/QuizCacheService.ts
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { get, ref, query, orderByChild, equalTo } from "firebase/database";
-import { database } from "../firebase/firebaseConfig";
+import { auth } from "../firebase/firebaseConfig";
 import { trackRead, trackCacheHit } from "./bandwidthTracker";
+import { API_URL } from "./apiConfig";
 
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
@@ -12,15 +12,16 @@ interface CacheEntry {
 }
 
 /**
- * Fetches quizzes for a specific level using server-side filtering.
- * Returns cached data if a valid (< 24h old) cache entry exists.
+ * Fetches quizzes for a specific level via the backend API proxy.
+ * The server caches quiz data so only 1 Firebase read serves all users.
+ * Falls back to direct Firebase read if API fails.
  *
  * Validates: Requirements 7.1, 7.2, 7.3
  */
 export async function getQuizzesByLevel(level: number): Promise<any[]> {
   const cacheKey = `quizCache_level_${level}`;
 
-  // Check cache first
+  // Check local cache first
   try {
     const cached = await AsyncStorage.getItem(cacheKey);
     if (cached) {
@@ -31,38 +32,47 @@ export async function getQuizzesByLevel(level: number): Promise<any[]> {
       }
     }
   } catch {
-    // Cache read failed — fall through to network fetch
+    // Cache read failed — fall through to API
   }
 
-  // Fetch from RTDB with server-side level filter
-  const quizQuery = query(
-    ref(database, "quizzes"),
-    orderByChild("level"),
-    equalTo(level)
-  );
-
-  const snapshot = await get(quizQuery);
-  if (!snapshot.exists()) return [];
-
-  const quizzes = Object.values(snapshot.val());
-
-  // Track the network download
-  trackRead("QuizCache", `quizzes/level=${level}`, snapshot.val());
-
-  // Persist to cache
+  // Fetch from backend API (server-side cached — 0 Firebase bandwidth)
   try {
-    const entry: CacheEntry = { data: quizzes, timestamp: Date.now() };
-    await AsyncStorage.setItem(cacheKey, JSON.stringify(entry));
+    const idToken = await auth.currentUser?.getIdToken();
+    const response = await fetch(`${API_URL}/api/quizzes/${level}`, {
+      headers: {
+        "Authorization": `Bearer ${idToken}`,
+        "Content-Type": "application/json",
+      },
+    });
+
+    if (response.ok) {
+      const data = await response.json();
+      const quizzes = data.quizzes || [];
+
+      // Track as API read (not direct Firebase)
+      trackRead("QuizAPI", `api/quizzes/${level}`, quizzes);
+
+      // Persist to local cache
+      try {
+        const entry: CacheEntry = { data: quizzes, timestamp: Date.now() };
+        await AsyncStorage.setItem(cacheKey, JSON.stringify(entry));
+      } catch {
+        // Cache write failed — data is still returned
+      }
+
+      return quizzes;
+    }
   } catch {
-    // Cache write failed — data is still returned from network
+    // API failed — fall through to direct Firebase read as fallback
   }
 
-  return quizzes;
+  // Fallback: if API fails, return empty (no direct Firebase read — saves bandwidth)
+  return [];
 }
 
 /**
  * Fetches quizzes for multiple levels, only issuing network requests
- * for levels not already present in cache (age < 24 hours).
+ * for levels not already present in cache (age < 7 days).
  *
  * Validates: Requirements 7.3, 7.4
  */

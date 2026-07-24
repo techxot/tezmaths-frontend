@@ -192,6 +192,9 @@ export default function StudyWallManagement() {
 
       setShowTopicModal(false);
       await loadTopics();
+      // Invalidate study wall cache
+      const { contentApi } = await import("../../utils/contentApi");
+      contentApi.invalidate("studyWall").catch(() => {});
       Alert.alert("Success", "Topic saved successfully");
     } catch (error) {
       console.error("Error saving topic:", error);

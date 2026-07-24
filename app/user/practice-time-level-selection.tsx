@@ -109,10 +109,12 @@ export default function PracticeTimeLevelSelection() {
         }
       }
 
-      const timersRef = ref(database, "practiceTimerDurations");
-      const { data, exists } = await FB.safeGet(timersRef);
+      // Fetch timer durations via REST API (server-cached, zero Firebase bandwidth)
+      const { contentApi } = await import("../../utils/contentApi");
+      const config = await contentApi.getAppConfig();
+      const data = config?.practiceTimerDurations;
 
-      if (exists && data) {
+      if (data) {
         const timersList: TimerDuration[] = Object.entries(data)
           .map(([id, t]: [string, any]) => ({
             id,

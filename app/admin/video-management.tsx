@@ -150,6 +150,10 @@ export default function VideoManagement() {
       setDescription("");
       setVideoUrl("");
 
+      // Invalidate server video cache so clients get fresh data immediately
+      const { contentApi } = await import("../../utils/contentApi");
+      contentApi.invalidate("videos").catch(() => {});
+
       setSuccessMessage("Video uploaded successfully!");
     } catch (error) {
       console.error("Error uploading video:", error);

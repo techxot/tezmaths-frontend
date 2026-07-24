@@ -71,12 +71,12 @@ export default function LevelSelect() {
         }
       }
 
-      // L2: Firebase lightweight node — only downloads level keys (~100 bytes)
+      // L2: REST API (server-cached, zero Firebase bandwidth)
       // Questions are loaded on-demand by quiz-screen via QuizCacheService
-      const snapshot = await get(ref(database, "quizLevels"));
-      if (!snapshot.exists()) return [];
+      const { contentApi } = await import("../../utils/contentApi");
+      const levelsData = await contentApi.getQuizLevels();
+      if (!levelsData) return [];
 
-      const levelsData = snapshot.val();
       const allLevels = Object.keys(levelsData)
         .map(Number)
         .filter((n) => !isNaN(n))

@@ -1,11 +1,11 @@
 // app/user/leaderboard.tsx
 import { FontAwesome } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
   Image,
-  ImageBackground,
   RefreshControl,
   Text,
   View,
@@ -345,8 +345,10 @@ export default function LeaderboardScreen() {
   };
 
   const renderHeader = () => (
-    <ImageBackground
-      source={require("../../assets/gradient.jpg")}
+    <LinearGradient
+      colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 0 }}
       style={{ overflow: "hidden", marginTop: 20 }}
     >
       <View className="px-4 py-4">
@@ -354,12 +356,12 @@ export default function LeaderboardScreen() {
           <Image
             source={require("../../assets/icons/leaderboard.png")}
             style={{ width: 24, height: 24 }}
-            tintColor="#FF6B35"
+            tintColor={isDark ? "#F05A2A" : "#FFFFFF"}
           />
           <Text className="text-white text-3xl font-black">Leaderboard</Text>
         </View>
       </View>
-    </ImageBackground>
+    </LinearGradient>
   );
 
   const renderEmptyState = () => (

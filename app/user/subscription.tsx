@@ -1,11 +1,11 @@
 // app/user/subscription.tsx
 import { FontAwesome5 } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  ImageBackground,
   Modal,
   ScrollView,
   Text,
@@ -278,8 +278,10 @@ export default function SubscriptionScreen() {
 
     return (
       <View className="flex-1 bg-white dark:bg-dark-bg">
-        <ImageBackground
-          source={require("../../assets/gradient.jpg")}
+        <LinearGradient
+          colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
           style={{ overflow: "hidden", marginTop: 20 }}
         >
           <View className="px-4 py-8">
@@ -287,7 +289,7 @@ export default function SubscriptionScreen() {
               Your Plan
             </Text>
           </View>
-        </ImageBackground>
+        </LinearGradient>
         <ScrollView className="flex-1 px-6 py-8">
           <View className="rounded-3xl p-6 mb-6 items-center" style={{ backgroundColor: "#76184F" }}>
             <FontAwesome5 name="crown" size={52} color="#FEF4EC" />
@@ -357,8 +359,10 @@ export default function SubscriptionScreen() {
         </Modal>
       )}
 
-      <ImageBackground
-        source={require("../../assets/gradient.jpg")}
+      <LinearGradient
+        colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
         style={{ overflow: "hidden", marginTop: 20 }}
       >
         <View className="px-4 py-6">
@@ -366,7 +370,7 @@ export default function SubscriptionScreen() {
             Plans & Pricing
           </Text>
         </View>
-      </ImageBackground>
+      </LinearGradient>
 
       <ScrollView className="flex-1" showsVerticalScrollIndicator={false}>
         <View className="px-5 pt-8 pb-10">

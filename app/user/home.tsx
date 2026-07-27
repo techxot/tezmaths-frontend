@@ -13,7 +13,6 @@ import {
   AppStateStatus,
   BackHandler,
   Image,
-  ImageBackground,
   Modal,
   RefreshControl,
   ScrollView,
@@ -845,8 +844,10 @@ export default function HomeScreen() {
   return (
     <View className="flex-1 bg-white dark:bg-dark-bg">
       {/* HEADER */}
-      <ImageBackground
-        source={require("../../assets/gradient.jpg")}
+      <LinearGradient
+        colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
         style={{ overflow: "hidden", marginTop: 20 }}
       >
         <View className="px-4 py-4">
@@ -865,12 +866,13 @@ export default function HomeScreen() {
                 <Image
                   source={require("../../assets/icons/ribbon-badge.png")}
                   style={{ width: 28, height: 28 }}
+                  tintColor={isDark ? "#F05A2A" : "#FFFFFF"}
                 />
               </TouchableOpacity>
             </View>
           </View>
         </View>
-      </ImageBackground>
+      </LinearGradient>
 
       <ScrollView
         className="flex-1 bg-white dark:bg-dark-bg"
@@ -1043,15 +1045,16 @@ export default function HomeScreen() {
                 </Text>
               </View>
               <TouchableOpacity onPress={() => router.push("/user/level-select")} disabled={loading} activeOpacity={0.7}>
-                <ImageBackground
-                  source={require("../../assets/gradient.jpg")}
+                <LinearGradient
+                  colors={isDark ? ["#2D1B00", "#1A1200"] : ["#F05A2A", "#E04010"]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
                   style={{ borderRadius: 8, overflow: "hidden" }}
-                  imageStyle={{ borderRadius: 12 }}
                 >
                   <View className="py-3">
                     <Text className="text-white font-bold text-xl w-72 text-center">Start Quiz</Text>
                   </View>
-                </ImageBackground>
+                </LinearGradient>
               </TouchableOpacity>
             </View>
           </View>
@@ -1072,15 +1075,16 @@ export default function HomeScreen() {
                 </Text>
               </View>
               <TouchableOpacity onPress={() => router.push("/user/multiplayer-mode-selection")} disabled={loading} activeOpacity={0.7}>
-                <ImageBackground
-                  source={require("../../assets/gradient.jpg")}
+                <LinearGradient
+                  colors={isDark ? ["#2D1B00", "#1A1200"] : ["#F05A2A", "#E04010"]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
                   style={{ borderRadius: 8, overflow: "hidden" }}
-                  imageStyle={{ borderRadius: 12 }}
                 >
                   <View className="py-3">
                     <Text className="text-white font-bold text-xl w-72 text-center">Start Battle</Text>
                   </View>
-                </ImageBackground>
+                </LinearGradient>
               </TouchableOpacity>
             </View>
           </View>
@@ -1101,15 +1105,16 @@ export default function HomeScreen() {
                 </Text>
               </View>
               <TouchableOpacity onPress={() => router.push("/user/practice-mode-selection")} disabled={loading} activeOpacity={0.7}>
-                <ImageBackground
-                  source={require("../../assets/gradient.jpg")}
+                <LinearGradient
+                  colors={isDark ? ["#2D1B00", "#1A1200"] : ["#F05A2A", "#E04010"]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
                   style={{ borderRadius: 8, overflow: "hidden" }}
-                  imageStyle={{ borderRadius: 12 }}
                 >
                   <View className="py-3">
                     <Text className="text-white font-bold text-xl w-72 text-center">Start Practice</Text>
                   </View>
-                </ImageBackground>
+                </LinearGradient>
               </TouchableOpacity>
             </View>
           </View>

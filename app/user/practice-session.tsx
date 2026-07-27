@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { get, ref, update } from "firebase/database";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -10,7 +11,6 @@ import {
   AppStateStatus,
   BackHandler,
   Image,
-  ImageBackground,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -1044,8 +1044,10 @@ export default function PracticeSession() {
     <>
       <StatusBar barStyle="light-content" backgroundColor="#1F2937" />
 
-      <ImageBackground
-        source={require("../../assets/gradient.jpg")}
+      <LinearGradient
+        colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
         style={{ overflow: "hidden", marginTop: 20 }}
       >
         <View className="px-4 py-4">
@@ -1072,7 +1074,7 @@ export default function PracticeSession() {
             </View>
           </View>
         </View>
-      </ImageBackground>
+      </LinearGradient>
 
       <ScrollView
         className="flex-1 bg-white dark:bg-dark-bg"

@@ -1,4 +1,5 @@
 import { useFocusEffect } from "@react-navigation/native";
+import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { get, ref } from "firebase/database";
@@ -7,7 +8,6 @@ import {
   Alert,
   BackHandler,
   Image,
-  ImageBackground,
   SafeAreaView,
   ScrollView,
   Text,
@@ -23,7 +23,7 @@ const LEVELS_CACHE_TTL = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 export default function LevelSelect() {
   const router = useRouter();
-  useTheme(); // Ensure ThemeContext is active for dark: class support
+  const { isDark } = useTheme(); // Ensure ThemeContext is active for dark: class support
 
   // State variables
   const [currentLevel, setCurrentLevel] = useState(1);
@@ -323,8 +323,10 @@ export default function LevelSelect() {
     return (
       <SafeAreaView className="flex-1 bg-white dark:bg-dark-bg">
         <View className="flex-1 bg-white dark:bg-dark-bg">
-          <ImageBackground
-            source={require("../../assets/gradient.jpg")}
+          <LinearGradient
+            colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
             style={{ overflow: "hidden", marginTop: 20 }}
           >
             <View className="px-4 py-4">
@@ -332,14 +334,14 @@ export default function LevelSelect() {
                 <Image
                   source={require("../../assets/icons/quiz.png")}
                   style={{ width: 24, height: 24 }}
-                  tintColor="#FF6B35"
+                  tintColor={isDark ? "#F05A2A" : "#FFFFFF"}
                 />
                 <Text className="text-white text-3xl font-black">
                   Daily Speed Challenge
                 </Text>
               </View>
             </View>
-          </ImageBackground>
+          </LinearGradient>
 
           <View className="flex-1 justify-center">
             <AnimatedProgressBar />
@@ -352,8 +354,10 @@ export default function LevelSelect() {
   return (
     <SafeAreaView className="flex-1 bg-white dark:bg-dark-bg">
       <View className="flex-1 bg-white dark:bg-dark-bg">
-        <ImageBackground
-          source={require("../../assets/gradient.jpg")}
+        <LinearGradient
+          colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
           style={{ overflow: "hidden", marginTop: 20 }}
         >
           <View className="px-4 py-4">
@@ -361,12 +365,12 @@ export default function LevelSelect() {
               <Image
                 source={require("../../assets/icons/quiz.png")}
                 style={{ width: 24, height: 24 }}
-                tintColor="#FF6B35"
+                tintColor={isDark ? "#F05A2A" : "#FFFFFF"}
               />
               <Text className="text-white text-3xl font-black">Daily Speed Challenge</Text>
             </View>
           </View>
-        </ImageBackground>
+        </LinearGradient>
         <ScrollView className="flex-1" showsVerticalScrollIndicator={false}>
           <View className="relative py-12">
             <View className="absolute w-2 left-1/2 top-12 -translate-x-0.5 bg-black dark:bg-gray-600 h-full"></View>

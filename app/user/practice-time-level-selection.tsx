@@ -1,9 +1,10 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { ref } from "firebase/database";
 import React, { useCallback, useEffect, useState } from "react";
 import {
-  ActivityIndicator, Alert, BackHandler, Image, ImageBackground, Modal, SafeAreaView, ScrollView, StatusBar, Text, TouchableOpacity, View
+  ActivityIndicator, Alert, BackHandler, Image, Modal, SafeAreaView, ScrollView, StatusBar, Text, TouchableOpacity, View
 } from "react-native";
 import { auth, database } from "../../firebase/firebaseConfig";
 import { adService } from "../../utils/adService";
@@ -405,8 +406,10 @@ export default function PracticeTimeLevelSelection() {
       <StatusBar barStyle="light-content" backgroundColor="#1F2937" />
 
       {/* Header */}
-      <ImageBackground
-        source={require("../../assets/gradient.jpg")}
+      <LinearGradient
+        colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
         style={{ overflow: "hidden", marginTop: 20 }}
       >
         <View className="px-4 py-4">
@@ -414,12 +417,12 @@ export default function PracticeTimeLevelSelection() {
             <Image
               source={require("../../assets/icons/target.png")}
               style={{ width: 24, height: 24 }}
-              tintColor="#FF6B35"
+              tintColor={isDark ? "#F05A2A" : "#FFFFFF"}
             />
             <Text className="text-white text-3xl font-black">Practice Mode</Text>
           </View>
         </View>
-      </ImageBackground>
+      </LinearGradient>
 
       <ScrollView className="flex-1 bg-gray-50 dark:bg-dark-bg" showsVerticalScrollIndicator={false}>
         <View className="px-6 py-8">
@@ -437,15 +440,17 @@ export default function PracticeTimeLevelSelection() {
             </View>
 
             <View className="items-center mb-4">
-              <ImageBackground
-                source={require("../../assets/gradient.jpg")}
-                style={{ overflow: "hidden" }}
-                className="rounded-full px-6 py-3"
+              <LinearGradient
+                colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={{ overflow: "hidden", borderRadius: 999 }}
+                className="px-6 py-3"
               >
                 <Text className="text-white text-base font-bold">
                   Choose Practice Time
                 </Text>
-              </ImageBackground>
+              </LinearGradient>
             </View>
 
             <TouchableOpacity
@@ -471,15 +476,17 @@ export default function PracticeTimeLevelSelection() {
           {/* Level Selection Section */}
           <View className="mb-8">
             <View className="items-center mb-4">
-              <ImageBackground
-                source={require("../../assets/gradient.jpg")}
-                style={{ overflow: "hidden" }}
-                className="rounded-full px-6 py-3"
+              <LinearGradient
+                colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={{ overflow: "hidden", borderRadius: 999 }}
+                className="px-6 py-3"
               >
                 <Text className="text-white text-base font-bold">
                   Choose Level
                 </Text>
-              </ImageBackground>
+              </LinearGradient>
             </View>
 
             <TouchableOpacity
@@ -504,15 +511,17 @@ export default function PracticeTimeLevelSelection() {
             onPress={handleContinue}
             className="rounded-2xl overflow-hidden mt-4"
           >
-            <ImageBackground
-              source={require("../../assets/gradient.jpg")}
+            <LinearGradient
+              colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
               style={{ overflow: "hidden" }}
               className="px-8 py-4"
             >
               <Text className="text-white text-lg font-bold text-center">
                 Continue
               </Text>
-            </ImageBackground>
+            </LinearGradient>
           </TouchableOpacity>
 
         </View>

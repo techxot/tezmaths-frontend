@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
+import { LinearGradient } from "expo-linear-gradient";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { onValue, ref, off } from "firebase/database";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -8,7 +9,6 @@ import {
     Animated,
     BackHandler,
     Image,
-    ImageBackground,
     ScrollView,
     Text,
     TextInput,
@@ -1061,8 +1061,10 @@ export default function BattleScreen() {
 
     return (
         <View className="flex-1 bg-white dark:bg-dark-bg">
-            <ImageBackground
-                source={require("../../assets/gradient.jpg")}
+            <LinearGradient
+                colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
                 style={{ overflow: "hidden", marginTop: 20 }}
             >
                 <View className="px-4 py-4">
@@ -1089,7 +1091,7 @@ export default function BattleScreen() {
                         </View>
                     </View>
                 </View>
-            </ImageBackground>
+            </LinearGradient>
             <ScrollView className="flex-1 bg-white dark:bg-dark-bg" keyboardShouldPersistTaps="always" bounces={false}>
                 <View className="flex-1 p-2">
                     <View className="flex-row justify-between items-center mb-2">

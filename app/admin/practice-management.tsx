@@ -335,9 +335,15 @@ export default function PracticeManagement() {
 
       if (editingTopic) {
         await update(ref(database, `practiceTopics/${editingTopic.id}`), topicData);
+        // Invalidate practice topics cache
+        const { contentApi } = await import("../../utils/contentApi");
+        contentApi.invalidate("practiceTopics").catch(() => {});
         Alert.alert("Success", "Topic updated successfully");
       } else {
         await update(push(ref(database, "practiceTopics")), topicData);
+        // Invalidate practice topics cache
+        const { contentApi } = await import("../../utils/contentApi");
+        contentApi.invalidate("practiceTopics").catch(() => {});
         Alert.alert("Success", "Topic added successfully");
       }
 

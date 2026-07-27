@@ -10,6 +10,7 @@ import {
   Pressable,
   StatusBar,
   StyleSheet,
+  TouchableOpacity,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { auth } from "../../firebase/firebaseConfig";
@@ -33,7 +34,7 @@ const ACTIVE_COLOR = "#F97316";
 export default function TabsLayout() {
   const router = useRouter();
   const segments = useSegments();
-  const { isDark } = useTheme();
+  const { isDark, toggleTheme } = useTheme();
   const tabHistory = useRef<string[]>(["home"]);
   const [userId, setUserId] = useState<string | null>(auth.currentUser?.uid ?? null);
 
@@ -174,7 +175,7 @@ export default function TabsLayout() {
             source={require("../../assets/branding/png-logo.png")}
             style={{ width: 28, height: 28 }}
           />
-          <View>
+          <View style={{ flex: 1 }}>
             <Text style={{ color: "#F97316", fontSize: 15, fontWeight: "900", lineHeight: 18 }}>
               TezMaths
             </Text>
@@ -182,6 +183,14 @@ export default function TabsLayout() {
               Calculation Speed Booster
             </Text>
           </View>
+          {/* Theme toggle — accessible from all user screens */}
+          <TouchableOpacity
+            onPress={toggleTheme}
+            style={{ padding: 6 }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Text style={{ fontSize: 22 }}>{isDark ? "🌙" : "☀️"}</Text>
+          </TouchableOpacity>
         </View>
         <Tabs
           screenOptions={{

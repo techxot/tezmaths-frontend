@@ -1,5 +1,6 @@
 // app/user/learn.tsx
 import { FontAwesome } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import { get, ref } from "firebase/database";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -9,7 +10,6 @@ import {
   Alert,
   FlatList,
   Image,
-  ImageBackground,
   Modal,
   Platform,
   ScrollView,
@@ -834,8 +834,10 @@ export default function LearnScreen() {
     <View className="flex-1 bg-white dark:bg-dark-bg">
 
       {/* Header */}
-      <ImageBackground
-        source={require("../../assets/gradient.jpg")}
+      <LinearGradient
+        colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
         style={{ overflow: "hidden", marginTop: 20 }}
       >
         <View className="px-4 py-4">
@@ -843,7 +845,7 @@ export default function LearnScreen() {
             <Image
               source={require("../../assets/icons/learn.png")}
               style={{ width: 24, height: 24 }}
-              tintColor="#FF6B35"
+              tintColor={isDark ? "#F05A2A" : "#FFFFFF"}
             />
             <Text className="text-white text-3xl font-black">Learning</Text>
             {userHasPremium && (
@@ -855,7 +857,7 @@ export default function LearnScreen() {
             )}
           </View>
         </View>
-      </ImageBackground>
+      </LinearGradient>
 
       {/* Tab Switcher */}
       <View className="flex-row px-4 py-4 gap-3">
@@ -985,8 +987,10 @@ export default function LearnScreen() {
         <View className="flex-1 bg-white dark:bg-dark-bg" style={{ paddingTop: Platform.OS === "ios" ? 50 : 28 }}>
 
           {/* Modal Header */}
-          <ImageBackground
-            source={require("../../assets/gradient.jpg")}
+          <LinearGradient
+            colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
             style={{ overflow: "hidden" }}
           >
             <View className="px-4 py-4 flex-row items-center">
@@ -1021,7 +1025,7 @@ export default function LearnScreen() {
                 <View style={{ width: 40 }} />
               )}
             </View>
-          </ImageBackground>
+          </LinearGradient>
 
           {/* Modal Content */}
           {loadingStudy ? (

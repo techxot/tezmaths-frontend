@@ -1,4 +1,5 @@
 import { FontAwesome } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import React, { useEffect, useMemo, useState } from "react";
 import {
@@ -6,7 +7,6 @@ import {
   BackHandler,
   FlatList,
   Image,
-  ImageBackground,
   Text,
   View,
 } from "react-native";
@@ -234,8 +234,10 @@ export default function Achievements() {
 
   return (
     <View className="flex-1 bg-white dark:bg-dark-bg">
-      <ImageBackground
-        source={require("../../assets/gradient.jpg")}
+      <LinearGradient
+        colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
         style={{ overflow: "hidden", marginTop: 20 }}
       >
         <View className="px-4 py-4">
@@ -243,12 +245,12 @@ export default function Achievements() {
             <Image
               source={require("../../assets/icons/ribbon-badge.png")}
               style={{ width: 24, height: 24 }}
-              tintColor="#FF6B35"
+              tintColor={isDark ? "#F05A2A" : "#FFFFFF"}
             />
             <Text className="text-white text-3xl font-black">Achievements</Text>
           </View>
         </View>
-      </ImageBackground>
+      </LinearGradient>
 
       <FlatList
         data={listData}

@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { GoogleSignin } from "@react-native-google-signin/google-signin";
 import * as Clipboard from "expo-clipboard";
+import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import { signOut } from "firebase/auth";
 import {
@@ -14,7 +15,6 @@ import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Image,
-  ImageBackground,
   Linking,
   RefreshControl,
   ScrollView,
@@ -68,7 +68,7 @@ export default function ProfileScreen() {
   const currentUserId = auth.currentUser?.uid;
   const router = useRouter();
   const { showAds } = useAds();
-  const { isDark, toggleTheme } = useTheme();
+  const { isDark } = useTheme();
 
   // ─── State ─────────────────────────────────────────────────────────────────
 
@@ -449,22 +449,32 @@ ${shareConfig.hashtags}`;
 
   return (
     <View className="flex-1 bg-white dark:bg-dark-bg">
-      {/* Header */}
-      <ImageBackground
-        source={require("../../assets/gradient.jpg")}
-        style={{ overflow: "hidden", marginTop: 20 }}
+
+      {/* ── Gradient Header — "My Profile" ─────────────────────────────── */}
+      <LinearGradient
+        colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
+        style={{ overflow: "hidden" }}
       >
         <View className="px-4 py-4">
-          <View className="flex-row justify-center items-center gap-2">
+          <View className="flex-row items-center gap-2">
             <Image
               source={require("../../assets/icons/profile.png")}
-              style={{ width: 24, height: 24 }}
-              tintColor="#FF6B35"
+              style={{ width: 22, height: 22 }}
+              tintColor={isDark ? "#F05A2A" : "#FFFFFF"}
             />
-            <Text className="text-white text-3xl font-black">My Profile</Text>
+            <View>
+              <Text className={`text-2xl font-black ${isDark ? "text-primary" : "text-white"}`}>
+                My Profile
+              </Text>
+              <Text className={`text-xs ${isDark ? "text-gray-400" : "text-white/80"}`}>
+                Manage your account and track your progress
+              </Text>
+            </View>
           </View>
         </View>
-      </ImageBackground>
+      </LinearGradient>
 
       <ScrollView
         className="flex-1 bg-white dark:bg-dark-bg"
@@ -472,64 +482,81 @@ ${shareConfig.hashtags}`;
           <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor="#F97316" colors={["#F97316"]} progressBackgroundColor={isDark ? "#25253A" : "#ffffff"} />
         }
       >
-        <View className="bg-white dark:bg-dark-bg px-4 pt-4 pb-6 flex flex-col">
+        <View className="px-4 pt-3 pb-6 flex flex-col gap-3">
 
-          {/* Profile Card */}
-          <View className="bg-white dark:bg-dark-surface border border-primary rounded-2xl p-5 shadow-sm mb-3">
-            <View className="flex-row items-center justify-between">
-              <View className="flex-row items-center flex-1">
-                <View className="w-16 h-16 bg-gray-200 dark:bg-gray-700 rounded-full mr-4 justify-center items-center overflow-hidden">
+          {/* ── Profile Card ─────────────────────────────────────────────── */}
+          <View className="bg-white dark:bg-dark-surface border border-primary rounded-2xl p-4">
+            <View className="flex-row items-center gap-3">
+              {/* Avatar with camera overlay */}
+              <View style={{ position: "relative" }}>
+                <View className="w-20 h-20 rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden border-2 border-primary">
                   <Image
                     source={getAvatarSource()}
-                    className="w-full h-full"
+                    style={{ width: "100%", height: "100%" }}
                     resizeMode="cover"
                   />
                 </View>
-                <View className="flex-1">
-                  <View className="flex flex-row items-center gap-2">
-                    <Text className="text-2xl font-black text-custom-purple dark:text-gray-50">
-                      {userData.fullName}
-                    </Text>
-                    <TouchableOpacity onPress={handleEditProfile}>
-                      <Image
-                        source={require("../../assets/icons/edit-profile.png")}
-                        style={{ width: 18, height: 18 }}
-                        tintColor={isDark ? "#D1D5DB" : "#000"}
-                      />
-                    </TouchableOpacity>
-                  </View>
-                  <View className="flex flex-row items-center gap-2 mt-1">
-                    <Text className="text-gray-600 dark:text-gray-300 text-base">
-                      @{userData.username}
-                    </Text>
-                    <TouchableOpacity
-                      onPress={handleLogout}
-                      className="bg-primary px-2 py-0.5 rounded-md"
-                    >
-                      <Text className="text-white font-semibold text-xs">
-                        LOG OUT
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
+                <TouchableOpacity
+                  onPress={handleEditProfile}
+                  style={{
+                    position: "absolute",
+                    bottom: 0,
+                    right: 0,
+                    backgroundColor: "#F05A2A",
+                    borderRadius: 12,
+                    width: 24,
+                    height: 24,
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Text style={{ color: "white", fontSize: 12 }}>📷</Text>
+                </TouchableOpacity>
               </View>
-              {/* Theme toggle icon */}
+
+              {/* Name + username + logout */}
+              <View className="flex-1">
+                <View className="flex-row items-center gap-2">
+                  <Text className="text-xl font-black text-custom-purple dark:text-gray-50">{userData.fullName}</Text>
+                  <TouchableOpacity onPress={handleEditProfile}>
+                    <Image
+                      source={require("../../assets/icons/edit-profile.png")}
+                      style={{ width: 16, height: 16 }}
+                      tintColor={isDark ? "#D1D5DB" : "#000"}
+                    />
+                  </TouchableOpacity>
+                </View>
+                <Text className="text-gray-600 dark:text-gray-300 text-sm mt-0.5">@{userData.username}</Text>
+                <TouchableOpacity
+                  onPress={handleLogout}
+                  className="bg-primary px-4 py-1.5 rounded-lg mt-2 self-start"
+                >
+                  <Text className="text-white font-bold text-xs tracking-wide">LOG OUT</Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Arrow button */}
               <TouchableOpacity
-                onPress={toggleTheme}
-                className={`w-10 h-10 rounded-full items-center justify-center ${isDark ? "bg-indigo-900/50" : "bg-orange-50"}`}
+                onPress={handleEditProfile}
+                className="w-9 h-9 rounded-full bg-orange-50 dark:bg-dark-bg items-center justify-center"
               >
-                <Text className="text-lg">{isDark ? "🌙" : "☀️"}</Text>
+                <Text className="text-gray-500 dark:text-gray-300 text-base">›</Text>
               </TouchableOpacity>
             </View>
           </View>
 
-          {/* Stats Section */}
-          <View className="border border-primary rounded-xl bg-white dark:bg-dark-surface overflow-hidden mb-3">
-            <Text className="text-custom-purple dark:text-gray-50 text-xl w-full text-center font-black py-3 border-b border-primary bg-orange-50/50 dark:bg-primary/10">
-              Your Stats
-            </Text>
+          {/* ── Your Stats ───────────────────────────────────────────────── */}
+          <View className="border border-primary rounded-xl bg-white dark:bg-dark-surface overflow-hidden">
+            <View className="flex-row items-center gap-2 px-4 py-3 border-b border-primary bg-orange-50/50 dark:bg-primary/10">
+              <Text className="text-primary text-lg">📈</Text>
+              <Text className="text-xl font-black text-custom-purple dark:text-gray-50">Your Stats</Text>
+            </View>
             <View className="flex-row justify-between p-4">
+              {/* High Score */}
               <View className="items-center flex-1">
+                <View className="w-12 h-12 rounded-full border-2 border-primary items-center justify-center mb-2">
+                  <Text className="text-primary text-xl">☆</Text>
+                </View>
                 <Text className="text-2xl font-black text-custom-purple dark:text-gray-50">
                   {userData.highScore % 1 !== 0
                     ? Math.round(userData.highScore * 10) / 10
@@ -537,189 +564,168 @@ ${shareConfig.hashtags}`;
                 </Text>
                 <Text className="text-custom-purple dark:text-gray-300 text-sm">High Score</Text>
               </View>
+              {/* Total Points */}
               <View className="items-center flex-1 border-x border-gray-200 dark:border-dark-border">
+                <View className="w-12 h-12 rounded-full border-2 border-primary items-center justify-center mb-2">
+                  <Text className="text-primary text-xl">🏆</Text>
+                </View>
                 <Text className="text-2xl font-black text-custom-purple dark:text-gray-50">
                   {formatNumber(userData.totalPoints || 0)}
                 </Text>
                 <Text className="text-custom-purple dark:text-gray-300 text-sm">Total Points</Text>
               </View>
+              {/* Ranking */}
               <View className="items-center flex-1">
+                <View className="w-12 h-12 rounded-full border-2 border-primary items-center justify-center mb-2">
+                  <Text className="text-primary text-xl">🏅</Text>
+                </View>
                 <Text className="text-2xl font-black text-custom-purple dark:text-gray-50">
-                  #{userRank > 0 ? (userRank) : "—"}
+                  #{userRank > 0 ? userRank : "—"}
                 </Text>
                 <Text className="text-custom-purple dark:text-gray-300 text-sm">Ranking</Text>
               </View>
             </View>
           </View>
 
-          {/* Banner Ad — only rendered for free users */}
-          {/* {showAds && (
-            <View className="items-center mb-3">
+          {/* Banner Ad */}
+          {showAds && (
+            <View
+              style={{
+                alignItems: "center",
+                height: bannerLoaded ? undefined : 0,
+                marginBottom: bannerLoaded ? 0 : 0,
+                overflow: "hidden",
+              }}
+            >
               <BannerAd
                 unitId={BANNER_AD_UNIT_ID!}
                 size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
                 requestOptions={{ requestNonPersonalizedAdsOnly: true }}
+                onAdLoaded={() => setBannerLoaded(true)}
+                onAdFailedToLoad={() => setBannerLoaded(false)}
               />
             </View>
-          )} */}
+          )}
 
-          {/* Banner Ad — only rendered for free users */}
-{showAds && (
-  <View
-    style={{
-      alignItems: "center",
-      height: bannerLoaded ? undefined : 0,
-      marginBottom: bannerLoaded ? 12 : 0,
-      overflow: "hidden",
-    }}
-  >
-    <BannerAd
-      unitId={BANNER_AD_UNIT_ID!}
-      size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
-      requestOptions={{
-        requestNonPersonalizedAdsOnly: true,
-      }}
-      onAdLoaded={() => setBannerLoaded(true)}
-      onAdFailedToLoad={() => setBannerLoaded(false)}
-    />
-  </View>
-)}
+          {/* ── Refer & Earn ─────────────────────────────────────────────── */}
+          <View className="bg-white dark:bg-dark-surface border border-primary rounded-2xl p-4">
+            {/* Header row */}
+            <View className="flex-row items-start justify-between mb-1">
+              <View className="flex-row items-center gap-2">
+                <Text className="text-xl">🎁</Text>
+                <Text className="text-xl font-black text-custom-purple dark:text-gray-50">Refer & Earn</Text>
+              </View>
+              <View className="w-8 h-8 bg-primary rounded-full items-center justify-center">
+                <Text className="text-white font-black text-base">+</Text>
+              </View>
+            </View>
+            <Text className="text-gray-600 dark:text-gray-300 text-sm mb-3">
+              Share TezMaths with your friends & Earn 100 Points on each download!
+            </Text>
 
-          {/* Refer & Earn Section */}
-          <View className="mb-3">
-          <ImageBackground
-            source={require("../../assets/gradient.jpg")}
-            style={{ borderRadius: 20, overflow: "hidden" }}
-          >
-            <View className="rounded-2xl p-6">
-              <View className="flex-col gap-2 mb-4">
-                <View className="flex flex-row w-full justify-between">
-                  <Text className="text-white text-3xl font-black">
-                    Refer & Earn
-                  </Text>
-                  <View className="w-8 h-8 bg-primary rounded-full justify-center items-center">
-                    <Text className="text-white font-bold">+</Text>
-                  </View>
-                </View>
-                <Text className="text-gray-300 text-sm flex-wrap">
-                  Share TezMaths with your friends & Earn 100 Points on each
-                  download!
+            {/* Referral Code box */}
+            <Text className="text-sm text-custom-purple dark:text-gray-300 mb-1">Your Referral Code</Text>
+            <View className="flex-row items-center border border-dashed border-primary rounded-xl px-4 py-3 mb-3">
+              <Text className="flex-1 text-primary font-black text-lg tracking-widest">
+                {userData.username.toUpperCase()}
+              </Text>
+              <TouchableOpacity
+                onPress={handleCopyMessage}
+                className="bg-primary px-4 py-1.5 rounded-lg"
+              >
+                <Text className="text-white font-bold text-sm">COPY</Text>
+              </TouchableOpacity>
+            </View>
+
+            {copied && (
+              <View className="bg-green-50 dark:bg-green-900/20 border border-green-300 dark:border-green-700 rounded-lg px-3 py-2 mb-3">
+                <Text className="text-green-700 dark:text-green-400 text-center text-sm font-medium">
+                  ✓ Referral code copied!
                 </Text>
               </View>
+            )}
 
-              <View className="bg-white/5 rounded-xl p-4 mb-4">
-                <View className="flex-row justify-between items-center">
-                  <Text className="text-white font-semibold">
-                    {userData.username.toUpperCase()}
-                  </Text>
-                  <TouchableOpacity onPress={handleCopyMessage}>
-                    <View className="bg-primary px-3 py-1 rounded">
-                      <Text className="text-white text-md font-semibold">
-                        Copy
-                      </Text>
-                    </View>
-                  </TouchableOpacity>
-                </View>
-              </View>
-
-              <View className="flex-row justify-between mb-4">
-                <View className="items-center">
-                  <Text className="text-white text-xl font-bold">
-                    {formatNumber(userData.referralsSent)}
-                  </Text>
-                  <Text className="text-gray-400 text-sm">Sent</Text>
-                </View>
-                <View className="items-center">
-                  <Text className="text-white text-xl font-bold">
-                    {formatNumber(userData.referrals)}
-                  </Text>
-                  <Text className="text-gray-400 text-sm">Joined</Text>
-                </View>
-                <View className="items-center">
-                  <Text className="text-white text-xl font-bold">
-                    {formatNumber(userData.totalPoints)}
-                  </Text>
-                  <Text className="text-gray-400 text-sm">Points</Text>
-                </View>
-              </View>
-
-              <View className="flex-row gap-3">
-                <TouchableOpacity
-                  onPress={() => setShowInviteModal(true)}
-                  className="bg-primary py-3 rounded-xl flex-1"
-                >
-                  <Text className="text-white text-center font-bold">
-                    INVITE FROM CONTACTS
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  onPress={handleShareMessage}
-                  className="bg-white/20 py-3 px-4 rounded-xl"
-                >
-                  <Text className="text-white text-center font-bold">↗</Text>
-                </TouchableOpacity>
-              </View>
-              {copied && (
-                <View className="bg-green-100 border border-green-400 rounded-lg p-2 mt-3">
-                  <Text className="text-green-800 text-center font-medium text-sm">
-                    Referral code copied to clipboard!
-                  </Text>
-                </View>
-              )}
-            </View>
-          </ImageBackground>
-          </View>
-
-          {/* Social Links */}
-          <View className="bg-white dark:bg-dark-surface rounded-2xl p-4 border border-gray-200 dark:border-dark-border">
-            <Text className="font-bold text-2xl text-custom-purple dark:text-gray-50 text-center border-b border-gray-200 dark:border-dark-border pb-3 mb-4">
-              LINKS
-            </Text>
-            <View className="flex-row justify-around">
+            {/* Action buttons side by side */}
+            <View className="flex-row gap-3 mb-4">
               <TouchableOpacity
-                onPress={() => Linking.openURL("https://whatsapp.com/channel/0029VbB2IgH4inoh6HrLao13")}
-                activeOpacity={0.7}
+                onPress={handleShareMessage}
+                className="flex-1 flex-row items-center justify-center gap-2 border border-primary rounded-xl py-3 px-2"
               >
                 <Image
-                  source={require("../../assets/social/whatsapp.png")}
-                  style={{ width: 52, height: 52 }}
+                  source={require("../../assets/icons/share.png")}
+                  style={{ width: 14, height: 14 }}
+                  tintColor="#F05A2A"
                 />
+                <Text className="text-primary font-bold text-xs" numberOfLines={1}>SHARE LINK</Text>
               </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => setShowInviteModal(true)}
+                className="flex-1 flex-row items-center justify-center gap-1 bg-green-500 rounded-xl py-3 px-2"
+              >
+                <Text className="text-white text-sm">👤</Text>
+                <Text className="text-white font-bold text-xs" numberOfLines={1} adjustsFontSizeToFit>INVITE FROM CONTACTS</Text>
+              </TouchableOpacity>
+            </View>
 
+            {/* Stats row */}
+            <View className="flex-row justify-between pt-3 border-t border-gray-200 dark:border-dark-border">
+              <View className="items-center flex-1">
+                <Text className="text-xl font-black text-custom-purple dark:text-gray-50">
+                  {formatNumber(userData.referralsSent)}
+                </Text>
+                <Text className="text-custom-purple dark:text-gray-300 text-sm">Sent</Text>
+              </View>
+              <View className="items-center flex-1 border-x border-gray-200 dark:border-dark-border">
+                <Text className="text-xl font-black text-custom-purple dark:text-gray-50">
+                  {formatNumber(userData.referrals)}
+                </Text>
+                <Text className="text-custom-purple dark:text-gray-300 text-sm">Joined</Text>
+              </View>
+              <View className="items-center flex-1">
+                <Text className="text-xl font-black text-custom-purple dark:text-gray-50">
+                  {formatNumber(userData.totalPoints)}
+                </Text>
+                <Text className="text-custom-purple dark:text-gray-300 text-sm">Points</Text>
+              </View>
+            </View>
+          </View>
+
+          {/* ── Connect With Us ───────────────────────────────────────────── */}
+          <View className="bg-white dark:bg-dark-surface border border-gray-200 dark:border-dark-border rounded-2xl p-4">
+            <Text className="font-black text-xl text-custom-purple dark:text-gray-50 border-b border-gray-200 dark:border-dark-border pb-3 mb-4">
+              Connect With Us
+            </Text>
+            <View className="flex-row justify-around">
               <TouchableOpacity
                 onPress={() => Linking.openURL("https://www.instagram.com/tez_maths")}
                 activeOpacity={0.7}
               >
-                <Image
-                  source={require("../../assets/social/instagram.png")}
-                  style={{ width: 52, height: 52 }}
-                />
+                <Image source={require("../../assets/social/instagram.png")} style={{ width: 48, height: 48 }} />
               </TouchableOpacity>
-
-              <TouchableOpacity
-                onPress={() => Linking.openURL("https://www.facebook.com/profile.php?id=61575655602905")}
-                activeOpacity={0.7}
-              >
-                <Image
-                  source={require("../../assets/social/facebook.png")}
-                  style={{ width: 52, height: 52 }}
-                />
-              </TouchableOpacity>
-
               <TouchableOpacity
                 onPress={() => Linking.openURL("https://t.me/tezmathscalculation")}
                 activeOpacity={0.7}
               >
-                <Image
-                  source={require("../../assets/social/telegram.png")}
-                  style={{ width: 52, height: 52 }}
-                />
+                <Image source={require("../../assets/social/telegram.png")} style={{ width: 48, height: 48 }} />
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => Linking.openURL("https://whatsapp.com/channel/0029VbB2IgH4inoh6HrLao13")}
+                activeOpacity={0.7}
+              >
+                <Image source={require("../../assets/social/whatsapp.png")} style={{ width: 48, height: 48 }} />
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => Linking.openURL("https://www.facebook.com/profile.php?id=61575655602905")}
+                activeOpacity={0.7}
+              >
+                <Image source={require("../../assets/social/facebook.png")} style={{ width: 48, height: 48 }} />
               </TouchableOpacity>
             </View>
           </View>
 
         </View>
       </ScrollView>
+
       <ContactsInviteModal
         visible={showInviteModal}
         onClose={() => setShowInviteModal(false)}

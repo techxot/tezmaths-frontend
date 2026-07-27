@@ -22,6 +22,7 @@ import {
   isVersionOutdated,
 } from "../utils/versionCheck";
 import { ThemeProvider } from "../contexts/ThemeContext";
+import { GuestModeProvider } from "../utils/GuestModeContext";
 
 // ── Re-apply theme on app resume + persist bandwidth stats on background ─
 // The ThemeProvider handles re-applying the user's stored theme via its own
@@ -186,8 +187,11 @@ export default function RootLayout() {
 
         if (user) {
           await AsyncStorage.setItem("lastLoggedInUid", user.uid);
-          // Start the centralized user listener for this authenticated session
-          UserListenerService.getInstance().start(user.uid);
+          // Start the centralized user listener only for registered (non-anonymous) users
+          // Anonymous/guest users have no Firebase user node — no listener needed
+          if (!user.isAnonymous) {
+            UserListenerService.getInstance().start(user.uid);
+          }
         } else {
           // User signed out — detach the centralized user listener
           UserListenerService.getInstance().stop();
@@ -305,7 +309,13 @@ export default function RootLayout() {
     );
   }
 
-  return <ThemeProvider><Slot /></ThemeProvider>;
+  return (
+    <GuestModeProvider>
+      <ThemeProvider>
+        <Slot />
+      </ThemeProvider>
+    </GuestModeProvider>
+  );
 }
 
 const styles = StyleSheet.create({

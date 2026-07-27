@@ -26,7 +26,8 @@ export async function getQuizzesByLevel(level: number): Promise<any[]> {
     const cached = await AsyncStorage.getItem(cacheKey);
     if (cached) {
       const entry: CacheEntry = JSON.parse(cached);
-      if (Date.now() - entry.timestamp < CACHE_TTL_MS) {
+      // Only serve cache if it's fresh AND has actual data (don't serve empty cache)
+      if (Date.now() - entry.timestamp < CACHE_TTL_MS && Array.isArray(entry.data) && entry.data.length > 0) {
         trackCacheHit("QuizCache", `quizzes/level=${level}`);
         return entry.data;
       }
@@ -61,8 +62,11 @@ export async function getQuizzesByLevel(level: number): Promise<any[]> {
       }
 
       return quizzes;
+    } else {
+      console.error(`[QuizCache] API returned ${response.status} for level ${level}`);
     }
-  } catch {
+  } catch (err) {
+    console.error(`[QuizCache] API fetch failed for level ${level}:`, err);
     // API failed — fall through to direct Firebase read as fallback
   }
 

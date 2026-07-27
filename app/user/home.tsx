@@ -30,6 +30,8 @@ import { getRandomQuote } from "../../utils/mathQuotes";
 import { checkStreakDecay } from "../../utils/streakManager";
 import { DataManager } from "@/utils/DataManager";
 import { useTheme } from "../../contexts/ThemeContext";
+import { useGuestMode } from "../../utils/GuestModeContext";
+import RegistrationPromptModal from "../../components/RegistrationPromptModal";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 const FETCH_THROTTLE_MS = 5 * 60 * 1000;
@@ -155,6 +157,10 @@ const formatDateForInput = (isoDate: string): string => {
 
 export default function HomeScreen() {
   const { isDark } = useTheme();
+  const { isGuest } = useGuestMode();
+  const [guestPromptVisible, setGuestPromptVisible] = useState(false);
+  const [guestPromptReason, setGuestPromptReason] = useState("");
+  const [guestBannerDismissed, setGuestBannerDismissed] = useState(false);
   const backHandlerRef = useRef<ReturnType<
     typeof BackHandler.addEventListener
   > | null>(null);
@@ -879,6 +885,31 @@ export default function HomeScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#F97316" colors={["#F97316"]} progressBackgroundColor={isDark ? "#25253A" : "#ffffff"} />}
       >
 
+        {/* ─── Guest Mode Banner ───────────────────────────────────────── */}
+        {isGuest && !guestBannerDismissed && (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              backgroundColor: "#F97316",
+              paddingHorizontal: 16,
+              paddingVertical: 10,
+              marginHorizontal: 16,
+              marginTop: 12,
+              borderRadius: 12,
+            }}
+          >
+            <Text style={{ color: "#fff", fontWeight: "700", fontSize: 13, flex: 1 }}>
+              🎓 Sign up to unlock all features
+            </Text>
+            <TouchableOpacity onPress={() => setGuestBannerDismissed(true)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <Text style={{ color: "#fff", fontSize: 18, fontWeight: "900", marginLeft: 8 }}>×</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+        {/* ─────────────────────────────────────────────────────────────── */}
+
         {/* ─── Exam Countdown Banner ───────────────────────────────────── */}
         <View className="px-4 pt-4">
           {examData && timerDisplay ? (
@@ -1074,15 +1105,31 @@ export default function HomeScreen() {
                   Challenge friends to real-time maths battles!
                 </Text>
               </View>
-              <TouchableOpacity onPress={() => router.push("/user/multiplayer-mode-selection")} disabled={loading} activeOpacity={0.7}>
+              <TouchableOpacity
+                onPress={() => {
+                  if (isGuest) {
+                    setGuestPromptReason("Register to battle with friends");
+                    setGuestPromptVisible(true);
+                  } else {
+                    router.push("/user/multiplayer-mode-selection");
+                  }
+                }}
+                disabled={loading}
+                activeOpacity={0.7}
+              >
                 <LinearGradient
                   colors={isDark ? ["#2D1B00", "#1A1200"] : ["#F05A2A", "#E04010"]}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 0 }}
                   style={{ borderRadius: 8, overflow: "hidden" }}
                 >
-                  <View className="py-3">
-                    <Text className="text-white font-bold text-xl w-72 text-center">Start Battle</Text>
+                  <View className="py-3 flex-row items-center justify-center">
+                    <Text className="text-white font-bold text-xl text-center">Start Battle</Text>
+                    {isGuest && (
+                      <View style={{ position: "absolute", left: 12 }}>
+                        <Text style={{ fontSize: 16 }}>🔒</Text>
+                      </View>
+                    )}
                   </View>
                 </LinearGradient>
               </TouchableOpacity>
@@ -1104,15 +1151,31 @@ export default function HomeScreen() {
                   Practice and boost your calculation speed
                 </Text>
               </View>
-              <TouchableOpacity onPress={() => router.push("/user/practice-mode-selection")} disabled={loading} activeOpacity={0.7}>
+              <TouchableOpacity
+                onPress={() => {
+                  if (isGuest) {
+                    setGuestPromptReason("Register to access practice mode");
+                    setGuestPromptVisible(true);
+                  } else {
+                    router.push("/user/practice-mode-selection");
+                  }
+                }}
+                disabled={loading}
+                activeOpacity={0.7}
+              >
                 <LinearGradient
                   colors={isDark ? ["#2D1B00", "#1A1200"] : ["#F05A2A", "#E04010"]}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 0 }}
                   style={{ borderRadius: 8, overflow: "hidden" }}
                 >
-                  <View className="py-3">
-                    <Text className="text-white font-bold text-xl w-72 text-center">Start Practice</Text>
+                  <View className="py-3 flex-row items-center justify-center">
+                    <Text className="text-white font-bold text-xl text-center">Start Practice</Text>
+                    {isGuest && (
+                      <View style={{ position: "absolute", left: 12 }}>
+                        <Text style={{ fontSize: 16 }}>🔒</Text>
+                      </View>
+                    )}
                   </View>
                 </LinearGradient>
               </TouchableOpacity>
@@ -1399,6 +1462,17 @@ export default function HomeScreen() {
         </View>
       </Modal>
       {/* ──────────────────────────────────────────────────────────────────────── */}
+
+      {/* Guest Registration Prompt Modal */}
+      <RegistrationPromptModal
+        visible={guestPromptVisible}
+        onClose={() => setGuestPromptVisible(false)}
+        onRegister={() => {
+          setGuestPromptVisible(false);
+          router.push("/signup");
+        }}
+        reason={guestPromptReason}
+      />
 
     </View>
   );

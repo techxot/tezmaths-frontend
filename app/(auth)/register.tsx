@@ -395,9 +395,16 @@ export default function RegisterScreen() {
         Alert.alert(
           "Profile Complete!",
           "Welcome back! Your profile has been completed successfully.",
-          [{ text: "Continue", onPress: () => router.replace("/user/home") }]
+          [{
+            text: "Continue",
+            onPress: async () => {
+              await AsyncStorage.removeItem("guestQuizCount").catch(() => {});
+              router.replace("/user/home");
+            }
+          }]
         );
       } else {
+        await AsyncStorage.removeItem("guestQuizCount").catch(() => {});
         router.replace("/user/home");
       }
     } catch (error) {

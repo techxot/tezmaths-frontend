@@ -14,6 +14,7 @@ import { auth } from "../../firebase/firebaseConfig";
 import { DataManager } from "@/utils/DataManager";
 import { API_URL } from "@/utils/apiConfig";
 import { useTheme } from "../../contexts/ThemeContext";
+import { useGuestMode } from "../../utils/GuestModeContext";
 
 interface LeaderboardUser {
   id: string;
@@ -88,6 +89,7 @@ export default function LeaderboardScreen() {
   const [cachedData, setCachedData] = useState<LeaderboardUser[] | null>(null);
   const [lastFetchTime, setLastFetchTime] = useState<number>(0);
   const { isDark } = useTheme();
+  const { isGuest } = useGuestMode();
 
   const CACHE_DURATION = 10 * 60 * 1000;
 
@@ -183,8 +185,8 @@ export default function LeaderboardScreen() {
 
       let finalLeaderboard = [...topUsers];
 
-      // Append current user if they are outside top 10
-      if (data.currentUser) {
+      // Append current user if they are outside top 10 (skip for guests)
+      if (data.currentUser && !isGuest) {
         finalLeaderboard.push({
           id: data.currentUser.userId,
           username: data.currentUser.username,

@@ -17,6 +17,8 @@ import {
 import SoundManager from "../../components/soundManager";
 import { auth, database } from "../../firebase/firebaseConfig";
 import { useTheme } from "../../contexts/ThemeContext";
+import { useGuestMode } from "../../utils/GuestModeContext";
+import RegistrationPromptModal from "../../components/RegistrationPromptModal";
 
 const LEVELS_CACHE_KEY = "availableQuizLevels";
 const LEVELS_CACHE_TTL = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -24,6 +26,8 @@ const LEVELS_CACHE_TTL = 7 * 24 * 60 * 60 * 1000; // 7 days
 export default function LevelSelect() {
   const router = useRouter();
   const { isDark } = useTheme(); // Ensure ThemeContext is active for dark: class support
+  const { isGuest, showRegistrationPrompt } = useGuestMode();
+  const [guestPromptVisible, setGuestPromptVisible] = useState(false);
 
   // State variables
   const [currentLevel, setCurrentLevel] = useState(1);
@@ -69,6 +73,7 @@ export default function LevelSelect() {
         if (Array.isArray(parsed) && parsed.length > 0) {
           return parsed as number[];
         }
+        // Empty cache — fall through to API to refresh
       }
 
       // L2: REST API (server-cached, zero Firebase bandwidth)
@@ -106,6 +111,17 @@ export default function LevelSelect() {
   const loadUserData = useCallback(async () => {
     const userId = auth.currentUser?.uid;
     if (!userId) {
+      // No user yet — but still load available levels for guest users
+      // Levels are fetched from API which works with anonymous tokens
+      try {
+        const levels = await loadAvailableLevels();
+        setAvailableLevels(levels);
+        if (levels.length > 0) {
+          setCurrentLevel(levels[0]);
+        }
+      } catch {
+        // ignore
+      }
       setIsLoading(false);
       return;
     }
@@ -403,33 +419,50 @@ export default function LevelSelect() {
                 const isCompleted = completedLevels.includes(level);
                 const isCurrent = level === currentLevel;
                 const isUnlocked = level <= currentLevel;
+                // Guests can only access the first 2 levels
+                const isLockedForGuest = isGuest && level > 2;
 
                 return (
                   <View key={level} className="items-center mb-4">
                     <TouchableOpacity
-                      className={`w-16 h-16 rounded-full justify-center items-center border-2 border-white shadow-lg ${isCompleted
-                        ? "bg-green-500"
-                        : isCurrent
-                          ? "bg-primary"
-                          : isUnlocked
-                            ? "bg-primary"
-                            : "bg-gray-300 dark:bg-gray-600"
-                        }`}
-                      onPress={() => isUnlocked && handleLevelSelect(level)}
+                      className={`w-16 h-16 rounded-full justify-center items-center border-2 border-white shadow-lg ${
+                        isLockedForGuest
+                          ? "bg-gray-400 dark:bg-gray-700"
+                          : isCompleted
+                            ? "bg-green-500"
+                            : isCurrent
+                              ? "bg-primary"
+                              : isUnlocked
+                                ? "bg-primary"
+                                : "bg-gray-300 dark:bg-gray-600"
+                      }`}
+                      onPress={() => {
+                        if (isLockedForGuest) {
+                          showRegistrationPrompt("Register to unlock all 64 levels");
+                          setGuestPromptVisible(true);
+                          return;
+                        }
+                        isUnlocked && handleLevelSelect(level);
+                      }}
                       disabled={
-                        !isUnlocked ||
+                        (!isUnlocked && !isLockedForGuest) ||
                         navigationInProgressRef.current ||
                         isLoading
                       }
                     >
-                      <Text
-                        className={`text-2xl font-bold ${isUnlocked || isCompleted || isCurrent
-                          ? "text-white"
-                          : "text-gray-500 dark:text-gray-400"
+                      {isLockedForGuest ? (
+                        <Text className="text-2xl">🔒</Text>
+                      ) : (
+                        <Text
+                          className={`text-2xl font-bold ${
+                            isUnlocked || isCompleted || isCurrent
+                              ? "text-white"
+                              : "text-gray-500 dark:text-gray-400"
                           }`}
-                      >
-                        {level}
-                      </Text>
+                        >
+                          {level}
+                        </Text>
+                      )}
                     </TouchableOpacity>
                   </View>
                 );
@@ -438,6 +471,16 @@ export default function LevelSelect() {
           </View>
         </ScrollView>
       </View>
+
+      <RegistrationPromptModal
+        visible={guestPromptVisible}
+        onClose={() => setGuestPromptVisible(false)}
+        onRegister={() => {
+          setGuestPromptVisible(false);
+          router.push("/signup");
+        }}
+        reason="Register to unlock all 64 levels"
+      />
     </SafeAreaView>
   );
 }

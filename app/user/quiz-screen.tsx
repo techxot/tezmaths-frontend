@@ -31,6 +31,8 @@ import { useAds } from "../../utils/adContext";
 import { DataManager } from "../../utils/DataManager";
 import { getQuizzesByLevel } from "../../utils/QuizCacheService";
 import { useTheme } from "../../contexts/ThemeContext";
+import { useGuestMode, GUEST_QUIZ_LIMIT } from "../../utils/GuestModeContext";
+import RegistrationPromptModal from "../../components/RegistrationPromptModal";
 
 // ##################################################################################
 // CONFIGURATION & CONSTANTS
@@ -177,6 +179,8 @@ export default function QuizScreen() {
   const currentLevel = Number(level) || 1;
   const { showAds } = useAds();
   const { isDark } = useTheme();
+  const { isGuest, showRegistrationPrompt } = useGuestMode();
+  const [guestLimitModalVisible, setGuestLimitModalVisible] = useState(false);
 
   // ================================================================================
   // STATE: CORE QUIZ DATA
@@ -791,6 +795,12 @@ export default function QuizScreen() {
           return;
         }
 
+        // Guests cannot advance beyond level 2 — send to results without level increment
+        if (isGuest) {
+          handleGameEnd(levelScore, levelCorrectAnswers, true);
+          return;
+        }
+
         const userRef = ref(database, `users/${userId}/stats`);
 
         // Fire and forget — don't block level transition
@@ -871,7 +881,7 @@ export default function QuizScreen() {
         handleGameEnd();
       }
     },
-    [currentLevel, accumulatedScore, gameStartTime, questions.length, handleGameEnd]
+    [currentLevel, accumulatedScore, gameStartTime, questions.length, handleGameEnd, isGuest]
   );
 
   // ##################################################################################
@@ -1160,6 +1170,13 @@ export default function QuizScreen() {
     // Only block on questions — revive settings and user data load in background
     loadReviveSettings().catch(console.error);
     loadUserData().catch(console.error);
+
+    // Guest quiz attempt limit gate
+    if (isGuest && guestQuizCount >= GUEST_QUIZ_LIMIT) {
+      setGuestLimitModalVisible(true);
+      return; // Do NOT load questions
+    }
+
     await loadQuestions();
 
     SoundManager.stopAllSounds();
@@ -1167,6 +1184,7 @@ export default function QuizScreen() {
     params.isSelectedLevel, params.gameStartTime, params.accumulatedScore,
     params.level, params.reload,
     resetQuizState, loadUserData, loadQuestions, loadReviveSettings,
+    isGuest, guestQuizCount,
   ]);
 
   useFocusEffect(
@@ -1540,6 +1558,20 @@ export default function QuizScreen() {
         onSeeScorecard={handleSeeScorecard}
         canRevive={reviveCount < maxRevives}
         score={accumulatedScore + quizScore}
+      />
+
+      {/* GUEST QUIZ LIMIT MODAL */}
+      <RegistrationPromptModal
+        visible={guestLimitModalVisible}
+        reason="Register to continue playing & save your scores"
+        onClose={() => {
+          setGuestLimitModalVisible(false);
+          router.replace("/user/home");
+        }}
+        onRegister={() => {
+          setGuestLimitModalVisible(false);
+          router.push("/signup");
+        }}
       />
     </>
   );

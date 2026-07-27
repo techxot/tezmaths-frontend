@@ -31,6 +31,7 @@ import { useAds } from "../../utils/adContext";
 import ContactsInviteModal from "../../components/ContactsInviteModal";
 import { useTheme } from "../../contexts/ThemeContext";
 import { DataManager } from "@/utils/DataManager";
+import { useGuestMode } from "../../utils/GuestModeContext";
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
@@ -69,6 +70,7 @@ export default function ProfileScreen() {
   const router = useRouter();
   const { showAds } = useAds();
   const { isDark } = useTheme();
+  const { isGuest } = useGuestMode();
 
   // ─── State ─────────────────────────────────────────────────────────────────
 
@@ -441,6 +443,59 @@ ${shareConfig.hashtags}`;
     return (
       <View className="flex-1 bg-white dark:bg-dark-bg justify-center items-center">
         <ActivityIndicator size="large" color="#F05A2A" />
+      </View>
+    );
+  }
+
+  // ─── Guest Mode — show registration prompt instead of profile ─────────────
+
+  if (isGuest) {
+    return (
+      <View className="flex-1 bg-white dark:bg-dark-bg justify-center items-center px-8">
+        {/* Gradient header to keep visual consistency */}
+        <LinearGradient
+          colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
+          style={{ position: "absolute", top: 0, left: 0, right: 0, overflow: "hidden" }}
+        >
+          <View className="px-4 py-4">
+            <View className="flex-row items-center gap-2">
+              <Image
+                source={require("../../assets/icons/profile.png")}
+                style={{ width: 22, height: 22 }}
+                tintColor={isDark ? "#F05A2A" : "#FFFFFF"}
+              />
+              <Text className={`text-2xl font-black ${isDark ? "text-primary" : "text-white"}`}>
+                My Profile
+              </Text>
+            </View>
+          </View>
+        </LinearGradient>
+
+        <Text style={{ fontSize: 64 }}>🎓</Text>
+        <Text className="text-2xl font-black text-center text-gray-900 dark:text-gray-50 mt-4 mb-3">
+          Create Your Account
+        </Text>
+        <Text className="text-base text-center text-gray-600 dark:text-gray-300 mb-8 leading-6">
+          Create your account to track your progress, save scores, and battle friends
+        </Text>
+
+        <TouchableOpacity
+          onPress={() => router.push("/signup")}
+          className="bg-primary rounded-2xl py-4 items-center w-full mb-3"
+          activeOpacity={0.85}
+        >
+          <Text className="text-white font-black text-base tracking-wide">Register Now</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          onPress={() => router.push("/login")}
+          className="border border-primary rounded-2xl py-4 items-center w-full"
+          activeOpacity={0.85}
+        >
+          <Text className="text-primary font-bold text-base">Log In</Text>
+        </TouchableOpacity>
       </View>
     );
   }

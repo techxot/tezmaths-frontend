@@ -18,6 +18,7 @@ import SoundManager from "../../components/soundManager";
 import { updateUserScore } from "../../utils/firebaseService";
 import { auth } from "../../firebase/firebaseConfig";
 import { useTheme } from "../../contexts/ThemeContext";
+import { useGuestMode } from "../../utils/GuestModeContext";
 
 // Import logo as a module declaration instead of direct import
 const logo = require("../../assets/branding/tezmaths-full-logo.png");
@@ -41,6 +42,7 @@ export default function ResultsScreen() {
   const [userData, setUserData] = useState({ username: "player" });
   const [isSharing, setIsSharing] = useState(false);
   const { isDark } = useTheme();
+  const { isGuest, incrementQuizCount } = useGuestMode();
 
   const [isNavigating, setIsNavigating] = useState(false);
 
@@ -97,10 +99,15 @@ export default function ResultsScreen() {
     };
   }, []);
 
-  // Update user score in Firebase
+  // Update user score in Firebase (skip for guests)
   useEffect(() => {
     const updateScore = async () => {
       try {
+        if (isGuest) {
+          // Increment guest quiz count instead
+          await incrementQuizCount();
+          return;
+        }
         const userId = auth.currentUser?.uid;
         if (userId && quizScore > 0) {
           await updateUserScore(userId, quizScore);
@@ -110,7 +117,7 @@ export default function ResultsScreen() {
       }
     };
     updateScore();
-  }, [quizScore]);
+  }, [quizScore, isGuest]);
 
   useEffect(() => {
     const loadUserData = async () => {
@@ -380,6 +387,22 @@ export default function ResultsScreen() {
               </View>
             </View>
           </ViewShot>
+
+          {/* Guest registration banner */}
+          {isGuest && (
+            <View className="mt-5 w-full max-w-md bg-orange-50 dark:bg-orange-900/20 border border-primary rounded-2xl px-4 py-3 items-center">
+              <Text className="text-gray-700 dark:text-gray-200 text-sm text-center mb-2">
+                Register to save your score to the leaderboard
+              </Text>
+              <TouchableOpacity
+                onPress={() => router.push("/signup")}
+                className="bg-primary rounded-xl px-5 py-2"
+                activeOpacity={0.85}
+              >
+                <Text className="text-white font-bold text-sm">Register Now</Text>
+              </TouchableOpacity>
+            </View>
+          )}
 
           {/* Action Buttons */}
           <View className="flex-row justify-between mt-5 w-full max-w-md gap-1">

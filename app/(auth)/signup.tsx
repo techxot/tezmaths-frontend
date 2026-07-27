@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useRouter } from "expo-router";
-import { createUserWithEmailAndPassword } from "firebase/auth";
+import { createUserWithEmailAndPassword, EmailAuthProvider, GoogleAuthProvider, linkWithCredential } from "firebase/auth";
 import { get, ref, set } from "firebase/database";
 import React, { useCallback, useEffect, useState } from "react";
 import {
@@ -135,6 +135,24 @@ export default function SignUpScreen() {
         return;
       }
 
+      // If current user is anonymous (guest), link the Google credential
+      if (auth.currentUser?.isAnonymous && result.credential) {
+        try {
+          const googleCredential = GoogleAuthProvider.credential(
+            result.credential.idToken,
+            result.credential.accessToken
+          );
+          await linkWithCredential(auth.currentUser, googleCredential);
+        } catch (linkError: any) {
+          // If linking fails (email already in use), proceed with the normal sign-in flow
+          if (linkError?.code === 'auth/email-already-in-use') {
+            setErrorMessage("This Google account is already registered. Please log in instead.");
+            return;
+          }
+          // For other errors, continue with normal sign-in flow
+        }
+      }
+
       const { user, isNewUser } = result;
       const userRef = ref(database, `users/${user.uid}/profile`);
       const snapshot = await get(userRef);
@@ -247,11 +265,16 @@ export default function SignUpScreen() {
         }
       } catch (_) { }
 
-      const userCredential = await createUserWithEmailAndPassword(
-        auth,
-        email,
-        password
-      );
+      const isAnonymous = auth.currentUser?.isAnonymous === true;
+
+      let userCredential;
+      if (isAnonymous) {
+        // Guest → link anonymous account with email/password (preserves uid)
+        const credential = EmailAuthProvider.credential(email, password);
+        userCredential = await linkWithCredential(auth.currentUser!, credential);
+      } else {
+        userCredential = await createUserWithEmailAndPassword(auth, email, password);
+      }
       const user = userCredential.user;
 
       setErrorMessage("");
@@ -278,8 +301,13 @@ export default function SignUpScreen() {
       } else {
         throw new Error("User creation failed");
       }
-    } catch (error) {
-      setErrorMessage(getFriendlyErrorMessage(error));
+    } catch (error: any) {
+      // Special case: guest tried to link with an email already in use
+      if (error?.code === 'auth/email-already-in-use' && auth.currentUser?.isAnonymous) {
+        setErrorMessage("This email is already registered. Please log in instead.");
+      } else {
+        setErrorMessage(getFriendlyErrorMessage(error));
+      }
     }
   }, [email, password, validateForm, router]);
 

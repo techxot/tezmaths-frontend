@@ -24,15 +24,24 @@ export const updateUserStreak = async () => {
     try {
         const userId = await FB.getCurrentUserId();
 
-        // Read stats + progress fields needed for streak calculation
-        const userData = await FB.getUserData(userId);
+        // L1: UserListenerService in-memory cache — covers stats + progress, zero reads.
+        // streak lives in stats, lastCompletionDate lives in progress — both streamed.
+        const { default: UserListenerService } = await import('./UserListenerService');
+        const cachedData = UserListenerService.getInstance().getLastData();
 
-        if (!userData || Object.keys(userData).length === 0) {
-            return { success: false, streak: 0 };
+        let lastCompletionDate = cachedData?.lastCompletionDate ?? null;
+        let currentStreak = cachedData?.streak || 0;
+
+        // L2: Firebase fallback — only if listener hasn't fired yet (first session)
+        if (!cachedData || Object.keys(cachedData).length === 0) {
+            const userData = await FB.getUserData(userId);
+            if (!userData || Object.keys(userData).length === 0) {
+                return { success: false, streak: 0 };
+            }
+            lastCompletionDate = userData.lastCompletionDate;
+            currentStreak = userData.streak || 0;
         }
 
-        const lastCompletionDate = userData.lastCompletionDate;
-        const currentStreak = userData.streak || 0;
         const today = getLocalDateString();
 
         if (lastCompletionDate === today) {
@@ -98,19 +107,33 @@ export const checkStreakDecay = async () => {
             }
         }
 
-        // OPTIMIZED: Try to use cached user data from AsyncStorage first
-        // instead of always hitting Firebase for full user document
+        // OPTIMIZED: Priority order —
+        //   L1: UserListenerService in-memory (zero reads, always fresh)
+        //   L2: AsyncStorage cache (zero reads, slightly stale)
+        //   L3: Firebase (fallback only, 3 reads)
         let lastCompletionDate = null;
         let currentStreak = 0;
 
         try {
-            const cachedUserRaw = await AsyncStorage.getItem("userData");
-            if (cachedUserRaw) {
-                const cachedUser = JSON.parse(cachedUserRaw);
-                lastCompletionDate = cachedUser.lastCompletionDate;
-                currentStreak = cachedUser.streak || 0;
+            const { default: UserListenerService } = await import('./UserListenerService');
+            const listenerData = UserListenerService.getInstance().getLastData();
+            if (listenerData && Object.keys(listenerData).length > 0) {
+                lastCompletionDate = listenerData.lastCompletionDate ?? null;
+                currentStreak = listenerData.streak || 0;
             }
-        } catch { /* fall through to Firebase */ }
+        } catch { /* fall through */ }
+
+        // L2: AsyncStorage if listener cache was empty
+        if (lastCompletionDate === null && currentStreak === 0) {
+            try {
+                const cachedUserRaw = await AsyncStorage.getItem("userData");
+                if (cachedUserRaw) {
+                    const cachedUser = JSON.parse(cachedUserRaw);
+                    lastCompletionDate = cachedUser.lastCompletionDate;
+                    currentStreak = cachedUser.streak || 0;
+                }
+            } catch { /* fall through to Firebase */ }
+        }
 
         // Only fetch from Firebase if no local cache available
         if (lastCompletionDate === null && currentStreak === 0) {

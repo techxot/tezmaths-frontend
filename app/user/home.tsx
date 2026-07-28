@@ -369,7 +369,16 @@ export default function HomeScreen() {
 
   const fetchUserData = async (userId: string): Promise<Record<string, any>> => {
     try {
-      // Read from split subnodes and merge into flat object
+      // profile + stats + progress are all streamed live by UserListenerService.
+      // After the first load the listener cache is always populated, so skip the
+      // Firebase read entirely and return the in-memory data directly.
+      // We only fall back to a one-shot progress get() on the very first call
+      // (hasLoadedOnce === false) when the listener may not have fired yet.
+      const cachedUserData = UserListenerService.getInstance().getLastData();
+      if (cachedUserData && Object.keys(cachedUserData).length > 0) {
+        return cachedUserData;
+      }
+      // First-load fallback: listener hasn't fired yet — fetch all three subnodes
       const [profileSnap, statsSnap, progressSnap] = await Promise.all([
         get(ref(database, `users/${userId}/profile`)),
         get(ref(database, `users/${userId}/stats`)),
@@ -380,7 +389,7 @@ export default function HomeScreen() {
         ...(statsSnap.exists() ? statsSnap.val() : {}),
         ...(progressSnap.exists() ? progressSnap.val() : {}),
       };
-    } catch { return {}; }
+    } catch { return UserListenerService.getInstance().getLastData() || {}; }
   };
 
   const fetchMaxLevel = async (): Promise<number> => {
@@ -399,11 +408,6 @@ export default function HomeScreen() {
     }
   };
 
-  const fetchCompletedQuizzes = async (userId: string) => {
-    const userRef = ref(database, `users/${userId}/progress/completedQuizzes`);
-    const snapshot = await get(userRef);
-    return snapshot.exists() ? snapshot.val() : {};
-  };
 
   // ─── Utilities ────────────────────────────────────────────────────────────────
 
@@ -722,8 +726,12 @@ export default function HomeScreen() {
         if (decayResult.decayed) {
           setUserStreak(0);
         } else {
-          const snapshot = await get(ref(database, `users/${userId}/stats/streak`));
-          if (snapshot.exists()) setUserStreak(snapshot.val() || 0);
+          // Read streak from the in-memory cache — UserListenerService already
+          // streams users/{uid}/stats so a separate one-shot get() is redundant.
+          const cached = UserListenerService.getInstance().getLastData();
+          if (cached?.streak !== undefined) {
+            setUserStreak(cached.streak || 0);
+          }
         }
       }
     } catch (error) {

@@ -2,7 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { onValue, ref, off } from "firebase/database";
+import { onValue, ref } from "firebase/database";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
     ActivityIndicator,
@@ -230,15 +230,16 @@ export default function BattleScreen() {
         checkBlockedRoom();
     }, [roomId]);
 
+    // One-shot read — serverTimeOffset only needs to be fetched once at mount.
+    // Using onValue here was a bug: it leaked because off() received the unsubscribe
+    // fn instead of the handler, and fired repeatedly on every reconnect.
     useEffect(() => {
-        const offsetRef = ref(database, ".info/serverTimeOffset");
-        const unsubscribe = onValue(offsetRef, (snapshot) => {
-            setServerOffset(snapshot.val() || 0);
-        });
-
-        return () => {
-            off(offsetRef, "value", unsubscribe);
-        };
+        const { get: fbGet } = require("firebase/database");
+        fbGet(ref(database, ".info/serverTimeOffset"))
+            .then((snapshot: any) => {
+                setServerOffset(snapshot.val() || 0);
+            })
+            .catch(() => { /* ignore — offset defaults to 0 */ });
     }, []);
 
     const cleanupTimers = useCallback(() => {

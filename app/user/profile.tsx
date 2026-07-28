@@ -68,7 +68,7 @@ export default function ProfileScreen() {
   const currentUserId = auth.currentUser?.uid;
   const router = useRouter();
   const { showAds } = useAds();
-  const { isDark } = useTheme();
+  const { isDark, toggleTheme } = useTheme();
 
   // ─── State ─────────────────────────────────────────────────────────────────
 

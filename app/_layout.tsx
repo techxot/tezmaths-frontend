@@ -32,6 +32,13 @@ AppState.addEventListener("change", (state) => {
     persistBandwidthStats();
     // Also prune stale DataManager cache entries
     DataManager.pruneStaleEntries();
+    // Detach the user profile/stats/progress listeners — an idle/backgrounded
+    // app shouldn't pay for RTDB's full-resync-on-reconnect on every listener
+    // each time the OS suspends and later resumes the socket.
+    UserListenerService.getInstance().pause();
+  } else if (state === "active") {
+    // Foreground: cheap one-shot refresh, then re-attach live listeners.
+    UserListenerService.getInstance().resume().catch(() => {});
   }
 });
 

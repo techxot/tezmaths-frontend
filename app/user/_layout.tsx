@@ -77,7 +77,7 @@ export default function TabsLayout() {
             data: (remoteMessage.data as Record<string, unknown>) ?? {},
             sound: 'default',
           },
-          trigger: { type: 'immediate' },
+          trigger: null,
         });
       });
 
@@ -184,13 +184,13 @@ export default function TabsLayout() {
             </Text>
           </View>
           {/* Theme toggle — accessible from all user screens */}
-          <TouchableOpacity
+          {/* <TouchableOpacity
             onPress={toggleTheme}
             style={{ padding: 6 }}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
             <Text style={{ fontSize: 22 }}>{isDark ? "🌙" : "☀️"}</Text>
-          </TouchableOpacity>
+          </TouchableOpacity> */}
         </View>
         <Tabs
           screenOptions={{

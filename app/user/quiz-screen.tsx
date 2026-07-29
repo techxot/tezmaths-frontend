@@ -33,6 +33,7 @@ import { getQuizzesByLevel } from "../../utils/QuizCacheService";
 import { useTheme } from "../../contexts/ThemeContext";
 import { useGuestMode, GUEST_QUIZ_LIMIT } from "../../utils/GuestModeContext";
 import RegistrationPromptModal from "../../components/RegistrationPromptModal";
+import UserListenerService from "../../utils/UserListenerService";
 
 // ##################################################################################
 // CONFIGURATION & CONSTANTS
@@ -179,7 +180,7 @@ export default function QuizScreen() {
   const currentLevel = Number(level) || 1;
   const { showAds } = useAds();
   const { isDark } = useTheme();
-  const { isGuest, showRegistrationPrompt } = useGuestMode();
+  const { isGuest, guestQuizCount, showRegistrationPrompt } = useGuestMode();
   const [guestLimitModalVisible, setGuestLimitModalVisible] = useState(false);
 
   // ================================================================================
@@ -314,6 +315,7 @@ export default function QuizScreen() {
         return;
       }
 
+      // L1: AsyncStorage cache — fast, zero network
       const cachedData = await AsyncStorage.getItem("userData");
       if (cachedData) {
         const data = JSON.parse(cachedData);
@@ -325,6 +327,34 @@ export default function QuizScreen() {
 
       if (params.isSelectedLevel !== "true") return;
 
+      // L2: UserListenerService in-memory cache — covers profile + stats, zero reads
+      // The listener is always active while the user is logged in, so by the time
+      // they reach quiz-screen it will have data. Avoids the old 2-read Firebase fetch.
+      const listenerData = UserListenerService.getInstance().getLastData();
+      if (listenerData && Object.keys(listenerData).length > 0) {
+        setUsername(listenerData.username || "player");
+        setFullname(listenerData.fullName || "Player");
+        setAvatar(listenerData.avatar || 0);
+        const processedHighScore = processHighScore(listenerData.highScore);
+        setCurrentHighScore(processedHighScore);
+
+        const userDataToCache = {
+          username: listenerData.username || "player",
+          fullName: listenerData.fullName || "Player",
+          avatar: listenerData.avatar || 0,
+          referrals: listenerData.referrals || 0,
+          totalPoints: listenerData.totalPoints || 0,
+          highScore: processedHighScore,
+          streak: listenerData.streak || 0,
+          currentLevel: listenerData.currentLevel || 1,
+          highestCompletedLevelCompleted: listenerData.highestCompletedLevelCompleted || 0,
+          completedLevels: listenerData.completedLevels || {},
+        };
+        await AsyncStorage.setItem("userData", JSON.stringify(userDataToCache));
+        return;
+      }
+
+      // L3: Firebase fallback — only on very first session before listener has fired
       const [profileSnap, statsSnap] = await Promise.all([
         get(ref(database, `users/${userId}/profile`)),
         get(ref(database, `users/${userId}/stats`)),
@@ -351,8 +381,7 @@ export default function QuizScreen() {
           highScore: processedHighScore,
           streak: userData.streak || 0,
           currentLevel: userData.currentLevel || 1,
-          highestCompletedLevelCompleted:
-            userData.highestCompletedLevelCompleted || 0,
+          highestCompletedLevelCompleted: userData.highestCompletedLevelCompleted || 0,
           completedLevels: userData.completedLevels || {},
         };
         await AsyncStorage.setItem("userData", JSON.stringify(userDataToCache));

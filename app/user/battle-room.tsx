@@ -134,7 +134,11 @@ export default function BattleRoom() {
     }
   }, [roomId]);
 
-  useBattleStartListener(isSearchingMode ? '' : roomId as string, isHost === "true");
+  // useBattleStartListener is only needed in searching mode where validateAndListen
+  // isn't running yet. In room mode, validateAndListen is the single source of truth
+  // for navigation to battle-screen — running both creates two identical onValue
+  // subscriptions on rooms/{roomId} simultaneously.
+  useBattleStartListener(isSearchingMode ? roomId as string : '', isHost === "true");
 
   useFocusEffect(
     useCallback(() => {

@@ -519,7 +519,20 @@ export default function PracticeSession() {
         // Fetch practice questions via REST API (zero Firebase bandwidth)
         const { contentApi } = await import("../../utils/contentApi");
         const [progressResult, practiceData] = await Promise.all([
-          FB.safeGet(ref(database, `users/${user.uid}/progress/practiceProgress/${topicId}`)),
+          // L1: Check UserListenerService cache for practiceProgress — the progress
+          // node is now streamed, so this sub-path is already in memory after first load.
+          (async () => {
+            try {
+              const { default: UserListenerService } = await import("../../utils/UserListenerService");
+              const cachedData = UserListenerService.getInstance().getLastData();
+              const cachedProgress = cachedData?.practiceProgress?.[topicId];
+              if (cachedProgress) {
+                return { exists: true, data: cachedProgress, success: true };
+              }
+            } catch { /* fall through */ }
+            // L2: Firebase fallback — only if listener hasn't populated yet
+            return FB.safeGet(ref(database, `users/${user.uid}/progress/practiceProgress/${topicId}`));
+          })(),
           contentApi.getPracticeQuestions(topicId),
         ]);
 

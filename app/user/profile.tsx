@@ -1,3 +1,4 @@
+import { DataManager } from "@/utils/DataManager";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { GoogleSignin } from "@react-native-google-signin/google-signin";
 import * as Clipboard from "expo-clipboard";
@@ -9,8 +10,6 @@ import {
   ref,
   update,
 } from "firebase/database";
-import UserListenerService from "../../utils/UserListenerService";
-import { API_URL } from "../../utils/apiConfig";
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -24,14 +23,15 @@ import {
   View,
 } from "react-native";
 import { BannerAd, BannerAdSize } from "react-native-google-mobile-ads";
-import SoundManager from "../../components/soundManager";
-import { auth, database } from "../../firebase/firebaseConfig";
-import { BANNER_AD_UNIT_ID } from "../../utils/adService";
-import { useAds } from "../../utils/adContext";
 import ContactsInviteModal from "../../components/ContactsInviteModal";
+import SoundManager from "../../components/soundManager";
 import { useTheme } from "../../contexts/ThemeContext";
-import { DataManager } from "@/utils/DataManager";
+import { auth, database } from "../../firebase/firebaseConfig";
 import { useGuestMode } from "../../utils/GuestModeContext";
+import UserListenerService from "../../utils/UserListenerService";
+import { useAds } from "../../utils/adContext";
+import { BANNER_AD_UNIT_ID } from "../../utils/adService";
+import { API_URL } from "../../utils/apiConfig";
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
@@ -237,6 +237,20 @@ export default function ProfileScreen() {
       const userId = auth.currentUser?.uid;
       if (!userId) { setLoading(false); return; }
 
+      // UserListenerService already streams profile + stats in real-time.
+      // Use the in-memory cache directly to avoid duplicate bandwidth.
+      // Falls back to a fresh fetch only if the cache is empty (e.g. first
+      // run before the listener has fired).
+      const cached = UserListenerService.getInstance().getLastData();
+      if (cached && Object.keys(cached).length > 0) {
+        const formattedData = formatUserData(cached);
+        setUserData(formattedData);
+        await AsyncStorage.setItem("userData", JSON.stringify(formattedData));
+        setLoading(false);
+        return;
+      }
+
+      // Fallback: listener hasn't fired yet — do a one-shot fetch
       const [profileSnap, statsSnap] = await Promise.all([
         get(ref(database, `users/${userId}/profile`)),
         get(ref(database, `users/${userId}/stats`)),
@@ -314,10 +328,11 @@ ${shareConfig.hashtags}`;
       if (result.action === Share.sharedAction || !result.action) {
         const userId = auth.currentUser?.uid;
         if (userId) {
-          const userStatsRef = ref(database, `users/${userId}/stats`);
-          const snapshot = await get(userStatsRef);
-          const prevCount = snapshot.exists() ? (snapshot.val().referralsSent || 0) : 0;
-          await update(userStatsRef, { referralsSent: prevCount + 1 });
+          // Use increment() — eliminates the read-before-write pattern
+          const { increment } = await import("firebase/database");
+          await update(ref(database, `users/${userId}/stats`), {
+            referralsSent: increment(1),
+          });
         }
       }
     } catch (error) {

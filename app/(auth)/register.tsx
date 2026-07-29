@@ -378,14 +378,25 @@ export default function RegisterScreen() {
       );
       await update(ref(database), registrationUpdates);
 
-      // Cache the full user data (read fresh after merge)
-      const [profileSnap, statsSnap] = await Promise.all([
-        get(ref(database, `users/${userIdToUse}/profile`)),
-        get(ref(database, `users/${userIdToUse}/stats`)),
-      ]);
+      // Build cache from data we already have in memory — no re-read needed.
+      // buildRegistrationUpdate categorizes fields into profile/stats/progress,
+      // so we reconstruct the flat user object from the same source data.
       const fullUserData = {
-        ...(profileSnap.exists() ? profileSnap.val() : {}),
-        ...(statsSnap.exists() ? statsSnap.val() : {}),
+        username: username.toLowerCase(),
+        fullName,
+        avatar: selectedAvatar,
+        email: (Array.isArray(email) ? email[0] : email) || "",
+        phoneNumber,
+        streak: registrationData.streak ?? 0,
+        totalPoints: registrationData.totalPoints ?? 0,
+        xp: registrationData.xp ?? 0,
+        highScore: registrationData.highScore ?? 0,
+        referrals: registrationData.referrals ?? 0,
+        currentLevel: registrationData.currentLevel ?? 1,
+        highestCompletedLevelCompleted: registrationData.highestCompletedLevelCompleted ?? 0,
+        lastCompletionDate: registrationData.lastCompletionDate ?? null,
+        completedLevels: registrationData.completedLevels ?? {},
+        isnewuser: false,
       };
       await AsyncStorage.setItem("userData", JSON.stringify(fullUserData));
       await AsyncStorage.setItem("lastLogin", Date.now().toString());

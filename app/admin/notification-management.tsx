@@ -15,6 +15,7 @@ import {
   View,
 } from "react-native";
 import { database } from "../../firebase/firebaseConfig";
+import { useTheme } from "../../contexts/ThemeContext";
 
 interface Notification {
   id: string;
@@ -67,6 +68,7 @@ const PulsingDot = () => {
 };
 
 export default function NotificationManagement() {
+  const { isDark } = useTheme();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(true);
   const [tokenCount, setTokenCount] = useState<number>(0);
@@ -316,32 +318,32 @@ export default function NotificationManagement() {
       case "scheduled":
         return { bg: "bg-light-orange", text: "text-orange-700", label: "⏰ Scheduled" };
       default:
-        return { bg: "bg-gray-100", text: "text-gray-700", label: "📝 Draft" };
+        return { bg: "bg-gray-100 dark:bg-gray-700", text: "text-gray-700 dark:text-gray-200", label: "📝 Draft" };
     }
   };
 
   if (loading) {
     return (
-      <View className="flex-1 justify-center items-center bg-custom-gray">
+      <View className="flex-1 justify-center items-center bg-custom-gray dark:bg-dark-bg">
         <ActivityIndicator size="large" color="#F97316" />
       </View>
     );
   }
 
   return (
-    <View className="flex-1 bg-custom-gray">
+    <View className="flex-1 bg-custom-gray dark:bg-dark-bg">
       {/* Header */}
-      <View className="p-6 bg-white border-b border-gray-200">
-        <Text className="text-3xl font-bold text-black text-center mb-2">
+      <View className="p-6 bg-white dark:bg-dark-surface border-b border-gray-200 dark:border-dark-border">
+        <Text className="text-3xl font-bold text-black dark:text-gray-50 text-center mb-2">
           Notification Management
         </Text>
-        <Text className="text-gray-600 text-center">
+        <Text className="text-gray-600 dark:text-gray-300 text-center">
           Send instant or scheduled messages to users
         </Text>
       </View>
 
       {/* Create Button */}
-      <View className="p-4 bg-white border-b border-gray-200">
+      <View className="p-4 bg-white dark:bg-dark-surface border-b border-gray-200 dark:border-dark-border">
         <TouchableOpacity
           className="bg-primary py-3 rounded-xl flex-row items-center justify-center"
           onPress={handleCreateNotification}
@@ -355,29 +357,29 @@ export default function NotificationManagement() {
       </View>
 
       {/* Stats */}
-      <View className="p-4 bg-white border-b border-gray-200">
+      <View className="p-4 bg-white dark:bg-dark-surface border-b border-gray-200 dark:border-dark-border">
         <View className="flex-row justify-around">
           <View className="items-center">
             <Text className="text-2xl font-bold text-blue-600">{tokenCount}</Text>
-            <Text className="text-xs text-gray-600">Devices</Text>
+            <Text className="text-xs text-gray-600 dark:text-gray-300">Devices</Text>
           </View>
           <View className="items-center">
             <Text className="text-2xl font-bold text-green-600">
               {notifications.filter((n) => n.status === "sent").length}
             </Text>
-            <Text className="text-xs text-gray-600">Sent</Text>
+            <Text className="text-xs text-gray-600 dark:text-gray-300">Sent</Text>
           </View>
           <View className="items-center">
             <Text className="text-2xl font-bold text-orange-600">
               {notifications.filter((n) => n.status === "scheduled").length}
             </Text>
-            <Text className="text-xs text-gray-600">Scheduled</Text>
+            <Text className="text-xs text-gray-600 dark:text-gray-300">Scheduled</Text>
           </View>
           <View className="items-center">
-            <Text className="text-2xl font-bold text-gray-600">
+            <Text className="text-2xl font-bold text-gray-600 dark:text-gray-300">
               {notifications.filter((n) => n.status === "draft").length}
             </Text>
-            <Text className="text-xs text-gray-600">Drafts</Text>
+            <Text className="text-xs text-gray-600 dark:text-gray-300">Drafts</Text>
           </View>
         </View>
       </View>
@@ -385,9 +387,9 @@ export default function NotificationManagement() {
       {/* Notifications List */}
       <ScrollView className="flex-1 p-4">
         {notifications.length === 0 ? (
-          <View className="bg-white p-8 rounded-xl items-center">
+          <View className="bg-white dark:bg-dark-surface p-8 rounded-xl items-center">
             <FontAwesome name="bell-slash" size={48} color="#D1D5DB" />
-            <Text className="text-gray-500 mt-4 text-center">
+            <Text className="text-gray-500 dark:text-gray-400 mt-4 text-center">
               No notifications yet
             </Text>
             <Text className="text-gray-400 text-sm text-center mt-2">
@@ -404,7 +406,7 @@ export default function NotificationManagement() {
             return (
               <View
                 key={notif.id}
-                className="bg-white p-4 rounded-xl mb-3 border border-gray-200"
+                className="bg-white dark:bg-dark-surface p-4 rounded-xl mb-3 border border-gray-200 dark:border-dark-border"
                 style={{ opacity: isBusy ? 0.6 : 1 }}
               >
                 {/* Status Badge + Date */}
@@ -415,27 +417,27 @@ export default function NotificationManagement() {
                       {statusCfg.label}
                     </Text>
                   </View>
-                  <Text className="text-xs text-gray-500">
+                  <Text className="text-xs text-gray-500 dark:text-gray-400 dark:text-gray-400">
                     {new Date(notif.createdAt).toLocaleDateString()}
                   </Text>
                 </View>
 
                 {/* Title */}
-                <Text className="text-lg font-bold text-black mb-2">
+                <Text className="text-lg font-bold text-black dark:text-gray-50 mb-2">
                   {notif.title}
                 </Text>
 
                 {/* Message */}
-                <Text className="text-gray-700 mb-3" numberOfLines={3}>
+                <Text className="text-gray-700 dark:text-gray-200 mb-3" numberOfLines={3}>
                   {notif.message}
                 </Text>
 
                 {/* Details */}
-                <View className="bg-gray-50 p-3 rounded-lg mb-3">
+                <View className="bg-gray-50 dark:bg-gray-800 p-3 rounded-lg mb-3">
                   {notif.redirect ? (
                     <View className="flex-row items-center mb-2">
                       <FontAwesome name="arrow-right" size={12} color="#6B7280" />
-                      <Text className="text-xs text-gray-600 ml-2">
+                      <Text className="text-xs text-gray-600 dark:text-gray-300 ml-2">
                         Redirect:{" "}
                         <Text className="font-semibold">{notif.redirect}</Text>
                       </Text>
@@ -444,7 +446,7 @@ export default function NotificationManagement() {
                   {notif.scheduledTime && notif.status === "scheduled" ? (
                     <View className="flex-row items-center mb-2">
                       <FontAwesome name="clock-o" size={12} color="#6B7280" />
-                      <Text className="text-xs text-gray-600 ml-2">
+                      <Text className="text-xs text-gray-600 dark:text-gray-300 ml-2">
                         Scheduled:{" "}
                         <Text className="font-semibold">
                           {new Date(notif.scheduledTime).toLocaleString()}
@@ -455,7 +457,7 @@ export default function NotificationManagement() {
                   {notif.sentTime ? (
                     <View className="flex-row items-center">
                       <FontAwesome name="check" size={12} color="#10B981" />
-                      <Text className="text-xs text-gray-600 ml-2">
+                      <Text className="text-xs text-gray-600 dark:text-gray-300 ml-2">
                         Sent:{" "}
                         <Text className="font-semibold">
                           {new Date(notif.sentTime).toLocaleString()}
@@ -515,13 +517,13 @@ export default function NotificationManagement() {
       >
         <View className="flex-1 bg-black/50 justify-end">
           <ScrollView>
-            <View className="bg-white rounded-t-3xl p-6 mt-20">
-              <Text className="text-xl font-bold text-black mb-4">Create Notification</Text>
+            <View className="bg-white dark:bg-dark-surface rounded-t-3xl p-6 mt-20">
+              <Text className="text-xl font-bold text-black dark:text-gray-50 mb-4">Create Notification</Text>
 
               <TextInput
                 placeholderTextColor="#6B7280"
-                style={{ color: "#000000" }}
-                className="bg-gray-100 p-4 rounded-xl mb-3"
+                style={{ color: isDark ? "#F9FAFB" : "#000000" }}
+                className="bg-gray-100 dark:bg-gray-700 p-4 rounded-xl mb-3"
                 placeholder="Notification Title"
                 value={notifTitle}
                 onChangeText={setNotifTitle}
@@ -530,8 +532,8 @@ export default function NotificationManagement() {
 
               <TextInput
                 placeholderTextColor="#6B7280"
-                style={{ color: "#000000" }}
-                className="bg-gray-100 p-4 rounded-xl mb-3 h-32"
+                style={{ color: isDark ? "#F9FAFB" : "#000000" }}
+                className="bg-gray-100 dark:bg-gray-700 p-4 rounded-xl mb-3 h-32"
                 placeholder="Notification Message"
                 value={notifMessage}
                 onChangeText={setNotifMessage}
@@ -541,11 +543,11 @@ export default function NotificationManagement() {
               />
 
               <View className="mb-3">
-                <Text className="text-sm font-semibold text-black mb-2">
+                <Text className="text-sm font-semibold text-black dark:text-gray-50 mb-2">
                   Redirect (Optional):
                 </Text>
                 <View
-                  className="bg-gray-100 rounded-xl overflow-hidden"
+                  className="bg-gray-100 dark:bg-gray-700 rounded-xl overflow-hidden"
                   style={{ opacity: isSending ? 0.5 : 1 }}
                 >
                   <Picker
@@ -558,7 +560,7 @@ export default function NotificationManagement() {
                         key={option.value}
                         label={option.label}
                         value={option.value}
-                        style={{ color: "#000000" }}
+                        style={{ color: isDark ? "#F9FAFB" : "#000000" }}
                       />
                     ))}
                   </Picker>
@@ -575,20 +577,20 @@ export default function NotificationManagement() {
                     disabled={isSending}
                   >
                     <Text
-                      className={`text-center font-bold ${sendType === "instant" ? "text-white" : "text-gray-700"
+                      className={`text-center font-bold ${sendType === "instant" ? "text-white" : "text-gray-700 dark:text-gray-200"
                         }`}
                     >
                       ⚡ Send Now
                     </Text>
                   </TouchableOpacity>
                   <TouchableOpacity
-                    className={`flex-1 py-3 rounded-xl ${sendType === "scheduled" ? "bg-primary" : "bg-gray-200"
+                    className={`flex-1 py-3 rounded-xl ${sendType === "scheduled" ? "bg-primary" : "dark:bg-gray-600"
                       }`}
                     onPress={() => !isSending && setSendType("scheduled")}
                     disabled={isSending}
                   >
                     <Text
-                      className={`text-center font-bold ${sendType === "scheduled" ? "text-white" : "text-gray-700"
+                      className={`text-center font-bold ${sendType === "scheduled" ? "text-white" : "text-gray-700 dark:text-gray-200"
                         }`}
                     >
                       ⏰ Schedule
@@ -604,20 +606,20 @@ export default function NotificationManagement() {
                   </Text>
                   <View className="flex-row gap-2">
                     <TouchableOpacity
-                      className="flex-1 bg-gray-100 p-4 rounded-xl"
+                      className="flex-1 bg-gray-100 dark:bg-gray-700 p-4 rounded-xl"
                       onPress={() => !isSending && setShowDatePicker(true)}
                       disabled={isSending}
                     >
-                      <Text className="text-center text-gray-700">
+                      <Text className="text-center text-gray-700 dark:text-gray-200">
                         📅 {scheduledDate.toLocaleDateString()}
                       </Text>
                     </TouchableOpacity>
                     <TouchableOpacity
-                      className="flex-1 bg-gray-100 p-4 rounded-xl"
+                      className="flex-1 bg-gray-100 dark:bg-gray-700 p-4 rounded-xl"
                       onPress={() => !isSending && setShowTimePicker(true)}
                       disabled={isSending}
                     >
-                      <Text className="text-center text-gray-700">
+                      <Text className="text-center text-gray-700 dark:text-gray-200">
                         ⏰ {scheduledDate.toLocaleTimeString()}
                       </Text>
                     </TouchableOpacity>
@@ -664,14 +666,14 @@ export default function NotificationManagement() {
               <View className="flex-row gap-3">
                 {/* Cancel disabled while sending so user can't accidentally dismiss mid-flight */}
                 <TouchableOpacity
-                  className={`flex-1 py-3 rounded-xl ${isSending ? "bg-gray-100" : "bg-gray-300"
+                  className={`flex-1 py-3 rounded-xl ${isSending ? "bg-gray-100 dark:bg-gray-700" : "bg-gray-300"
                     }`}
                   onPress={() => !isSending && setShowModal(false)}
                   disabled={isSending}
                   activeOpacity={0.8}
                 >
                   <Text
-                    className={`text-center font-bold ${isSending ? "text-gray-300" : "text-gray-800"
+                    className={`text-center font-bold ${isSending ? "text-gray-300" : "text-gray-800 dark:text-gray-100 dark:text-gray-100"
                       }`}
                   >
                     Cancel

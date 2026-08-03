@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { get, ref, update } from "firebase/database";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -10,7 +11,6 @@ import {
   AppStateStatus,
   BackHandler,
   Image,
-  ImageBackground,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -32,6 +32,7 @@ import { updateUserStreak } from "../../utils/streakManager";
 import { useAds } from "../../utils/adContext";
 import GameOverAdPopup from "../../components/gameOverAdPopup";
 import { DataManager } from "../../utils/DataManager";
+import { useTheme } from "../../contexts/ThemeContext";
 
 const QUESTIONS_CACHE_DURATION = 24 * 60 * 60 * 1000;
 const AUTO_ADVANCE_LEVELS = true;
@@ -115,6 +116,7 @@ const CircularProgress = React.memo(
 export default function PracticeSession() {
   const router = useRouter();
   const params = useLocalSearchParams();
+  const { isDark } = useTheme();
   const { topicId, topicName, topicSymbol, duration, level, reload, remainingTime, sessionQuestionsAttempted } = params as {
     topicId: string; topicName: string; topicSymbol: string;
     duration: string; level: string; reload?: string; remainingTime?: string;
@@ -397,9 +399,11 @@ export default function PracticeSession() {
 
   const loadReviveSettings = async () => {
     try {
-      const snapshot = await get(ref(database, 'adSettings'));
-      if (snapshot.exists()) {
-        setMaxRevives(snapshot.val().revivesPerSession ?? 1);
+      // Use REST API (server-cached) — adSettings is part of appConfig
+      const { contentApi } = await import("../../utils/contentApi");
+      const appConfig = await contentApi.getAppConfig();
+      if (appConfig?.adSettings) {
+        setMaxRevives(appConfig.adSettings.revivesPerSession ?? 1);
       }
     } catch (_) { }
   };
@@ -418,10 +422,12 @@ export default function PracticeSession() {
         }
       }
 
-      const settingsRef = ref(database, "practiceLevelSettings");
-      const { data, exists } = await FB.safeGet(settingsRef);
+      // Fetch level settings from REST API (zero Firebase bandwidth)
+      const { contentApi } = await import("../../utils/contentApi");
+      const config = await contentApi.getAppConfig();
+      const data = config?.practiceLevelSettings;
 
-      if (exists && data) {
+      if (data) {
         const enabledLevels = Object.values(data)
           .filter((setting: any) => setting.enabled !== false)
           .map((setting: any) => setting.level);
@@ -512,9 +518,24 @@ export default function PracticeSession() {
       let loadedQuestions: Question[] = [];
 
       try {
-        const [progressResult, practiceResult] = await Promise.all([
-          FB.safeGet(ref(database, `users/${user.uid}/progress/practiceProgress/${topicId}`)),
-          FB.safeGet(ref(database, `practiceQuestions/${topicId}/level${currentLevel}`)),
+        // Fetch practice questions via REST API (zero Firebase bandwidth)
+        const { contentApi } = await import("../../utils/contentApi");
+        const [progressResult, practiceData] = await Promise.all([
+          // L1: Check UserListenerService cache for practiceProgress — the progress
+          // node is now streamed, so this sub-path is already in memory after first load.
+          (async () => {
+            try {
+              const { default: UserListenerService } = await import("../../utils/UserListenerService");
+              const cachedData = UserListenerService.getInstance().getLastData();
+              const cachedProgress = cachedData?.practiceProgress?.[topicId];
+              if (cachedProgress) {
+                return { exists: true, data: cachedProgress, success: true };
+              }
+            } catch { /* fall through */ }
+            // L2: Firebase fallback — only if listener hasn't populated yet
+            return FB.safeGet(ref(database, `users/${user.uid}/progress/practiceProgress/${topicId}`));
+          })(),
+          contentApi.getPracticeQuestions(topicId),
         ]);
 
         if (progressResult.exists && progressResult.data) {
@@ -523,8 +544,9 @@ export default function PracticeSession() {
           setTotalQuestionsAttempted(progressResult.data.totalQuestionsAttempted || 0);
         }
 
-        if (practiceResult.exists && practiceResult.data) {
-          loadedQuestions = Object.entries(practiceResult.data)
+        const levelData = practiceData?.[`level${currentLevel}`];
+        if (levelData) {
+          loadedQuestions = Object.entries(levelData)
             .map(([id, questionData]: [string, any]) => ({
               id,
               question: (questionData as any).question,
@@ -533,7 +555,7 @@ export default function PracticeSession() {
             .slice(0, questionsPerLevel);
         }
       } catch {
-        // Firebase failed (permissions, network, etc.) — fall through to generated questions
+        // API failed — fall through to generated questions
       }
 
       // Fill to questionsPerLevel with generated questions
@@ -1021,9 +1043,9 @@ export default function PracticeSession() {
   // Show loading state while questions are being fetched
   if (loading) {
     return (
-      <View className="flex-1 bg-white justify-center items-center">
+      <View className="flex-1 bg-white dark:bg-dark-bg justify-center items-center">
         <ActivityIndicator size="large" color="#F97316" />
-        <Text className="text-gray-600 mt-3">Loading questions...</Text>
+        <Text className="text-gray-600 dark:text-gray-300 mt-3">Loading questions...</Text>
       </View>
     );
   }
@@ -1037,8 +1059,10 @@ export default function PracticeSession() {
     <>
       <StatusBar barStyle="light-content" backgroundColor="#1F2937" />
 
-      <ImageBackground
-        source={require("../../assets/gradient.jpg")}
+      <LinearGradient
+        colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
         style={{ overflow: "hidden", marginTop: 20 }}
       >
         <View className="px-4 py-4">
@@ -1065,10 +1089,10 @@ export default function PracticeSession() {
             </View>
           </View>
         </View>
-      </ImageBackground>
+      </LinearGradient>
 
       <ScrollView
-        className="flex-1 bg-white"
+        className="flex-1 bg-white dark:bg-dark-bg"
         ref={scrollViewRef}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ flexGrow: 1 }}
@@ -1077,7 +1101,7 @@ export default function PracticeSession() {
       >
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : "height"}
-          className="flex-1 bg-white p-4"
+          className="flex-1 bg-white dark:bg-dark-bg p-4"
         >
           <View className="flex-row justify-between items-center mb-2">
             <CircularProgress
@@ -1095,7 +1119,7 @@ export default function PracticeSession() {
                   {formatTime(timeRemaining)}
                 </Text>
               </View>
-              <View className="bg-gray-300 h-4 rounded-full overflow-hidden">
+              <View className="bg-gray-300 dark:bg-gray-700 h-4 rounded-full overflow-hidden">
                 <Animated.View
                   key={timerKey}
                   style={{
@@ -1112,19 +1136,19 @@ export default function PracticeSession() {
             </View>
           </View>
 
-          <View className="bg-white overflow-hidden rounded-2xl border border-black">
-            <Text className="text-2xl font-black bg-light-orange px-2 py-6 text-custom-purple text-center">
+          <View className="bg-white dark:bg-dark-surface overflow-hidden rounded-2xl border border-black dark:border-dark-border">
+            <Text className="text-2xl font-black bg-light-orange dark:bg-dark-surface px-2 py-6 text-custom-purple dark:text-gray-50 text-center">
               {currentQuestion?.question ?? ""}
             </Text>
             <View className="p-5">
               <TextInput
                 ref={inputRef}
-                className={`bg-custom-gray p-4 py-2 rounded-xl text-xl text-center text-black border ${isProcessing ? 'opacity-50' : ''} ${wrongSelection === -1 ? 'border-red-500 bg-red-50' : 'border-gray-100'}`}
+                className={`bg-custom-gray dark:bg-dark-bg p-4 py-2 rounded-xl text-xl text-center text-black dark:text-gray-50 border ${isProcessing ? 'opacity-50' : ''} ${wrongSelection === -1 ? 'border-red-500 bg-red-50 dark:bg-red-900/30' : 'border-gray-100 dark:border-dark-border'}`}
                 value={userAnswer}
                 onChangeText={handleInputChange}
                 onSubmitEditing={handleManualSubmit}
                 placeholder="Type Your Answer"
-                placeholderTextColor="#555"
+                placeholderTextColor={isDark ? "#9CA3AF" : "#555"}
                 keyboardType="numeric"
                 returnKeyType="done"
                 editable={!showNumberPad}
@@ -1134,7 +1158,7 @@ export default function PracticeSession() {
           </View>
 
           <View className="items-start mb-2">
-            <Text className="text-sm font-bold text-gray-900 mb-1 ml-1">
+            <Text className="text-sm font-bold text-gray-900 dark:text-gray-50 mb-1 ml-1">
               Switch
             </Text>
             <TouchableOpacity
@@ -1151,7 +1175,7 @@ export default function PracticeSession() {
           </View>
 
           {showNumberPad && (
-            <View className="rounded-3xl p-4 border-2 border-gray-300">
+            <View className="rounded-3xl p-4 border-2 border-gray-300 dark:border-dark-border">
               <View className="flex-row flex-wrap gap-3">
                 {shuffledOptions.map((option, index) => {
                   const isWrong = wrongSelection === option;
@@ -1159,8 +1183,8 @@ export default function PracticeSession() {
                     <TouchableOpacity
                       key={`${currentQuestionIndex}-${index}`}
                       className={`flex-1 min-w-[45%] ${isWrong
-                        ? "bg-red-200 border-red-500"
-                        : "bg-light-orange border-orange-500"
+                        ? "bg-red-200 dark:bg-red-900/40 border-red-500"
+                        : "bg-light-orange dark:bg-dark-surface border-orange-500"
                         } h-20 rounded-2xl items-center justify-center border-2`}
                       onPress={() => handleNumberPadSelect(option)}
                       activeOpacity={0.7}
@@ -1168,13 +1192,13 @@ export default function PracticeSession() {
                       disabled={isProcessing}
                     >
                       <Text
-                        className={`text-2xl font-black ${isWrong ? "text-red-900" : "text-gray-800"
+                        className={`text-2xl font-black ${isWrong ? "text-red-900 dark:text-red-300" : "text-gray-800 dark:text-gray-50"
                           }`}
                       >
                         {option}
                       </Text>
                       {isWrong && (
-                        <Text className="text-red-600 text-xs mt-1">✗ Try again</Text>
+                        <Text className="text-red-600 dark:text-red-400 text-xs mt-1">✗ Try again</Text>
                       )}
                     </TouchableOpacity>
                   );

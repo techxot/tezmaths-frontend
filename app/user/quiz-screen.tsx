@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
+import { LinearGradient } from "expo-linear-gradient";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { get, ref, update } from "firebase/database";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -11,7 +12,6 @@ import {
   AppStateStatus,
   BackHandler,
   Image,
-  ImageBackground,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -30,6 +30,10 @@ import { updateUserStreak } from "../../utils/streakManager";
 import { useAds } from "../../utils/adContext";
 import { DataManager } from "../../utils/DataManager";
 import { getQuizzesByLevel } from "../../utils/QuizCacheService";
+import { useTheme } from "../../contexts/ThemeContext";
+import { useGuestMode, GUEST_QUIZ_LIMIT } from "../../utils/GuestModeContext";
+import RegistrationPromptModal from "../../components/RegistrationPromptModal";
+import UserListenerService from "../../utils/UserListenerService";
 
 // ##################################################################################
 // CONFIGURATION & CONSTANTS
@@ -74,12 +78,14 @@ const CircularProgress = React.memo(
     strokeWidth,
     color,
     text,
+    isDark,
   }: {
     size: number;
     progress: number;
     strokeWidth: number;
     color: string;
     text?: string;
+    isDark?: boolean;
   }) => {
     const radius = (size - strokeWidth) / 2;
     const circumference = radius * 2 * Math.PI;
@@ -89,7 +95,7 @@ const CircularProgress = React.memo(
       <View style={{ position: "relative", width: size, height: size }}>
         <Svg width={size} height={size}>
           <Circle
-            stroke="#e0e0e0"
+            stroke={isDark ? "#374151" : "#e0e0e0"}
             fill="none"
             cx={size / 2}
             cy={size / 2}
@@ -173,6 +179,9 @@ export default function QuizScreen() {
   const { level, isSelectedLevel } = params;
   const currentLevel = Number(level) || 1;
   const { showAds } = useAds();
+  const { isDark } = useTheme();
+  const { isGuest, guestQuizCount, showRegistrationPrompt } = useGuestMode();
+  const [guestLimitModalVisible, setGuestLimitModalVisible] = useState(false);
 
   // ================================================================================
   // STATE: CORE QUIZ DATA
@@ -306,6 +315,7 @@ export default function QuizScreen() {
         return;
       }
 
+      // L1: AsyncStorage cache — fast, zero network
       const cachedData = await AsyncStorage.getItem("userData");
       if (cachedData) {
         const data = JSON.parse(cachedData);
@@ -317,6 +327,34 @@ export default function QuizScreen() {
 
       if (params.isSelectedLevel !== "true") return;
 
+      // L2: UserListenerService in-memory cache — covers profile + stats, zero reads
+      // The listener is always active while the user is logged in, so by the time
+      // they reach quiz-screen it will have data. Avoids the old 2-read Firebase fetch.
+      const listenerData = UserListenerService.getInstance().getLastData();
+      if (listenerData && Object.keys(listenerData).length > 0) {
+        setUsername(listenerData.username || "player");
+        setFullname(listenerData.fullName || "Player");
+        setAvatar(listenerData.avatar || 0);
+        const processedHighScore = processHighScore(listenerData.highScore);
+        setCurrentHighScore(processedHighScore);
+
+        const userDataToCache = {
+          username: listenerData.username || "player",
+          fullName: listenerData.fullName || "Player",
+          avatar: listenerData.avatar || 0,
+          referrals: listenerData.referrals || 0,
+          totalPoints: listenerData.totalPoints || 0,
+          highScore: processedHighScore,
+          streak: listenerData.streak || 0,
+          currentLevel: listenerData.currentLevel || 1,
+          highestCompletedLevelCompleted: listenerData.highestCompletedLevelCompleted || 0,
+          completedLevels: listenerData.completedLevels || {},
+        };
+        await AsyncStorage.setItem("userData", JSON.stringify(userDataToCache));
+        return;
+      }
+
+      // L3: Firebase fallback — only on very first session before listener has fired
       const [profileSnap, statsSnap] = await Promise.all([
         get(ref(database, `users/${userId}/profile`)),
         get(ref(database, `users/${userId}/stats`)),
@@ -343,8 +381,7 @@ export default function QuizScreen() {
           highScore: processedHighScore,
           streak: userData.streak || 0,
           currentLevel: userData.currentLevel || 1,
-          highestCompletedLevelCompleted:
-            userData.highestCompletedLevelCompleted || 0,
+          highestCompletedLevelCompleted: userData.highestCompletedLevelCompleted || 0,
           completedLevels: userData.completedLevels || {},
         };
         await AsyncStorage.setItem("userData", JSON.stringify(userDataToCache));
@@ -738,6 +775,9 @@ export default function QuizScreen() {
             data.highScoreTime = calculatedTimeMs;
             await AsyncStorage.setItem("userData", JSON.stringify(data));
           }
+
+          // Bust the UserListenerService cache so the next read picks up the new score
+          UserListenerService.getInstance().refresh().catch(() => {});
         } catch (error) {
           console.error("Error updating highScore:", error);
         }
@@ -787,6 +827,54 @@ export default function QuizScreen() {
           return;
         }
 
+        // Guests cannot advance beyond level 2 — send to results without level increment
+        if (isGuest && currentLevel >= 2) {
+          const newAccumulatedScore = accumulatedScore + levelScore;
+          // Persist guest progress for migration on registration
+          const _existingCompleted = await AsyncStorage.getItem('guestCompletedLevels').catch(() => null);
+          const _guestCompleted = _existingCompleted ? JSON.parse(_existingCompleted) : {};
+          _guestCompleted[currentLevel.toString()] = true;
+          AsyncStorage.setItem('guestCompletedLevels', JSON.stringify(_guestCompleted)).catch(() => {});
+          AsyncStorage.setItem('guestCurrentLevel', (currentLevel + 1).toString()).catch(() => {});
+          AsyncStorage.setItem('guestTotalPoints', (accumulatedScore + levelScore).toString()).catch(() => {});
+          handleGameEnd(levelScore, levelCorrectAnswers, true);
+          showRegistrationPrompt("Register to unlock all 64 levels");
+          return;
+        }
+
+        // Guest Level 1 → Level 2: advance without Firebase writes
+        if (isGuest) {
+          const newAccumulatedScore = accumulatedScore + levelScore;
+          // Always persist guest progress when a level is completed, regardless of perfect score.
+          // This ensures returning to Level Select after quitting Level 2 still shows Level 1 as completed.
+          const _existingCompleted2 = await AsyncStorage.getItem('guestCompletedLevels').catch(() => null);
+          const _guestCompleted2 = _existingCompleted2 ? JSON.parse(_existingCompleted2) : {};
+          _guestCompleted2[currentLevel.toString()] = true;
+          await AsyncStorage.setItem('guestCompletedLevels', JSON.stringify(_guestCompleted2));
+          await AsyncStorage.setItem('guestCurrentLevel', (currentLevel + 1).toString());
+          await AsyncStorage.setItem('guestTotalPoints', newAccumulatedScore.toString());
+          if (levelCorrectAnswers === questions.length) {
+            SoundManager.stopAllSounds();
+            SoundManager.playSound("levelTransitionSound").catch(console.error);
+            await preloadNextLevel();
+            setTimeout(() => {
+              router.replace({
+                pathname: "/user/quiz-screen",
+                params: {
+                  level: (currentLevel + 1).toString(),
+                  isSelectedLevel: "false",
+                  accumulatedScore: newAccumulatedScore.toString(),
+                  gameStartTime: gameStartTimeRef.current.toString(),
+                  reload: Date.now().toString(),
+                },
+              });
+            }, 300);
+          } else {
+            handleGameEnd(newAccumulatedScore, levelCorrectAnswers, true);
+          }
+          return;
+        }
+
         const userRef = ref(database, `users/${userId}/stats`);
 
         // Fire and forget — don't block level transition
@@ -825,6 +913,8 @@ export default function QuizScreen() {
           update(userRef, statsUpdates),
           update(progressRef, { [`completedLevels/${currentLevel}`]: true }),
         ]);
+        // Bust cache so home screen picks up the new level/completedLevels
+        UserListenerService.getInstance().refresh().catch(() => {});
         await AsyncStorage.setItem("totalPoints", newTotalPoints.toString());
         if (statsUpdates.currentLevel) {
           await AsyncStorage.setItem(
@@ -867,7 +957,7 @@ export default function QuizScreen() {
         handleGameEnd();
       }
     },
-    [currentLevel, accumulatedScore, gameStartTime, questions.length, handleGameEnd]
+    [currentLevel, accumulatedScore, gameStartTime, questions.length, handleGameEnd, isGuest, showRegistrationPrompt, preloadNextLevel]
   );
 
   // ##################################################################################
@@ -1109,10 +1199,11 @@ export default function QuizScreen() {
 
   const loadReviveSettings = useCallback(async () => {
     try {
-      const snapshot = await get(ref(database, 'adSettings'));
-      if (snapshot.exists()) {
-        const data = snapshot.val();
-        setMaxRevives(data.revivesPerSession ?? 1);
+      // Use REST API (server-cached) — adSettings is part of appConfig
+      const { contentApi } = await import("../../utils/contentApi");
+      const appConfig = await contentApi.getAppConfig();
+      if (appConfig?.adSettings) {
+        setMaxRevives(appConfig.adSettings.revivesPerSession ?? 1);
       }
     } catch (_) { }
   }, []);
@@ -1156,6 +1247,13 @@ export default function QuizScreen() {
     // Only block on questions — revive settings and user data load in background
     loadReviveSettings().catch(console.error);
     loadUserData().catch(console.error);
+
+    // Guest quiz attempt limit gate
+    if (isGuest && guestQuizCount >= GUEST_QUIZ_LIMIT) {
+      setGuestLimitModalVisible(true);
+      return; // Do NOT load questions
+    }
+
     await loadQuestions();
 
     SoundManager.stopAllSounds();
@@ -1163,6 +1261,7 @@ export default function QuizScreen() {
     params.isSelectedLevel, params.gameStartTime, params.accumulatedScore,
     params.level, params.reload,
     resetQuizState, loadUserData, loadQuestions, loadReviveSettings,
+    isGuest, guestQuizCount,
   ]);
 
   useFocusEffect(
@@ -1264,7 +1363,7 @@ export default function QuizScreen() {
   const renderQuestion = useCallback(() => {
     if (!questions[currentQuestionIndex]) {
       return (
-        <View className="bg-white overflow-hidden rounded-2xl border border-black min-h-[200px] justify-center items-center">
+        <View className="bg-white dark:bg-dark-surface overflow-hidden rounded-2xl border border-black dark:border-dark-border min-h-[200px] justify-center items-center">
           <ActivityIndicator size="large" color="#F97316" />
         </View>
       );
@@ -1276,20 +1375,20 @@ export default function QuizScreen() {
       isQuizActive && !showExplanation && isScreenFocused && !showNumberPad;
 
     return (
-      <View className="bg-white overflow-hidden rounded-2xl border border-black">
-        <Text className="text-2xl font-black bg-light-orange px-2 py-6 text-custom-purple text-center">
+      <View className="bg-white dark:bg-dark-surface overflow-hidden rounded-2xl border border-black dark:border-dark-border">
+        <Text className="text-2xl font-black bg-light-orange dark:bg-dark-surface px-2 py-6 text-custom-purple dark:text-[#B84C8A] text-center">
           {question.questionText}
         </Text>
         <View className="p-5">
           <TextInput
             ref={inputRef}
-            className={`bg-custom-gray p-4 py-2 rounded-xl text-xl text-center text-black border ${isAnswerWrong ? "border-red-500" : "border-gray-100"
+            className={`bg-custom-gray dark:bg-gray-800 p-4 py-2 rounded-xl text-xl text-center text-black dark:text-gray-50 border ${isAnswerWrong ? "border-red-500" : "border-gray-100 dark:border-dark-border"
               } ${isProcessing ? "opacity-50" : ""}`}
             value={userAnswer}
             onChangeText={handleInputChange}
             onSubmitEditing={handleManualSubmit}
             placeholder="Type Your Answer"
-            placeholderTextColor="#555"
+            placeholderTextColor={isDark ? "#9CA3AF" : "#555"}
             keyboardType="numeric"
             returnKeyType="done"
             editable={isInputEditable}
@@ -1319,14 +1418,14 @@ export default function QuizScreen() {
     const question = questions[currentQuestionIndex];
 
     return (
-      <View className="bg-white border border-black p-0 rounded-2xl mt-3 overflow-hidden">
+      <View className="bg-white dark:bg-dark-surface border border-black dark:border-dark-border p-0 rounded-2xl mt-3 overflow-hidden">
         <View className="flex-row items-center mb-2 p-4 border-b bg-light-orange">
           <Text className="text-red-600 font-bold text-lg text-center w-full">
             {isTimeOut ? "Time's Up!" : "Incorrect"}
           </Text>
         </View>
         <View className="flex flex-col items-center gap-2 p-4">
-          <Text className="text-custom-purple text-2xl font-black mb-2">
+          <Text className="text-custom-purple dark:text-[#B84C8A] text-2xl font-black mb-2">
             Explanation
           </Text>
           {question.explanation && (
@@ -1339,7 +1438,7 @@ export default function QuizScreen() {
                 contentContainerStyle={{
                   paddingVertical: 10,
                   paddingRight: 15,
-                  backgroundColor: "#fafafa",
+                  backgroundColor: isDark ? "#25253A" : "#fafafa",
                 }}
               >
                 <Text className="text-primary text-base font-medium mb-4 text-center p-2">
@@ -1384,7 +1483,7 @@ export default function QuizScreen() {
         <Text className="text-gray-300 text-center mb-6">
           Please check your internet connection and try again.
         </Text>
-        <TouchableOpacity className="bg-white px-6 py-3 rounded-xl" onPress={loadQuestions}>
+        <TouchableOpacity className="bg-white dark:bg-dark-surface px-6 py-3 rounded-xl" onPress={loadQuestions}>
           <Text className="text-primary font-bold">Retry</Text>
         </TouchableOpacity>
       </View>
@@ -1398,8 +1497,10 @@ export default function QuizScreen() {
   return (
     <>
       {/* HEADER */}
-      <ImageBackground
-        source={require("../../assets/gradient.jpg")}
+      <LinearGradient
+        colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
         style={{ overflow: "hidden", marginTop: 20 }}
       >
         <View className="px-4 py-4">
@@ -1421,11 +1522,11 @@ export default function QuizScreen() {
             </View>
           </View>
         </View>
-      </ImageBackground>
+      </LinearGradient>
 
       {/* MAIN CONTENT */}
       <ScrollView
-        className="flex-1 bg-white"
+        className="flex-1 bg-white dark:bg-dark-bg"
         ref={scrollViewRef}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ flexGrow: 1 }}
@@ -1434,7 +1535,7 @@ export default function QuizScreen() {
       >
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : "height"}
-          className="flex-1 bg-white p-4"
+          className="flex-1 bg-white dark:bg-dark-bg p-4"
         >
           <View className="flex-row justify-between items-center mb-3">
             <View className="items-center">
@@ -1444,6 +1545,7 @@ export default function QuizScreen() {
                 color="#F97316"
                 progress={(currentQuestionIndex + 1) / maxDisplayQuestions}
                 text={`${currentQuestionIndex + 1}/${maxDisplayQuestions}`}
+                isDark={isDark}
               />
             </View>
             <View className="flex-1 ml-4">
@@ -1451,7 +1553,7 @@ export default function QuizScreen() {
                 <Text className="text-primary">Time Remaining:</Text>
                 <Text className="text-primary font-bold">{timeLeft}s</Text>
               </View>
-              <View className="bg-gray-300 h-4 rounded-full overflow-hidden">
+              <View className="bg-gray-300 dark:bg-gray-700 h-4 rounded-full overflow-hidden">
                 <Animated.View
                   key={timerKey}
                   style={{
@@ -1473,7 +1575,7 @@ export default function QuizScreen() {
           {!showExplanation && (
             <>
               <View className="items-start mb-4 mt-4">
-                <Text className="text-sm font-bold text-gray-900 mb-1 ml-1">
+                <Text className="text-sm font-bold text-gray-900 dark:text-gray-50 mb-1 ml-1">
                   Switch
                 </Text>
                 <TouchableOpacity
@@ -1490,7 +1592,7 @@ export default function QuizScreen() {
               </View>
 
               {showNumberPad && (
-                <View className="rounded-3xl p-4 border-2 border-gray-300">
+                <View className="rounded-3xl p-4 border-2 border-gray-300 dark:border-dark-border">
                   <View className="flex-row flex-wrap gap-3">
                     {shuffledOptions.map((option, index) => {
                       const isWrong = wrongSelection === option;
@@ -1533,6 +1635,20 @@ export default function QuizScreen() {
         onSeeScorecard={handleSeeScorecard}
         canRevive={reviveCount < maxRevives}
         score={accumulatedScore + quizScore}
+      />
+
+      {/* GUEST QUIZ LIMIT MODAL */}
+      <RegistrationPromptModal
+        visible={guestLimitModalVisible}
+        reason="Register to continue playing & save your scores"
+        onClose={() => {
+          setGuestLimitModalVisible(false);
+          router.replace("/user/home");
+        }}
+        onRegister={() => {
+          setGuestLimitModalVisible(false);
+          router.push("/signup");
+        }}
       />
     </>
   );

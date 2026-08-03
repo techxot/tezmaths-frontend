@@ -1,11 +1,11 @@
 // app/user/leaderboard.tsx
 import { FontAwesome } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
   Image,
-  ImageBackground,
   RefreshControl,
   Text,
   View,
@@ -13,6 +13,8 @@ import {
 import { auth } from "../../firebase/firebaseConfig";
 import { DataManager } from "@/utils/DataManager";
 import { API_URL } from "@/utils/apiConfig";
+import { useTheme } from "../../contexts/ThemeContext";
+import { useGuestMode } from "../../utils/GuestModeContext";
 
 interface LeaderboardUser {
   id: string;
@@ -86,6 +88,8 @@ export default function LeaderboardScreen() {
   const [currentFeedbackIndex, setCurrentFeedbackIndex] = useState(0);
   const [cachedData, setCachedData] = useState<LeaderboardUser[] | null>(null);
   const [lastFetchTime, setLastFetchTime] = useState<number>(0);
+  const { isDark } = useTheme();
+  const { isGuest } = useGuestMode();
 
   const CACHE_DURATION = 10 * 60 * 1000;
 
@@ -181,8 +185,8 @@ export default function LeaderboardScreen() {
 
       let finalLeaderboard = [...topUsers];
 
-      // Append current user if they are outside top 10
-      if (data.currentUser) {
+      // Append current user if they are outside top 10 (skip for guests)
+      if (data.currentUser && !isGuest) {
         finalLeaderboard.push({
           id: data.currentUser.userId,
           username: data.currentUser.username,
@@ -224,9 +228,9 @@ export default function LeaderboardScreen() {
 
     return (
       <View className="mx-4 my-4">
-        <View className="bg-light-orange rounded-xl p-4 border border-primary/30">
-          <View className="bg-white rounded-lg p-3 mb-3">
-            <Text className="text-gray-700 text-sm leading-5 italic">
+        <View className="bg-light-orange dark:bg-dark-surface rounded-xl p-4 border border-primary/30 dark:border-dark-border">
+          <View className="bg-white dark:bg-dark-bg rounded-lg p-3 mb-3">
+            <Text className="text-gray-700 dark:text-gray-300 text-sm leading-5 italic">
               "{currentFeedback.message}"
             </Text>
           </View>
@@ -235,7 +239,7 @@ export default function LeaderboardScreen() {
               <View className="bg-primary/10 rounded-full w-8 h-8 items-center justify-center mr-2">
                 <FontAwesome name="user" size={14} color="#FF6B35" />
               </View>
-              <Text className="text-sm font-bold text-gray-800">
+              <Text className="text-sm font-bold text-gray-800 dark:text-gray-100">
                 {currentFeedback.name}
               </Text>
             </View>
@@ -243,7 +247,7 @@ export default function LeaderboardScreen() {
               {feedbacks.map((_, index) => (
                 <View
                   key={index}
-                  className={`w-1.5 h-1.5 rounded-full mx-0.5 ${index === currentFeedbackIndex ? "bg-primary w-4" : "bg-gray-300"
+                  className={`w-1.5 h-1.5 rounded-full mx-0.5 ${index === currentFeedbackIndex ? "bg-primary w-4" : "bg-gray-300 dark:bg-gray-600"
                     }`}
                 />
               ))}
@@ -274,9 +278,9 @@ export default function LeaderboardScreen() {
       <>
         {showSeparator && (
           <View className="mx-4 my-3 flex-row items-center">
-            <View className="flex-1 h-px bg-gray-300" />
-            <Text className="mx-3 text-gray-500 text-sm font-medium">Your Rank</Text>
-            <View className="flex-1 h-px bg-gray-300" />
+            <View className="flex-1 h-px bg-gray-300 dark:bg-dark-border" />
+            <Text className="mx-3 text-gray-500 dark:text-gray-400 text-sm font-medium">Your Rank</Text>
+            <View className="flex-1 h-px bg-gray-300 dark:bg-dark-border" />
           </View>
         )}
 
@@ -292,10 +296,10 @@ export default function LeaderboardScreen() {
               <FontAwesome
                 name={isCurrentUser ? "user" : "user-circle"}
                 size={16}
-                color={isCurrentUser ? "#FF6B35" : "#6B7280"}
+                color={isCurrentUser ? "#FF6B35" : isDark ? "#D1D5DB" : "#6B7280"}
                 className="mr-2"
               />
-              <Text className={`text-base font-semibold ${isCurrentUser ? "text-primary" : "text-black"
+              <Text className={`text-base font-semibold ${isCurrentUser ? "text-primary" : "text-black dark:text-gray-50"
                 }`}>
                 {isCurrentUser ? `${item.fullName} (You)` : item.fullName}
               </Text>
@@ -308,7 +312,7 @@ export default function LeaderboardScreen() {
                   color={isCurrentUser ? "#FF6B35" : "#F59E0B"}
                   className="mr-1"
                 />
-                <Text className={`text-sm ${isCurrentUser ? "text-primary font-semibold" : "text-gray-600"}`}>
+                <Text className={`text-sm ${isCurrentUser ? "text-primary font-semibold" : "text-gray-600 dark:text-gray-300"}`}>
                   {item.highScore % 1 !== 0
                     ? (Math.round(item.highScore * 10) / 10)
                     : (item.highScore || 0)}{" "}
@@ -319,10 +323,10 @@ export default function LeaderboardScreen() {
                 <FontAwesome
                   name="clock-o"
                   size={12}
-                  color={isCurrentUser ? "#FF6B35" : "#9CA3AF"}
+                  color={isCurrentUser ? "#FF6B35" : isDark ? "#9CA3AF" : "#9CA3AF"}
                   className="mr-1"
                 />
-                <Text className={`text-xs ${isCurrentUser ? "text-primary" : "text-gray-400"}`}>
+                <Text className={`text-xs ${isCurrentUser ? "text-primary" : "text-gray-400 dark:text-gray-400"}`}>
                   {formatTime(item.highScoreTime)}
                 </Text>
               </View>
@@ -343,8 +347,10 @@ export default function LeaderboardScreen() {
   };
 
   const renderHeader = () => (
-    <ImageBackground
-      source={require("../../assets/gradient.jpg")}
+    <LinearGradient
+      colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 0 }}
       style={{ overflow: "hidden", marginTop: 20 }}
     >
       <View className="px-4 py-4">
@@ -352,38 +358,38 @@ export default function LeaderboardScreen() {
           <Image
             source={require("../../assets/icons/leaderboard.png")}
             style={{ width: 24, height: 24 }}
-            tintColor="#FF6B35"
+            tintColor={isDark ? "#F05A2A" : "#FFFFFF"}
           />
           <Text className="text-white text-3xl font-black">Leaderboard</Text>
         </View>
       </View>
-    </ImageBackground>
+    </LinearGradient>
   );
 
   const renderEmptyState = () => (
     <View className="flex-1 justify-center items-center py-8">
-      <FontAwesome name="trophy" size={48} color="#D1D5DB" />
-      <Text className="text-gray-500 text-lg font-medium mt-4">
+      <FontAwesome name="trophy" size={48} color={isDark ? "#6B7280" : "#D1D5DB"} />
+      <Text className="text-gray-500 dark:text-gray-400 text-lg font-medium mt-4">
         No rankings available yet
       </Text>
-      <Text className="text-gray-400 text-sm mt-2 text-center px-4">
+      <Text className="text-gray-400 dark:text-gray-500 text-sm mt-2 text-center px-4">
         Start playing quizzes to see your ranking on the leaderboard
       </Text>
     </View>
   );
 
   return (
-    <View className="flex-1 bg-white">
+    <View className="flex-1 bg-white dark:bg-dark-bg">
       {loading ? (
         <View className="flex-1 justify-center items-center">
           <ActivityIndicator size="large" color="#F05A2A" />
-          <Text className="text-gray-600 text-base mt-4">Opening Leaderboard...</Text>
+          <Text className="text-gray-600 dark:text-gray-300 text-base mt-4">Opening Leaderboard...</Text>
         </View>
       ) : (
         <View className="flex-1">
           {renderHeader()}
           <View className="p-4 flex-1">
-            <View className="flex-1 py-4 border border-black rounded-2xl">
+            <View className="flex-1 py-4 border border-black dark:border-dark-border rounded-2xl">
               {quizMasters.length > 0 ? (
                 <FlatList
                   data={quizMasters}
@@ -393,18 +399,19 @@ export default function LeaderboardScreen() {
                     <RefreshControl
                       refreshing={refreshing}
                       onRefresh={onRefresh}
-                      tintColor="#FF6B35"
-                      colors={["#FF6B35"]}
+                      tintColor="#F97316"
+                      colors={["#F97316"]}
+                      progressBackgroundColor={isDark ? "#25253A" : "#ffffff"}
                     />
                   }
                   ListHeaderComponent={() => (
-                    <View className="flex flex-row items-center gap-1 justify-center pb-4 border-b border-black mb-4">
+                    <View className="flex flex-row items-center gap-1 justify-center pb-4 border-b border-black dark:border-dark-border mb-4">
                       <Image
                         source={require("../../assets/icons/ribbon-badge.png")}
                         style={{ width: 28, height: 28 }}
                         tintColor={"#FF6B35"}
                       />
-                      <Text className="font-black text-center text-3xl text-custom-purple">
+                      <Text className="font-black text-center text-3xl text-custom-purple dark:text-[#B84C8A]">
                         Top Quiz Masters
                       </Text>
                     </View>
@@ -414,13 +421,13 @@ export default function LeaderboardScreen() {
                 />
               ) : (
                 <View className="flex-1">
-                  <View className="flex flex-row items-center gap-1 justify-center pb-4 border-b border-black mb-4">
+                  <View className="flex flex-row items-center gap-1 justify-center pb-4 border-b border-black dark:border-dark-border mb-4">
                     <Image
                       source={require("../../assets/icons/ribbon-badge.png")}
                       style={{ width: 28, height: 28 }}
                       tintColor={"#FF6B35"}
                     />
-                    <Text className="font-black text-center text-3xl text-custom-purple">
+                    <Text className="font-black text-center text-3xl text-custom-purple dark:text-[#B84C8A]">
                       Top Quiz Masters
                     </Text>
                   </View>

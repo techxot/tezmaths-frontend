@@ -10,6 +10,7 @@ import {
   View,
 } from "react-native";
 import { auth, database } from "../../firebase/firebaseConfig";
+import { useTheme } from "../../contexts/ThemeContext";
 
 interface DashboardStats {
   totalUsers: number;
@@ -104,6 +105,7 @@ const formatNumber = (num: number): string => {
 
 const Dashboard = () => {
   const router = useRouter();
+  const { isDark } = useTheme();
   const [stats, setStats] = useState<DashboardStats>(INITIAL_STATS);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -159,9 +161,9 @@ const Dashboard = () => {
 
   if (loading) {
     return (
-      <View className="flex-1 justify-center items-center bg-custom-gray">
+      <View className="flex-1 justify-center items-center bg-custom-gray dark:bg-dark-bg">
         <ActivityIndicator size="large" color="#F97316" />
-        <Text className="text-gray-600 text-base mt-3 font-medium">
+        <Text className="text-gray-600 dark:text-gray-300 text-base mt-3 font-medium">
           Opening dashboard...
         </Text>
       </View>
@@ -170,40 +172,40 @@ const Dashboard = () => {
 
   return (
     <ScrollView
-      className="flex-1 bg-custom-gray"
+      className="flex-1 bg-custom-gray dark:bg-dark-bg"
       refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#F97316" colors={["#F97316"]} progressBackgroundColor={isDark ? "#25253A" : "#ffffff"} />
       }
     >
       <View className="p-6">
         {/* Header */}
         <View className="mb-6">
-          <Text className="text-3xl font-bold text-black mb-2">
+          <Text className="text-3xl font-bold text-black dark:text-gray-50 mb-2">
             Admin Dashboard
           </Text>
-          <Text className="text-gray-600">
+          <Text className="text-gray-600 dark:text-gray-300">
             Monitor app performance and manage all content
           </Text>
         </View>
 
         {/* Key Metrics */}
         <View className="mb-6">
-          <Text className="text-xl font-semibold text-gray-700 mb-4">
+          <Text className="text-xl font-semibold text-gray-700 dark:text-gray-200 mb-4">
             Key Metrics
           </Text>
           <View className="flex-row flex-wrap justify-between">
-            <View className="bg-white rounded-2xl p-6 shadow-sm border border-gray-200 mb-4 w-[48%]">
-              <Text className="text-2xl font-bold text-black">
+            <View className="bg-white dark:bg-dark-surface rounded-2xl p-6 shadow-sm border border-gray-200 dark:border-dark-border mb-4 w-[48%]">
+              <Text className="text-2xl font-bold text-black dark:text-gray-50">
                 {formatNumber(stats.totalUsers)}
               </Text>
-              <Text className="text-gray-600 text-sm">Total Users</Text>
+              <Text className="text-gray-600 dark:text-gray-300 text-sm">Total Users</Text>
             </View>
-            <View className="bg-white rounded-2xl p-6 shadow-sm border border-gray-200 mb-4 w-[48%]">
-              <Text className="text-2xl font-bold text-black">
+            <View className="bg-white dark:bg-dark-surface rounded-2xl p-6 shadow-sm border border-gray-200 dark:border-dark-border mb-4 w-[48%]">
+              <Text className="text-2xl font-bold text-black dark:text-gray-50">
                 {formatNumber(stats.totalReferrals)}
               </Text>
-              <Text className="text-gray-600 text-sm">Total Referrals</Text>
-              <Text className="text-gray-500 text-xs mt-1">
+              <Text className="text-gray-600 dark:text-gray-300 text-sm">Total Referrals</Text>
+              <Text className="text-gray-500 dark:text-gray-400 text-xs mt-1">
                 {formatNumber(stats.totalReferralPoints)} points
               </Text>
             </View>
@@ -212,32 +214,32 @@ const Dashboard = () => {
 
         {/* Content Stats */}
         <View className="mb-6">
-          <Text className="text-xl font-semibold text-gray-700 mb-4">
+          <Text className="text-xl font-semibold text-gray-700 dark:text-gray-200 mb-4">
             Content Statistics
           </Text>
-          <View className="bg-white rounded-2xl p-6 shadow-sm border border-gray-200">
+          <View className="bg-white dark:bg-dark-surface rounded-2xl p-6 shadow-sm border border-gray-200 dark:border-dark-border">
             <View className="flex-row justify-between items-center mb-4">
               <View className="flex-row items-center">
                 <Text className="text-2xl mr-3">📝</Text>
                 <View>
-                  <Text className="font-semibold text-black">Quizzes</Text>
-                  <Text className="text-gray-600 text-sm">Total available</Text>
+                  <Text className="font-semibold text-black dark:text-gray-50">Quizzes</Text>
+                  <Text className="text-gray-600 dark:text-gray-300 text-sm">Total available</Text>
                 </View>
               </View>
-              <Text className="text-2xl font-bold text-black">
+              <Text className="text-2xl font-bold text-black dark:text-gray-50">
                 {formatNumber(stats.totalQuizzes)}
               </Text>
             </View>
-            <View className="h-px bg-gray-200 mb-4" />
+            <View className="h-px bg-gray-200 dark:bg-dark-border mb-4" />
             <View className="flex-row justify-between items-center">
               <View className="flex-row items-center">
                 <Text className="text-2xl mr-3">🎥</Text>
                 <View>
-                  <Text className="font-semibold text-black">Videos</Text>
-                  <Text className="text-gray-600 text-sm">Total available</Text>
+                  <Text className="font-semibold text-black dark:text-gray-50">Videos</Text>
+                  <Text className="text-gray-600 dark:text-gray-300 text-sm">Total available</Text>
                 </View>
               </View>
-              <Text className="text-2xl font-bold text-black">
+              <Text className="text-2xl font-bold text-black dark:text-gray-50">
                 {formatNumber(stats.totalVideos)}
               </Text>
             </View>
@@ -246,11 +248,11 @@ const Dashboard = () => {
 
         {/* Points Summary */}
         <View className="mb-6">
-          <View className="bg-light-orange rounded-2xl p-6 border-2 border-primary/30">
-            <Text className="text-2xl font-bold text-black text-center">
+          <View className="bg-light-orange dark:bg-dark-surface rounded-2xl p-6 border-2 border-primary/30 dark:border-primary/40">
+            <Text className="text-2xl font-bold text-black dark:text-gray-50 text-center">
               {formatNumber(stats.totalPointsDistributed)}
             </Text>
-            <Text className="text-gray-600 text-center text-sm mt-1">
+            <Text className="text-gray-600 dark:text-gray-300 text-center text-sm mt-1">
               Total Points in Circulation
             </Text>
           </View>
@@ -258,14 +260,14 @@ const Dashboard = () => {
 
         {/* Quick Actions */}
         <View className="mb-6">
-          <Text className="text-xl font-semibold text-gray-700 mb-4">
+          <Text className="text-xl font-semibold text-gray-700 dark:text-gray-200 mb-4">
             Quick Actions
           </Text>
           <View className="flex flex-col gap-3">
             {NAVIGATION_BUTTONS.map((button) => (
               <TouchableOpacity
                 key={button.route}
-                className="bg-white rounded-2xl p-4 shadow-sm border border-gray-200 flex-row items-center"
+                className="bg-white dark:bg-dark-surface rounded-2xl p-4 shadow-sm border border-gray-200 dark:border-dark-border flex-row items-center"
                 onPress={() => router.push(button.route as any)}
                 activeOpacity={0.7}
               >
@@ -275,14 +277,14 @@ const Dashboard = () => {
                   <Text className="text-2xl">{button.icon}</Text>
                 </View>
                 <View className="flex-1">
-                  <Text className="font-semibold text-black text-base">
+                  <Text className="font-semibold text-black dark:text-gray-50 text-base">
                     {button.title}
                   </Text>
-                  <Text className="text-gray-600 text-sm">
+                  <Text className="text-gray-600 dark:text-gray-300 text-sm">
                     {button.subtitle}
                   </Text>
                 </View>
-                <Text className="text-gray-400 text-xl">›</Text>
+                <Text className="text-gray-400 dark:text-gray-500 text-xl">›</Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -290,10 +292,10 @@ const Dashboard = () => {
 
         {/* System Health */}
         <View className="mb-6">
-          <Text className="text-xl font-semibold text-gray-700 mb-4">
+          <Text className="text-xl font-semibold text-gray-700 dark:text-gray-200 mb-4">
             System Health
           </Text>
-          <View className="bg-white rounded-2xl p-6 shadow-sm border border-gray-200">
+          <View className="bg-white dark:bg-dark-surface rounded-2xl p-6 shadow-sm border border-gray-200 dark:border-dark-border">
             {[
               { label: "User Engagement", status: "Healthy", dot: "bg-green-500", text: "text-green-600" },
               { label: "Content Coverage", status: "Good", dot: "bg-blue-500", text: "text-blue-600" },
@@ -303,7 +305,7 @@ const Dashboard = () => {
                 key={row.label}
                 className={`flex-row justify-between items-center ${i < arr.length - 1 ? "mb-3" : ""}`}
               >
-                <Text className="text-gray-600">{row.label}</Text>
+                <Text className="text-gray-600 dark:text-gray-300">{row.label}</Text>
                 <View className="flex-row items-center">
                   <View className={`w-2 h-2 ${row.dot} rounded-full mr-2`} />
                   <Text className={`font-semibold ${row.text}`}>{row.status}</Text>

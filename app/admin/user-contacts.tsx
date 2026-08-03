@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { database } from "../../firebase/firebaseConfig";
+import { useTheme } from "../../contexts/ThemeContext";
 
 interface Contact {
   name: string;
@@ -41,6 +42,7 @@ const getAvatarColor = (name: string) =>
   AVATAR_COLORS[name.charCodeAt(0) % AVATAR_COLORS.length];
 
 export default function UserContactsScreen() {
+  const { isDark } = useTheme();
   const router = useRouter();
   const { userId, userName } = useLocalSearchParams<{
     userId: string;
@@ -104,17 +106,17 @@ export default function UserContactsScreen() {
 
   if (loading) {
     return (
-      <View className="flex-1 justify-center items-center bg-white">
+      <View className="flex-1 justify-center items-center bg-white dark:bg-dark-bg">
         <ActivityIndicator size="large" color="#F97316" />
-        <Text className="text-gray-500 mt-3 text-sm">Loading contacts...</Text>
+        <Text className="text-gray-500 dark:text-gray-400 mt-3 text-sm">Loading contacts...</Text>
       </View>
     );
   }
 
   return (
-    <SafeAreaView className="flex-1 bg-white" edges={["bottom"]}>
+    <SafeAreaView className="flex-1 bg-white dark:bg-dark-bg" edges={["bottom"]}>
       {/* Header */}
-      <View className="flex-row items-center px-4 py-3 border-b border-gray-200 bg-white">
+      <View className="flex-row items-center px-4 py-3 border-b border-gray-200 dark:border-dark-border bg-white dark:bg-dark-surface">
         <TouchableOpacity
           onPress={() => router.back()}
           className="mr-3 p-1"
@@ -137,7 +139,7 @@ export default function UserContactsScreen() {
         {meta ? (
           <View className="flex-row justify-between items-center flex-wrap gap-2">
             <View>
-              <Text className="text-gray-500 text-xs">Permission</Text>
+              <Text className="text-gray-500 dark:text-gray-400 text-xs">Permission</Text>
               <Text
                 className={`font-bold text-sm ${
                   meta.permissionGranted ? "text-green-600" : "text-red-500"
@@ -147,20 +149,20 @@ export default function UserContactsScreen() {
               </Text>
             </View>
             <View>
-              <Text className="text-gray-500 text-xs">Saved Contacts</Text>
-              <Text className="font-bold text-sm text-gray-800">
+              <Text className="text-gray-500 dark:text-gray-400 text-xs">Saved Contacts</Text>
+              <Text className="font-bold text-sm text-gray-800 dark:text-gray-100">
                 {meta.totalCount}
               </Text>
             </View>
             <View>
-              <Text className="text-gray-500 text-xs">Last Synced</Text>
-              <Text className="font-bold text-sm text-gray-800">
+              <Text className="text-gray-500 dark:text-gray-400 text-xs">Last Synced</Text>
+              <Text className="font-bold text-sm text-gray-800 dark:text-gray-100">
                 {new Date(meta.savedAt).toLocaleDateString("en-IN")}
               </Text>
             </View>
           </View>
         ) : (
-          <Text className="text-gray-500 text-sm text-center">
+          <Text className="text-gray-500 dark:text-gray-400 text-sm text-center">
             No contact data saved yet for this user.
           </Text>
         )}
@@ -169,10 +171,10 @@ export default function UserContactsScreen() {
       {/* Search */}
       {contacts.length > 0 && (
         <View className="px-4 pt-3 pb-1">
-          <View className="flex-row items-center bg-gray-100 rounded-xl px-3 py-2 gap-2">
+          <View className="flex-row items-center bg-gray-100 dark:bg-gray-700 rounded-xl px-3 py-2 gap-2">
             <FontAwesome name="search" size={14} color="#9CA3AF" />
             <TextInput
-              className="flex-1 text-gray-800 text-sm"
+              className="flex-1 text-gray-800 dark:text-gray-100 text-sm"
               placeholder="Search by name or phone..."
               value={search}
               onChangeText={setSearch}
@@ -208,7 +210,7 @@ export default function UserContactsScreen() {
           data={filtered}
           keyExtractor={(_, i) => i.toString()}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#F97316" colors={["#F97316"]} progressBackgroundColor={isDark ? "#25253A" : "#ffffff"} />
           }
           contentContainerStyle={{ paddingBottom: 40, paddingTop: 4 }}
           renderItem={({ item, index }) => (

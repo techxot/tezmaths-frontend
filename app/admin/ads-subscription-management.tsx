@@ -12,6 +12,7 @@ import {
   View,
 } from "react-native";
 import { database } from "../../firebase/firebaseConfig";
+import { useTheme } from "../../contexts/ThemeContext";
 
 type TabType = "ads" | "pricing" | "features";
 
@@ -60,6 +61,7 @@ const DEFAULT_FEATURE_LOCKS: FeatureLock[] = [
 ];
 
 export default function AdsSubscriptionManagement() {
+  const { isDark } = useTheme();
   const [activeTab, setActiveTab] = useState<TabType>("ads");
   const [loading, setLoading] = useState(true);
 
@@ -166,6 +168,9 @@ export default function AdsSubscriptionManagement() {
       const adSettingsRef = ref(database, "adSettings");
       await update(adSettingsRef, newSettings);
       Alert.alert("Success", "Ad settings updated");
+      // Invalidate appConfig cache
+      const { contentApi } = await import("../../utils/contentApi");
+      contentApi.invalidate("appConfig").catch(() => {});
     } catch (error) {
       Alert.alert("Error", "Failed to update ad settings");
     }
@@ -245,6 +250,9 @@ export default function AdsSubscriptionManagement() {
       setShowPricingModal(false);
       await loadSettings();
       Alert.alert("Success", "Pricing saved successfully");
+      // Invalidate appConfig cache
+      const { contentApi } = await import("../../utils/contentApi");
+      contentApi.invalidate("appConfig").catch(() => {});
     } catch (error) {
       console.error("Error saving pricing:", error);
       Alert.alert("Error", "Failed to save pricing");
@@ -301,31 +309,31 @@ export default function AdsSubscriptionManagement() {
 
   if (loading) {
     return (
-      <View className="flex-1 justify-center items-center bg-custom-gray">
+      <View className="flex-1 justify-center items-center bg-custom-gray dark:bg-dark-bg">
         <ActivityIndicator size="large" color="#F97316" />
       </View>
     );
   }
 
   return (
-    <View className="flex-1 bg-custom-gray">
+    <View className="flex-1 bg-custom-gray dark:bg-dark-bg">
       {/* Header */}
-      <View className="p-6 bg-white border-b border-gray-200">
-        <Text className="text-3xl font-bold text-black text-center mb-2">
+      <View className="p-6 bg-white dark:bg-dark-surface border-b border-gray-200 dark:border-dark-border">
+        <Text className="text-3xl font-bold text-black dark:text-gray-50 text-center mb-2">
           Ads & Subscription
         </Text>
-        <Text className="text-gray-600 text-center">
+        <Text className="text-gray-600 dark:text-gray-300 text-center">
           Manage monetization and premium features
         </Text>
       </View>
 
       {/* Tab Buttons */}
-      <View className="flex-row bg-white border-b border-gray-200">
+      <View className="flex-row bg-white dark:bg-dark-surface border-b border-gray-200 dark:border-dark-border">
         <TouchableOpacity
           className={`flex-1 py-4 ${activeTab === "ads" ? "border-b-2 border-primary" : ""}`}
           onPress={() => setActiveTab("ads")}
         >
-          <Text className={`text-center font-semibold ${activeTab === "ads" ? "text-primary" : "text-gray-600"}`}>
+          <Text className={`text-center font-semibold ${activeTab === "ads" ? "text-primary" : "text-gray-600 dark:text-gray-300"}`}>
             Ads
           </Text>
         </TouchableOpacity>
@@ -333,7 +341,7 @@ export default function AdsSubscriptionManagement() {
           className={`flex-1 py-4 ${activeTab === "pricing" ? "border-b-2 border-primary" : ""}`}
           onPress={() => setActiveTab("pricing")}
         >
-          <Text className={`text-center font-semibold ${activeTab === "pricing" ? "text-primary" : "text-gray-600"}`}>
+          <Text className={`text-center font-semibold ${activeTab === "pricing" ? "text-primary" : "text-gray-600 dark:text-gray-300"}`}>
             Pricing
           </Text>
         </TouchableOpacity>
@@ -341,7 +349,7 @@ export default function AdsSubscriptionManagement() {
           className={`flex-1 py-4 ${activeTab === "features" ? "border-b-2 border-primary" : ""}`}
           onPress={() => setActiveTab("features")}
         >
-          <Text className={`text-center font-semibold ${activeTab === "features" ? "text-primary" : "text-gray-600"}`}>
+          <Text className={`text-center font-semibold ${activeTab === "features" ? "text-primary" : "text-gray-600 dark:text-gray-300"}`}>
             Features
           </Text>
         </TouchableOpacity>
@@ -350,44 +358,44 @@ export default function AdsSubscriptionManagement() {
       {/* ADS TAB */}
       {activeTab === "ads" && (
         <ScrollView className="flex-1 p-4">
-          <View className="bg-white rounded-xl p-4 mb-4">
+          <View className="bg-white dark:bg-dark-surface rounded-xl p-4 mb-4">
             <Text className="text-xl font-bold mb-4">Ad Placements</Text>
             <View className="space-y-3">
               <View className="flex-row items-center justify-between py-3 border-b border-gray-100">
                 <View className="flex-1">
-                  <Text className="font-semibold text-gray-700">Scorecard Ads</Text>
-                  <Text className="text-xs text-gray-500">Show ads on scorecard screen</Text>
+                  <Text className="font-semibold text-gray-700 dark:text-gray-200">Scorecard Ads</Text>
+                  <Text className="text-xs text-gray-500 dark:text-gray-400 dark:text-gray-400">Show ads on scorecard screen</Text>
                 </View>
                 <Switch value={adSettings.scorecard} onValueChange={() => handleToggleAd("scorecard")} />
               </View>
               <View className="flex-row items-center justify-between py-3 border-b border-gray-100">
                 <View className="flex-1">
-                  <Text className="font-semibold text-gray-700">Game Over Ads</Text>
-                  <Text className="text-xs text-gray-500">Show ads on game over screen</Text>
+                  <Text className="font-semibold text-gray-700 dark:text-gray-200">Game Over Ads</Text>
+                  <Text className="text-xs text-gray-500 dark:text-gray-400 dark:text-gray-400">Show ads on game over screen</Text>
                 </View>
                 <Switch value={adSettings.gameOver} onValueChange={() => handleToggleAd("gameOver")} />
               </View>
               <View className="flex-row items-center justify-between py-3 border-b border-gray-100">
                 <View className="flex-1">
-                  <Text className="font-semibold text-gray-700">Skip Ads</Text>
-                  <Text className="text-xs text-gray-500">Show ads when skipping questions</Text>
+                  <Text className="font-semibold text-gray-700 dark:text-gray-200">Skip Ads</Text>
+                  <Text className="text-xs text-gray-500 dark:text-gray-400 dark:text-gray-400">Show ads when skipping questions</Text>
                 </View>
                 <Switch value={adSettings.skips} onValueChange={() => handleToggleAd("skips")} />
               </View>
               <View className="flex-row items-center justify-between py-3 border-b border-gray-100">
                 <View className="flex-1">
-                  <Text className="font-semibold text-gray-700">Watch Ad to Continue</Text>
-                  <Text className="text-xs text-gray-500">Enable ad-watching for extra lives</Text>
+                  <Text className="font-semibold text-gray-700 dark:text-gray-200">Watch Ad to Continue</Text>
+                  <Text className="text-xs text-gray-500 dark:text-gray-400 dark:text-gray-400">Enable ad-watching for extra lives</Text>
                 </View>
                 <Switch value={adSettings.watchToContinue} onValueChange={() => handleToggleAd("watchToContinue")} />
               </View>
               <View className="py-3">
-                <Text className="font-semibold text-gray-700 mb-2">Revives per Session</Text>
-                <Text className="text-xs text-gray-500 mb-3">How many times users can watch ads to continue</Text>
+                <Text className="font-semibold text-gray-700 dark:text-gray-200 mb-2">Revives per Session</Text>
+                <Text className="text-xs text-gray-500 dark:text-gray-400 mb-3">How many times users can watch ads to continue</Text>
                 <TextInput
                   placeholderTextColor="#6B7280"
-                  className="bg-gray-100 p-3 rounded-xl"
-                  style={{ color: "#000000" }}
+                  className="bg-gray-100 dark:bg-gray-700 p-3 rounded-xl"
+                  style={{ color: isDark ? "#F9FAFB" : "#000000" }}
                   placeholder="1"
                   value={adSettings.revivesPerSession.toString()}
                   onChangeText={handleUpdateRevives}
@@ -402,8 +410,8 @@ export default function AdsSubscriptionManagement() {
       {/* PRICING TAB */}
       {activeTab === "pricing" && (
         <View className="flex-1">
-          <View className="p-4 flex-row justify-between items-center border-b border-gray-200">
-            <Text className="text-lg font-bold text-black">Pricing ({pricingPlans.length})</Text>
+          <View className="p-4 flex-row justify-between items-center border-b border-gray-200 dark:border-dark-border">
+            <Text className="text-lg font-bold text-black dark:text-gray-50">Pricing ({pricingPlans.length})</Text>
             <TouchableOpacity className="bg-primary px-4 py-2 rounded-lg" onPress={handleAddPricing}>
               <Text className="text-white font-bold">+ Add Plan</Text>
             </TouchableOpacity>
@@ -411,11 +419,11 @@ export default function AdsSubscriptionManagement() {
 
           <ScrollView className="flex-1 p-4">
             {pricingPlans.map((plan) => (
-              <View key={plan.id} className="bg-white p-4 rounded-xl mb-3 border border-gray-200">
+              <View key={plan.id} className="bg-white dark:bg-dark-surface p-4 rounded-xl mb-3 border border-gray-200 dark:border-dark-border">
                 <View className="flex-row items-center justify-between mb-3">
                   <View>
                     <Text className="text-xl font-bold">{plan.label}</Text>
-                    <Text className="text-xs text-gray-500">Duration ID: {plan.duration}</Text>
+                    <Text className="text-xs text-gray-500 dark:text-gray-400 dark:text-gray-400">Duration ID: {plan.duration}</Text>
                     {plan.razorpayPlanId ? (
                       <Text className="text-xs text-blue-500 mt-1">Razorpay: {plan.razorpayPlanId}</Text>
                     ) : (
@@ -429,16 +437,16 @@ export default function AdsSubscriptionManagement() {
                   </View>
                 </View>
 
-                <View className="bg-gray-50 p-3 rounded-lg mb-3">
+                <View className="bg-gray-50 dark:bg-gray-800 p-3 rounded-lg mb-3">
                   <View className="flex-row justify-between mb-2">
-                    <Text className="text-gray-600">Original Price:</Text>
+                    <Text className="text-gray-600 dark:text-gray-300">Original Price:</Text>
                     <Text className="font-bold text-gray-400" style={plan.discount > 0 ? { textDecorationLine: "line-through" } : undefined}>
                       ₹{plan.price}
                     </Text>
                   </View>
                   {plan.discount > 0 && (
                     <View className="flex-row justify-between mb-2">
-                      <Text className="text-gray-600">After {plan.discount}% Off:</Text>
+                      <Text className="text-gray-600 dark:text-gray-300">After {plan.discount}% Off:</Text>
                       <Text className="font-bold text-green-600">
                         ₹{Math.round(plan.price * (1 - plan.discount / 100))}
                       </Text>
@@ -458,9 +466,9 @@ export default function AdsSubscriptionManagement() {
       {/* FEATURES TAB */}
       {activeTab === "features" && (
         <View className="flex-1">
-          <View className="p-4 border-b border-gray-200">
+          <View className="p-4 border-b border-gray-200 dark:border-dark-border">
             <View className="flex-row justify-between items-center mb-3">
-              <Text className="text-lg font-bold text-black">Feature Locks ({featureLocks.length})</Text>
+              <Text className="text-lg font-bold text-black dark:text-gray-50">Feature Locks ({featureLocks.length})</Text>
               <TouchableOpacity className="bg-primary px-4 py-2 rounded-lg" onPress={handleAddFeature}>
                 <Text className="text-white font-bold">+ Add Lock</Text>
               </TouchableOpacity>
@@ -468,9 +476,9 @@ export default function AdsSubscriptionManagement() {
           </View>
           <ScrollView className="flex-1 p-4">
             {featureLocks.map((feature) => (
-              <View key={feature.id} className="bg-white p-4 rounded-xl mb-3 border border-gray-200">
+              <View key={feature.id} className="bg-white dark:bg-dark-surface p-4 rounded-xl mb-3 border border-gray-200 dark:border-dark-border">
                 <Text className="text-lg font-bold mb-2">{feature.name}</Text>
-                <Text className="text-sm text-gray-600 mb-3">{feature.description}</Text>
+                <Text className="text-sm text-gray-600 dark:text-gray-300 mb-3">{feature.description}</Text>
                 <TouchableOpacity className="bg-blue-500 py-2 rounded-lg" onPress={() => handleEditFeature(feature)}>
                   <Text className="text-white text-center font-semibold">Edit Lock</Text>
                 </TouchableOpacity>
@@ -484,12 +492,12 @@ export default function AdsSubscriptionManagement() {
       <Modal visible={showPricingModal} transparent={true} animationType="slide" onRequestClose={() => setShowPricingModal(false)}>
         <View className="flex-1 bg-black/50 justify-end">
           <ScrollView>
-            <View className="bg-white rounded-t-3xl p-6 mt-20">
-              <Text className="text-xl font-bold mb-4 text-black">{editingPricing ? "Edit Pricing" : "Add Pricing Plan"}</Text>
+            <View className="bg-white dark:bg-dark-surface rounded-t-3xl p-6 mt-20">
+              <Text className="text-xl font-bold mb-4 text-black dark:text-gray-50">{editingPricing ? "Edit Pricing" : "Add Pricing Plan"}</Text>
 
               <TextInput
                 placeholderTextColor="#6B7280"
-                className="bg-gray-100 p-4 rounded-xl mb-3" style={{ color: "#000000" }}
+                className="bg-gray-100 dark:bg-gray-700 p-4 rounded-xl mb-3" style={{ color: isDark ? "#F9FAFB" : "#000000" }}
                 placeholder="Label shown to user (e.g. Monthly, Yearly)"
                 value={pricingLabel}
                 onChangeText={setPricingLabel}
@@ -497,7 +505,7 @@ export default function AdsSubscriptionManagement() {
 
               <TextInput
                 placeholderTextColor="#6B7280"
-                className="bg-gray-100 p-4 rounded-xl mb-3" style={{ color: "#000000" }}
+                className="bg-gray-100 dark:bg-gray-700 p-4 rounded-xl mb-3" style={{ color: isDark ? "#F9FAFB" : "#000000" }}
                 placeholder="Duration ID (e.g. monthly, yearly)"
                 value={pricingDuration}
                 onChangeText={setPricingDuration}
@@ -505,11 +513,11 @@ export default function AdsSubscriptionManagement() {
               />
 
               {/* NEW: RAZORPAY PLAN ID */}
-              <Text className="text-sm font-semibold text-gray-700 mb-1 mt-2">Razorpay Subscription Plan ID</Text>
+              <Text className="text-sm font-semibold text-gray-700 dark:text-gray-200 mb-1 mt-2">Razorpay Subscription Plan ID</Text>
               <Text className="text-xs text-gray-400 mb-2">Leave empty for one-time payments. Found in Razorpay Dashboard (e.g., plan_SeriuXFlLE4J99).</Text>
               <TextInput
                 placeholderTextColor="#6B7280"
-                className="bg-gray-100 p-4 rounded-xl mb-4" style={{ color: "#000000" }}
+                className="bg-gray-100 dark:bg-gray-700 p-4 rounded-xl mb-4" style={{ color: isDark ? "#F9FAFB" : "#000000" }}
                 placeholder="plan_xxxxxxxxxxxxx"
                 value={pricingRazorpayPlanId}
                 onChangeText={setPricingRazorpayPlanId}
@@ -518,7 +526,7 @@ export default function AdsSubscriptionManagement() {
 
               <TextInput
                 placeholderTextColor="#6B7280"
-                className="bg-gray-100 p-4 rounded-xl mb-3" style={{ color: "#000000" }}
+                className="bg-gray-100 dark:bg-gray-700 p-4 rounded-xl mb-3" style={{ color: isDark ? "#F9FAFB" : "#000000" }}
                 placeholder="Price (e.g. 49)"
                 value={pricingPrice}
                 onChangeText={setPricingPrice}
@@ -527,17 +535,17 @@ export default function AdsSubscriptionManagement() {
 
               <TextInput
                 placeholderTextColor="#6B7280"
-                className="bg-gray-100 p-4 rounded-xl mb-3" style={{ color: "#000000" }}
+                className="bg-gray-100 dark:bg-gray-700 p-4 rounded-xl mb-3" style={{ color: isDark ? "#F9FAFB" : "#000000" }}
                 placeholder="Discount (0 if none)"
                 value={pricingDiscount}
                 onChangeText={setPricingDiscount}
                 keyboardType="numeric"
               />
 
-              <Text className="text-sm font-semibold text-gray-700 mb-1 mt-2">Benefits (one per line)</Text>
+              <Text className="text-sm font-semibold text-gray-700 dark:text-gray-200 mb-1 mt-2">Benefits (one per line)</Text>
               <TextInput
                 placeholderTextColor="#6B7280"
-                className="bg-gray-100 p-4 rounded-xl mb-3" style={{ color: "#000000",minHeight: 100  }}
+                className="bg-gray-100 dark:bg-gray-700 p-4 rounded-xl mb-3" style={{ color: isDark ? "#F9FAFB" : "#000000",minHeight: 100  }}
                 placeholder="Benefit 1\nBenefit 2"
                 value={pricingBenefits}
                 onChangeText={setPricingBenefits}
@@ -547,8 +555,8 @@ export default function AdsSubscriptionManagement() {
                
               />
 
-              <View className="flex-row items-center justify-between mb-4 bg-gray-100 p-4 rounded-xl">
-                <Text className="font-semibold text-black">Enabled (visible to users)</Text>
+              <View className="flex-row items-center justify-between mb-4 bg-gray-100 dark:bg-gray-700 p-4 rounded-xl">
+                <Text className="font-semibold text-black dark:text-gray-50">Enabled (visible to users)</Text>
                 <Switch value={pricingEnabled} onValueChange={setPricingEnabled} />
               </View>
 
@@ -569,12 +577,12 @@ export default function AdsSubscriptionManagement() {
       <Modal visible={showFeatureModal} transparent={true} animationType="slide" onRequestClose={() => setShowFeatureModal(false)}>
         <View className="flex-1 bg-black/50 justify-end">
           <ScrollView>
-            <View className="bg-white rounded-t-3xl p-6 mt-20">
-              <Text className="text-xl font-bold mb-4 text-black">{editingFeature ? "Edit Feature Lock" : "Add Feature Lock"}</Text>
+            <View className="bg-white dark:bg-dark-surface rounded-t-3xl p-6 mt-20">
+              <Text className="text-xl font-bold mb-4 text-black dark:text-gray-50">{editingFeature ? "Edit Feature Lock" : "Add Feature Lock"}</Text>
 
               <TextInput
                 placeholderTextColor="#6B7280"
-                className="bg-gray-100 p-4 rounded-xl mb-3" style={{ color: "#000000" }}
+                className="bg-gray-100 dark:bg-gray-700 p-4 rounded-xl mb-3" style={{ color: isDark ? "#F9FAFB" : "#000000" }}
                 placeholder="Feature Name"
                 value={featureName}
                 onChangeText={setFeatureName}
@@ -584,8 +592,8 @@ export default function AdsSubscriptionManagement() {
                 <Text className="text-sm font-semibold mb-2">Lock Type:</Text>
                 <View className="flex-row gap-2 flex-wrap">
                   {(["free", "ad-watch", "subscription", "limit"] as const).map((type) => (
-                    <TouchableOpacity key={type} className={`px-4 py-2 rounded-xl ${featureLockType === type ? "bg-primary" : "bg-gray-200"}`} onPress={() => setFeatureLockType(type)}>
-                      <Text className={`text-sm font-bold ${featureLockType === type ? "text-white" : "text-gray-700"}`}>{type}</Text>
+                    <TouchableOpacity key={type} className={`px-4 py-2 rounded-xl ${featureLockType === type ? "bg-primary" : "dark:bg-gray-600"}`} onPress={() => setFeatureLockType(type)}>
+                      <Text className={`text-sm font-bold ${featureLockType === type ? "text-white" : "text-gray-700 dark:text-gray-200"}`}>{type}</Text>
                     </TouchableOpacity>
                   ))}
                 </View>
@@ -594,7 +602,7 @@ export default function AdsSubscriptionManagement() {
               {featureLockType === "limit" && (
                 <TextInput
                   placeholderTextColor="#6B7280"
-                  className="bg-gray-100 p-4 rounded-xl mb-3" style={{ color: "#000000" }}
+                  className="bg-gray-100 dark:bg-gray-700 p-4 rounded-xl mb-3" style={{ color: isDark ? "#F9FAFB" : "#000000" }}
                   placeholder="Free Daily Limit (e.g., 3)"
                   value={featureFreeLimit}
                   onChangeText={setFeatureFreeLimit}
@@ -604,7 +612,7 @@ export default function AdsSubscriptionManagement() {
 
               <TextInput
                 placeholderTextColor="#6B7280"
-                className="bg-gray-100 p-4 rounded-xl mb-3 h-24" style={{ color: "#000000" }}
+                className="bg-gray-100 dark:bg-gray-700 p-4 rounded-xl mb-3 h-24" style={{ color: isDark ? "#F9FAFB" : "#000000" }}
                 placeholder="Description"
                 value={featureDescription}
                 onChangeText={setFeatureDescription}

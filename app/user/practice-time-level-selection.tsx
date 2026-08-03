@@ -1,15 +1,17 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { ref } from "firebase/database";
 import React, { useCallback, useEffect, useState } from "react";
 import {
-  ActivityIndicator, Alert, BackHandler, Image, ImageBackground, Modal, SafeAreaView, ScrollView, StatusBar, Text, TouchableOpacity, View
+  ActivityIndicator, Alert, BackHandler, Image, Modal, SafeAreaView, ScrollView, StatusBar, Text, TouchableOpacity, View
 } from "react-native";
 import { auth, database } from "../../firebase/firebaseConfig";
 import { adService } from "../../utils/adService";
 import * as FB from "../../utils/firebaseService";
 import { checkPremiumStatus } from "../../utils/subscriptionUtils";
 import { useAds } from "../../utils/adContext";
+import { useTheme } from "../../contexts/ThemeContext";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -29,14 +31,13 @@ const DURATIONS_CACHE_TIME_KEY = "practiceTimerDurationsCacheTime";
 const DURATIONS_CACHE_DURATION = 24 * 60 * 60 * 1000;
 
 const LEVELS_CACHE_KEY = "practiceLevelSettingsCache";
-const LEVELS_CACHE_TIME_KEY = "practiceLevelSettingsCacheTime";
-const LEVELS_CACHE_DURATION = 24 * 60 * 60 * 1000;
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function PracticeTimeLevelSelection() {
   const router = useRouter();
   const { showAds } = useAds();
+  const { isDark } = useTheme();
   const params = useLocalSearchParams();
   const { topicId, topicName, topicSymbol } = params as {
     topicId: string;
@@ -107,10 +108,12 @@ export default function PracticeTimeLevelSelection() {
         }
       }
 
-      const timersRef = ref(database, "practiceTimerDurations");
-      const { data, exists } = await FB.safeGet(timersRef);
+      // Fetch timer durations via REST API (server-cached, zero Firebase bandwidth)
+      const { contentApi } = await import("../../utils/contentApi");
+      const config = await contentApi.getAppConfig();
+      const data = config?.practiceTimerDurations;
 
-      if (exists && data) {
+      if (data) {
         const timersList: TimerDuration[] = Object.entries(data)
           .map(([id, t]: [string, any]) => ({
             id,
@@ -139,32 +142,29 @@ export default function PracticeTimeLevelSelection() {
 
   const loadMaxLevels = async () => {
     try {
+      // L1: AsyncStorage cache (indefinite — rarely changes, updated on demand)
       const cachedLevels = await AsyncStorage.getItem(LEVELS_CACHE_KEY);
-      const cachedTime = await AsyncStorage.getItem(LEVELS_CACHE_TIME_KEY);
-
-      if (cachedLevels && cachedTime) {
-        const age = Date.now() - parseInt(cachedTime);
-        if (age < LEVELS_CACHE_DURATION) {
-          setMaxAvailableLevels(parseInt(cachedLevels));
-          return;
-        }
+      if (cachedLevels) {
+        setMaxAvailableLevels(parseInt(cachedLevels));
+        return;
       }
 
-      const settingsRef = ref(database, "practiceLevelSettings");
-      const { data, exists } = await FB.safeGet(settingsRef);
+      // L2: REST API (server-cached, zero Firebase bandwidth)
+      try {
+        const { contentApi } = await import("../../utils/contentApi");
+        const appConfig = await contentApi.getAppConfig();
+        if (appConfig?.practiceLevelSettings) {
+          const enabledLevels = Object.values(appConfig.practiceLevelSettings)
+            .filter((setting: any) => setting.enabled !== false)
+            .map((setting: any) => setting.level);
 
-      if (exists && data) {
-        const enabledLevels = Object.values(data)
-          .filter((setting: any) => setting.enabled !== false)
-          .map((setting: any) => setting.level);
-
-        if (enabledLevels.length > 0) {
-          const maxLevel = Math.max(...enabledLevels);
-          setMaxAvailableLevels(maxLevel);
-          await AsyncStorage.setItem(LEVELS_CACHE_KEY, maxLevel.toString()).catch(() => {});
-          await AsyncStorage.setItem(LEVELS_CACHE_TIME_KEY, Date.now().toString()).catch(() => {});
+          if (enabledLevels.length > 0) {
+            const maxLevel = Math.max(...enabledLevels);
+            setMaxAvailableLevels(maxLevel);
+            await AsyncStorage.setItem(LEVELS_CACHE_KEY, maxLevel.toString()).catch(() => {});
+          }
         }
-      }
+      } catch {}
     } catch (error) {
       console.warn("Max levels cache error (non-critical):", error?.message || error);
     }
@@ -182,39 +182,72 @@ export default function PracticeTimeLevelSelection() {
       const cacheTimeKey = `userProgress_cacheTime_${user.uid}_${topicId}`;
 
       if (!forceRefresh) {
-        const cachedProgress = await AsyncStorage.getItem(cacheKey);
-        const cacheTime = await AsyncStorage.getItem(cacheTimeKey);
-
-        if (cachedProgress && cacheTime) {
-          const age = Date.now() - parseInt(cacheTime);
-          if (age < 30000) {
-            const progress = JSON.parse(cachedProgress);
-            if (progress) {
-              // Firebase stores arrays as objects {0:1,1:2} — normalize back
-              const rawCompleted = progress.completedLevels;
-              const completedLevelsArray: number[] = Array.isArray(rawCompleted)
-                ? rawCompleted
-                : rawCompleted && typeof rawCompleted === "object"
-                  ? (Object.values(rawCompleted) as number[])
-                  : [];
-              setCompletedLevels(completedLevelsArray);
-              let nextLevel = 1;
-              for (let level = 1; level <= maxAvailableLevels; level++) {
-                if (!completedLevelsArray.includes(level)) {
-                  nextLevel = level;
-                  break;
-                }
-              }
-              if (completedLevelsArray.length >= maxAvailableLevels) nextLevel = maxAvailableLevels;
-              setCurrentLevel(nextLevel);
-              setSelectedLevel(nextLevel);
-              setLoading(false);
-              return;
+        // L1: Try UserListenerService in-memory cache first (0 Firebase reads)
+        try {
+          const UserListenerService = (await import("../../utils/UserListenerService")).default;
+          const service = UserListenerService.getInstance();
+          let userData = service.getLastData();
+          
+          // If cache is empty (first login on new device), wait for the initial fetch to complete
+          if (!userData || Object.keys(userData).length === 0) {
+            // Give UserListenerService up to 3 seconds to complete its initial fetch
+            for (let i = 0; i < 30; i++) {
+              await new Promise(r => setTimeout(r, 100));
+              userData = service.getLastData();
+              if (userData && Object.keys(userData).length > 0) break;
             }
+          }
+
+          if (userData?.practiceProgress?.[topicId]) {
+            const progress = userData.practiceProgress[topicId];
+            const rawCompleted = progress.completedLevels;
+            const completedLevelsArray: number[] = Array.isArray(rawCompleted)
+              ? rawCompleted
+              : rawCompleted && typeof rawCompleted === "object"
+                ? (Object.values(rawCompleted) as number[])
+                : [];
+            setCompletedLevels(completedLevelsArray);
+            let nextLevel = 1;
+            for (let level = 1; level <= maxAvailableLevels; level++) {
+              if (!completedLevelsArray.includes(level)) { nextLevel = level; break; }
+            }
+            if (completedLevelsArray.length >= maxAvailableLevels) nextLevel = maxAvailableLevels;
+            setCurrentLevel(nextLevel);
+            setSelectedLevel(nextLevel);
+            setLoading(false);
+            return;
+          }
+        } catch {}
+
+        // L2: AsyncStorage cache (indefinite — busted after practice completion)
+        const cachedProgress = await AsyncStorage.getItem(cacheKey);
+        if (cachedProgress) {
+          const progress = JSON.parse(cachedProgress);
+          if (progress) {
+            const rawCompleted = progress.completedLevels;
+            const completedLevelsArray: number[] = Array.isArray(rawCompleted)
+              ? rawCompleted
+              : rawCompleted && typeof rawCompleted === "object"
+                ? (Object.values(rawCompleted) as number[])
+                : [];
+            setCompletedLevels(completedLevelsArray);
+            let nextLevel = 1;
+            for (let level = 1; level <= maxAvailableLevels; level++) {
+              if (!completedLevelsArray.includes(level)) {
+                nextLevel = level;
+                break;
+              }
+            }
+            if (completedLevelsArray.length >= maxAvailableLevels) nextLevel = maxAvailableLevels;
+            setCurrentLevel(nextLevel);
+            setSelectedLevel(nextLevel);
+            setLoading(false);
+            return;
           }
         }
       }
 
+      // L3: Firebase read (only on first ever visit or after forceRefresh)
       const progressRef = ref(
         database,
         `users/${user.uid}/progress/practiceProgress/${topicId}`
@@ -385,8 +418,8 @@ export default function PracticeTimeLevelSelection() {
 
   if (loading) {
     return (
-      <SafeAreaView className="flex-1 bg-white">
-        <StatusBar barStyle="dark-content" />
+      <SafeAreaView className="flex-1 bg-white dark:bg-dark-bg">
+        <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />
         <View className="flex-1 items-center justify-center">
           <ActivityIndicator size="large" color="#F97316" />
         </View>
@@ -397,12 +430,14 @@ export default function PracticeTimeLevelSelection() {
   // ─── Main render ─────────────────────────────────────────────────────────────
 
   return (
-    <SafeAreaView className="flex-1 bg-white">
+    <SafeAreaView className="flex-1 bg-white dark:bg-dark-bg">
       <StatusBar barStyle="light-content" backgroundColor="#1F2937" />
 
       {/* Header */}
-      <ImageBackground
-        source={require("../../assets/gradient.jpg")}
+      <LinearGradient
+        colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
         style={{ overflow: "hidden", marginTop: 20 }}
       >
         <View className="px-4 py-4">
@@ -410,14 +445,14 @@ export default function PracticeTimeLevelSelection() {
             <Image
               source={require("../../assets/icons/target.png")}
               style={{ width: 24, height: 24 }}
-              tintColor="#FF6B35"
+              tintColor={isDark ? "#F05A2A" : "#FFFFFF"}
             />
             <Text className="text-white text-3xl font-black">Practice Mode</Text>
           </View>
         </View>
-      </ImageBackground>
+      </LinearGradient>
 
-      <ScrollView className="flex-1 bg-gray-50" showsVerticalScrollIndicator={false}>
+      <ScrollView className="flex-1 bg-gray-50 dark:bg-dark-bg" showsVerticalScrollIndicator={false}>
         <View className="px-6 py-8">
 
           {/* Time Selection Section */}
@@ -433,22 +468,24 @@ export default function PracticeTimeLevelSelection() {
             </View>
 
             <View className="items-center mb-4">
-              <ImageBackground
-                source={require("../../assets/gradient.jpg")}
-                style={{ overflow: "hidden" }}
-                className="rounded-full px-6 py-3"
+              <LinearGradient
+                colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={{ overflow: "hidden", borderRadius: 999 }}
+                className="px-6 py-3"
               >
                 <Text className="text-white text-base font-bold">
                   Choose Practice Time
                 </Text>
-              </ImageBackground>
+              </LinearGradient>
             </View>
 
             <TouchableOpacity
               onPress={() => setShowDurationModal(true)}
-              className="bg-light-orange border-2 border-orange-500 rounded-2xl px-6 py-4 flex-row items-center justify-between"
+              className="bg-light-orange dark:bg-gray-800 border-2 border-orange-500 dark:border-orange-600 rounded-2xl px-6 py-4 flex-row items-center justify-between"
             >
-              <Text className="text-custom-purple text-xl font-bold flex-1">
+              <Text className="text-custom-purple dark:text-purple-300 text-xl font-bold flex-1">
                 {selectedDurationObj?.label || `${selectedDuration} Min`}
               </Text>
               <Text className="text-gray-400 text-xl">▼</Text>
@@ -467,29 +504,31 @@ export default function PracticeTimeLevelSelection() {
           {/* Level Selection Section */}
           <View className="mb-8">
             <View className="items-center mb-4">
-              <ImageBackground
-                source={require("../../assets/gradient.jpg")}
-                style={{ overflow: "hidden" }}
-                className="rounded-full px-6 py-3"
+              <LinearGradient
+                colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={{ overflow: "hidden", borderRadius: 999 }}
+                className="px-6 py-3"
               >
                 <Text className="text-white text-base font-bold">
                   Choose Level
                 </Text>
-              </ImageBackground>
+              </LinearGradient>
             </View>
 
             <TouchableOpacity
               onPress={() => setShowLevelModal(true)}
-              className="bg-light-orange border-2 border-orange-500 rounded-2xl px-6 py-4 flex-row items-center justify-between"
+              className="bg-light-orange dark:bg-gray-800 border-2 border-orange-500 dark:border-orange-600 rounded-2xl px-6 py-4 flex-row items-center justify-between"
             >
-              <Text className="text-custom-purple text-xl font-bold flex-1">
+              <Text className="text-custom-purple dark:text-purple-300 text-xl font-bold flex-1">
                 Level {selectedLevel}
               </Text>
               <Text className="text-gray-400 text-xl">▼</Text>
             </TouchableOpacity>
 
-            <View className="mt-4 bg-blue-50 border border-blue-200 rounded-xl px-4 py-3">
-              <Text className="text-center text-blue-900 text-sm font-semibold">
+            <View className="mt-4 bg-blue-50 dark:bg-blue-900/30 border border-blue-200 dark:border-blue-700 rounded-xl px-4 py-3">
+              <Text className="text-center text-blue-900 dark:text-blue-200 text-sm font-semibold">
                 {completedLevels.length} of {maxAvailableLevels} Levels Completed
               </Text>
             </View>
@@ -500,15 +539,17 @@ export default function PracticeTimeLevelSelection() {
             onPress={handleContinue}
             className="rounded-2xl overflow-hidden mt-4"
           >
-            <ImageBackground
-              source={require("../../assets/gradient.jpg")}
+            <LinearGradient
+              colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
               style={{ overflow: "hidden" }}
               className="px-8 py-4"
             >
               <Text className="text-white text-lg font-bold text-center">
                 Continue
               </Text>
-            </ImageBackground>
+            </LinearGradient>
           </TouchableOpacity>
 
         </View>
@@ -522,9 +563,9 @@ export default function PracticeTimeLevelSelection() {
         onRequestClose={() => setShowDurationModal(false)}
       >
         <View className="flex-1 bg-black/50 justify-end">
-          <View className="bg-white rounded-t-3xl p-6">
+          <View className="bg-white dark:bg-dark-surface rounded-t-3xl p-6">
             <View className="flex-row items-center justify-between mb-6">
-              <Text className="text-xl font-bold text-gray-800">Select Time</Text>
+              <Text className="text-xl font-bold text-gray-800 dark:text-gray-50">Select Time</Text>
               <TouchableOpacity onPress={() => setShowDurationModal(false)}>
                 <Text className="text-gray-400 text-3xl font-light">×</Text>
               </TouchableOpacity>
@@ -541,7 +582,7 @@ export default function PracticeTimeLevelSelection() {
                 return (
                   <TouchableOpacity
                     key={duration.id}
-                    className={`py-4 flex-row items-center justify-between ${index !== durations.length - 1 ? "border-b border-gray-100" : ""
+                    className={`py-4 flex-row items-center justify-between ${index !== durations.length - 1 ? "border-b border-gray-100 dark:border-dark-border" : ""
                       }`}
                     onPress={() => handleDurationSelect(duration)}
                     disabled={isAdLoading}
@@ -549,8 +590,8 @@ export default function PracticeTimeLevelSelection() {
                     <View className="flex-row items-center gap-3">
                       <Text
                         className={`text-lg font-bold ${selectedDuration === duration.value
-                          ? "text-custom-purple"
-                          : "text-gray-800"
+                          ? "text-custom-purple dark:text-purple-300"
+                          : "text-gray-800 dark:text-gray-200"
                           }`}
                       >
                         {duration.label}
@@ -604,9 +645,9 @@ export default function PracticeTimeLevelSelection() {
         onRequestClose={() => setShowLevelModal(false)}
       >
         <View className="flex-1 bg-black/50 justify-end">
-          <View className="bg-white rounded-t-3xl p-6">
+          <View className="bg-white dark:bg-dark-surface rounded-t-3xl p-6">
             <View className="flex-row items-center justify-between mb-6">
-              <Text className="text-xl font-bold text-gray-800">Select Level</Text>
+              <Text className="text-xl font-bold text-gray-800 dark:text-gray-50">Select Level</Text>
               <TouchableOpacity onPress={() => setShowLevelModal(false)}>
                 <Text className="text-gray-400 text-3xl font-light">×</Text>
               </TouchableOpacity>
@@ -621,14 +662,14 @@ export default function PracticeTimeLevelSelection() {
                   <TouchableOpacity
                     key={level}
                     className={`py-4 flex-row items-center justify-between ${index !== generateAvailableLevels().length - 1
-                      ? "border-b border-gray-100"
+                      ? "border-b border-gray-100 dark:border-dark-border"
                       : ""
                       }`}
                     onPress={() => handleLevelSelect(level)}
                   >
                     <View className="flex-row items-center gap-3">
                       <Text
-                        className={`text-lg font-bold ${selectedLevel === level ? "text-custom-purple" : "text-gray-800"
+                        className={`text-lg font-bold ${selectedLevel === level ? "text-custom-purple dark:text-purple-300" : "text-gray-800 dark:text-gray-200"
                           }`}
                       >
                         Level {level}

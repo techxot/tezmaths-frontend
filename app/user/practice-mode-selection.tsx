@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect, useRouter } from "expo-router";
 import { ref } from "firebase/database";
 import React, { useCallback, useEffect, useState } from "react";
@@ -6,7 +7,6 @@ import {
   ActivityIndicator,
   Alert,
   Image,
-  ImageBackground,
   SafeAreaView,
   ScrollView,
   StatusBar,
@@ -20,6 +20,7 @@ import { adService } from "../../utils/adService";
 import * as FB from "../../utils/firebaseService";
 import { checkPremiumStatus } from "../../utils/subscriptionUtils";
 import { useAds } from "../../utils/adContext";
+import { useTheme } from "../../contexts/ThemeContext";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -44,6 +45,7 @@ const TOPICS_CACHE_DURATION = 24 * 60 * 60 * 1000; // 24 hours
 export default function PracticeModeSelection() {
   const router = useRouter();
   const { showAds } = useAds();
+  const { isDark } = useTheme();
 
   const [topics, setTopics] = useState<PracticeTopic[]>([]);
   const [loading, setLoading] = useState(true);
@@ -102,12 +104,11 @@ export default function PracticeModeSelection() {
         }
       }
 
-      const topicsRef = ref(database, "practiceTopics");
-      const result = await FB.safeGet(topicsRef);
-      const exists = result?.exists ?? false;
-      const data = result?.data ?? null;
+      // Fetch from REST API (server-cached, zero Firebase bandwidth)
+      const { contentApi } = await import("../../utils/contentApi");
+      const data = await contentApi.getPracticeTopics();
 
-      if (exists && data) {
+      if (data) {
         const topicsList: PracticeTopic[] = Object.entries(data)
           .map(([id, topicData]: [string, any]) => ({
             id,
@@ -243,11 +244,11 @@ export default function PracticeModeSelection() {
 
   if (loading) {
     return (
-      <SafeAreaView className="flex-1 bg-white">
-        <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
+      <SafeAreaView className="flex-1 bg-white dark:bg-dark-bg">
+        <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={isDark ? "#1A1A2E" : "#ffffff"} />
         <View className="flex-1 items-center justify-center">
           <ActivityIndicator size="large" color="#F97316" />
-          <Text className="text-gray-600 mt-4">Opening topics...</Text>
+          <Text className="text-gray-600 dark:text-gray-300 mt-4">Opening topics...</Text>
         </View>
       </SafeAreaView>
     );
@@ -256,12 +257,14 @@ export default function PracticeModeSelection() {
   // ─── Main render ─────────────────────────────────────────────────────────────
 
   return (
-    <SafeAreaView className="flex-1 bg-white">
+    <SafeAreaView className="flex-1 bg-white dark:bg-dark-bg">
       <StatusBar barStyle="light-content" backgroundColor="#F97316" />
 
       {/* Header */}
-      <ImageBackground
-        source={require("../../assets/gradient.jpg")}
+      <LinearGradient
+        colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
         style={{ overflow: "hidden", marginTop: 20 }}
       >
         <View className="px-4 py-4">
@@ -269,12 +272,12 @@ export default function PracticeModeSelection() {
             <Image
               source={require("../../assets/icons/target.png")}
               style={{ width: 24, height: 24 }}
-              tintColor="#FF6B35"
+              tintColor={isDark ? "#F05A2A" : "#FFFFFF"}
             />
             <Text className="text-white text-3xl font-black">Practice Mode</Text>
           </View>
         </View>
-      </ImageBackground>
+      </LinearGradient>
 
       <ScrollView className="flex-1" showsVerticalScrollIndicator={false}>
         <View className="px-6 py-8">
@@ -282,11 +285,11 @@ export default function PracticeModeSelection() {
           {/* Choose Topic label */}
           <View className="mb-8">
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              <View style={{ flex: 1, height: 2, backgroundColor: 'black' }} />
+              <View style={{ flex: 1, height: 2, backgroundColor: isDark ? '#374151' : 'black' }} />
               <Text className="text-white bg-orange-500 rounded-2xl px-4 py-2 text-lg font-bold text-center mx-3">
                 Choose Topic
               </Text>
-              <View style={{ flex: 1, height: 2, backgroundColor: 'black' }} />
+              <View style={{ flex: 1, height: 2, backgroundColor: isDark ? '#374151' : 'black' }} />
             </View>
           </View>
 
@@ -303,8 +306,8 @@ export default function PracticeModeSelection() {
                 <View key={topic.id} className="items-center">
                   <TouchableOpacity
                     className={`flex-row items-center w-full rounded-3xl p-4 border-2 ${isLocked
-                      ? "border-gray-400 bg-gray-100"
-                      : "border-orange-500 bg-light-orange"
+                      ? "border-gray-400 dark:border-gray-600 bg-gray-100 dark:bg-dark-surface"
+                      : "border-orange-500 bg-light-orange dark:bg-dark-surface"
                       }`}
                     onPress={() => handleTopicPress(topic)}
                     activeOpacity={0.7}
@@ -328,7 +331,7 @@ export default function PracticeModeSelection() {
 
                     {/* Topic name */}
                     <Text
-                      className={`ml-4 text-2xl font-bold flex-1 ${isLocked ? "text-gray-600" : "text-custom-purple"
+                      className={`ml-4 text-2xl font-bold flex-1 ${isLocked ? "text-gray-600 dark:text-gray-400" : "text-custom-purple dark:text-gray-50"
                         }`}
                     >
                       {topic.name}
@@ -354,7 +357,7 @@ export default function PracticeModeSelection() {
           {/* Empty state */}
           {topics.length === 0 && (
             <View className="items-center justify-center py-20">
-              <Text className="text-gray-500 text-center">
+              <Text className="text-gray-500 dark:text-gray-400 text-center">
                 No topics available yet. Check back later!
               </Text>
             </View>
@@ -362,14 +365,14 @@ export default function PracticeModeSelection() {
 
           {/* Info card: Watch ad to unlock */}
           {topics.some((t) => t.lockType === "ad") && !userHasPremium && showAds && (
-            <View className="mt-8 bg-blue-50 border-2 border-blue-500 rounded-2xl p-4">
+            <View className="mt-8 bg-blue-50 dark:bg-dark-surface border-2 border-blue-500 dark:border-blue-400 rounded-2xl p-4">
               <View className="flex-row items-center mb-2">
                 <Text className="text-2xl mr-2">📺</Text>
-                <Text className="text-blue-900 text-base font-bold">
+                <Text className="text-blue-900 dark:text-blue-200 text-base font-bold">
                   Watch Ads to Unlock
                 </Text>
               </View>
-              <Text className="text-blue-700 text-sm">
+              <Text className="text-blue-700 dark:text-blue-300 text-sm">
                 Some topics require watching a short ad to unlock. Support us by
                 watching ads or upgrade to premium!
               </Text>
@@ -378,14 +381,14 @@ export default function PracticeModeSelection() {
 
           {/* Info card: Premium topics */}
           {topics.some((t) => t.lockType === "subscription") && !userHasPremium && (
-            <View className="mt-4 bg-purple-50 border-2 border-custom-purple rounded-2xl p-4">
+            <View className="mt-4 bg-purple-50 dark:bg-dark-surface border-2 border-custom-purple rounded-2xl p-4">
               <View className="flex-row items-center mb-2">
                 <Text className="text-2xl mr-2">👑</Text>
-                <Text className="text-custom-purple text-base font-bold">
+                <Text className="text-custom-purple dark:text-purple-300 text-base font-bold">
                   Premium Topics Available
                 </Text>
               </View>
-              <Text className="text-custom-purple text-sm mb-3">
+              <Text className="text-custom-purple dark:text-purple-300 text-sm mb-3">
                 Get unlimited access to all practice topics with a premium subscription.
               </Text>
               <TouchableOpacity

@@ -1,4 +1,5 @@
 import { FontAwesome } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import React, { useEffect, useMemo, useState } from "react";
 import {
@@ -6,7 +7,6 @@ import {
   BackHandler,
   FlatList,
   Image,
-  ImageBackground,
   Text,
   View,
 } from "react-native";
@@ -14,6 +14,7 @@ import { BannerAd, BannerAdSize } from "react-native-google-mobile-ads";
 import { BANNER_AD_UNIT_ID } from "../../utils/adService";
 import { useAds } from "../../utils/adContext";
 import UserListenerService from "../../utils/UserListenerService";
+import { useTheme } from "../../contexts/ThemeContext";
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 
@@ -57,6 +58,7 @@ type ListItem = Achievement | { type: 'ad'; id: string };
 export default function Achievements() {
   const router = useRouter();
   const { showAds } = useAds();
+  const { isDark } = useTheme();
   const [userData, setUserData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [progressData, setProgressData] = useState<any>({});
@@ -144,14 +146,14 @@ export default function Achievements() {
 
     return (
       <View
-        className={`flex-row items-center gap-4 p-6 mb-4 rounded-2xl ${isCompleted ? "bg-white border border-primary" : "bg-light-orange"
+        className={`flex-row items-center gap-4 p-6 mb-4 rounded-2xl ${isCompleted ? "bg-white dark:bg-dark-surface border border-primary" : "bg-light-orange dark:bg-dark-surface"
           }`}
       >
         <View className="ml-4 flex-1">
-          <Text className={`text-lg font-bold ${isCompleted ? "text-black" : "text-gray-500"}`}>
+          <Text className={`text-lg font-bold ${isCompleted ? "text-black dark:text-gray-50" : "text-gray-500 dark:text-gray-400"}`}>
             {achievement.title}
           </Text>
-          <Text className={`text-sm ${isCompleted ? "text-primary" : "text-gray-500"}`}>
+          <Text className={`text-sm ${isCompleted ? "text-primary" : "text-gray-500 dark:text-gray-400"}`}>
             {achievement.type === 'level'
               ? `Complete ${achievement.value} quiz levels`
               : achievement.type === 'score'
@@ -160,13 +162,13 @@ export default function Achievements() {
           </Text>
           {!isCompleted && (
             <View className="mt-2">
-              <View className="h-2 bg-gray-300 rounded-full overflow-hidden">
+              <View className="h-2 bg-gray-300 dark:bg-gray-600 rounded-full overflow-hidden">
                 <View
                   className="h-full bg-primary rounded-full"
                   style={{ width: `${progress}%` }}
                 />
               </View>
-              <Text className="text-xs text-gray-500 mt-1">
+              <Text className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                 {progress.toFixed(0)}% complete
               </Text>
             </View>
@@ -178,7 +180,7 @@ export default function Achievements() {
             <FontAwesome name="trophy" size={24} color="white" />
           </View>
         ) : (
-          <View className="bg-gray-300 w-12 h-12 rounded-full flex items-center justify-center">
+          <View className="bg-gray-300 dark:bg-gray-600 w-12 h-12 rounded-full flex items-center justify-center">
             <FontAwesome name="lock" size={24} color="white" />
           </View>
         )}
@@ -187,13 +189,13 @@ export default function Achievements() {
   };
 
   const renderHeader = () => (
-    <View className="bg-light-orange mx-4 my-4 p-6 rounded-2xl">
-      <Text className="text-2xl font-black text-custom-purple text-center mb-4">
+    <View className="bg-light-orange dark:bg-dark-surface mx-4 my-4 p-6 rounded-2xl">
+      <Text className="text-2xl font-black text-custom-purple dark:text-[#B84C8A] text-center mb-4">
         Your Progress
       </Text>
       <View className="flex-row justify-between">
         <View className="items-center">
-          <Text className="text-sm text-gray-500">Level</Text>
+          <Text className="text-sm text-gray-500 dark:text-gray-400">Level</Text>
           <Text className="text-xl font-bold text-primary">
             {userData?.completedLevels
               ? Object.values(userData.completedLevels).filter((level) => level === true).length
@@ -201,7 +203,7 @@ export default function Achievements() {
           </Text>
         </View>
         <View className="items-center">
-          <Text className="text-sm text-gray-500">Total Points</Text>
+          <Text className="text-sm text-gray-500 dark:text-gray-400">Total Points</Text>
           <Text className="text-xl font-bold text-primary">
             {userData?.totalPoints % 1 !== 0
               ? Math.round(userData.totalPoints * 10) / 10
@@ -209,7 +211,7 @@ export default function Achievements() {
           </Text>
         </View>
         <View className="items-center">
-          <Text className="text-sm text-gray-500">Streak</Text>
+          <Text className="text-sm text-gray-500 dark:text-gray-400">Streak</Text>
           <Text className="text-xl font-bold text-primary">
             {userData?.streak || 0}🔥
           </Text>
@@ -222,7 +224,7 @@ export default function Achievements() {
 
   if (loading) {
     return (
-      <View className="flex-1 bg-[#FFF2CC] items-center justify-center">
+      <View className="flex-1 bg-[#FFF2CC] dark:bg-dark-bg items-center justify-center">
         <ActivityIndicator size="large" color="#F97316" />
       </View>
     );
@@ -231,9 +233,11 @@ export default function Achievements() {
   // ─── Render ────────────────────────────────────────────────────────────────
 
   return (
-    <View className="flex-1 bg-white">
-      <ImageBackground
-        source={require("../../assets/gradient.jpg")}
+    <View className="flex-1 bg-white dark:bg-dark-bg">
+      <LinearGradient
+        colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
         style={{ overflow: "hidden", marginTop: 20 }}
       >
         <View className="px-4 py-4">
@@ -241,12 +245,12 @@ export default function Achievements() {
             <Image
               source={require("../../assets/icons/ribbon-badge.png")}
               style={{ width: 24, height: 24 }}
-              tintColor="#FF6B35"
+              tintColor={isDark ? "#F05A2A" : "#FFFFFF"}
             />
             <Text className="text-white text-3xl font-black">Achievements</Text>
           </View>
         </View>
-      </ImageBackground>
+      </LinearGradient>
 
       <FlatList
         data={listData}

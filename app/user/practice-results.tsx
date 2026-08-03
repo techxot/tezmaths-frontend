@@ -16,6 +16,7 @@ import ViewShot from "react-native-view-shot";
 import Share from "react-native-share";
 import * as FileSystem from "expo-file-system";
 import SoundManager from "../../components/soundManager";
+import { useTheme } from "../../contexts/ThemeContext";
 
 const logo = require("../../assets/branding/tezmaths-full-logo.png");
 
@@ -33,6 +34,7 @@ const shareConfig = {
 export default function PracticeResults() {
   const router = useRouter();
   const params = useLocalSearchParams();
+  const { isDark } = useTheme();
   const viewShotRef = useRef<ViewShot>(null);
   const cardRef = useRef<View>(null);
   const navigationInProgress = useRef(false);
@@ -250,7 +252,7 @@ ${shareConfig.hashtags}`;
 
   if (loading) {
     return (
-      <View className="flex-1 bg-white items-center justify-center">
+      <View className="flex-1 bg-white dark:bg-dark-bg items-center justify-center">
         <ActivityIndicator size="large" color="#F97316" />
       </View>
     );
@@ -258,14 +260,14 @@ ${shareConfig.hashtags}`;
 
   return (
     <ScrollView
-      className="bg-white"
+      className="bg-white dark:bg-dark-bg"
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{
         flexGrow: 1,
       }}
       showsVerticalScrollIndicator={false}
     >
-      <View className="flex-1 bg-white justify-center items-center p-4">
+      <View className="flex-1 bg-white dark:bg-dark-bg justify-center items-center p-4">
         <View className="scale-90 w-full items-center">
           <ViewShot
             ref={viewShotRef}
@@ -275,14 +277,14 @@ ${shareConfig.hashtags}`;
               result: "tmpfile",
               snapshotContentContainer: false,
             }}
-            style={{ backgroundColor: "white" }}
+            style={{ backgroundColor: isDark ? "#25253A" : "white" }}
           >
             <View
               ref={cardRef}
               collapsable={false}
-              className="bg-custom-gray border-4 border-white p-4 rounded-3xl shadow-xl w-full"
+              className="bg-custom-gray dark:bg-dark-surface border-4 border-white dark:border-dark-border p-4 rounded-3xl shadow-xl w-full"
               style={{
-                backgroundColor: "#f5f5f5",
+                backgroundColor: isDark ? "#25253A" : "#f5f5f5",
                 shadowColor: "#000",
                 shadowOffset: { width: 0, height: 4 },
                 shadowOpacity: 0.3,
@@ -291,12 +293,12 @@ ${shareConfig.hashtags}`;
               }}
             >
               <View className="items-center mb-6">
-                <Text className="text-2xl font-bold text-gray-500">
+                <Text className="text-2xl font-bold text-gray-500 dark:text-gray-300">
                   @{userName}
                 </Text>
               </View>
 
-              <View className="rounded-full h-40 w-40 border-4 border-primary bg-white overflow-hidden mx-auto">
+              <View className="rounded-full h-40 w-40 border-4 border-primary bg-white dark:bg-dark-bg overflow-hidden mx-auto">
                 <Image
                   source={avatarImages(userAvatar)}
                   style={{ width: "100%", height: "100%" }}
@@ -309,11 +311,11 @@ ${shareConfig.hashtags}`;
                 </Text>
               </View>
 
-              <Text className="text-2xl font-bold text-center text-black mb-4">
+              <Text className="text-2xl font-bold text-center text-black dark:text-gray-50 mb-4">
                 {getMotivationalQuote()}
               </Text>
 
-              <Text className="text-3xl font-black text-center text-black mb-1">
+              <Text className="text-3xl font-black text-center text-black dark:text-gray-50 mb-1">
                 Question Attempts: {questionsAttemptedValue}
               </Text>
 
@@ -327,7 +329,7 @@ ${shareConfig.hashtags}`;
 
               <View className="items-center mb-8 mt-3">
                 <Image source={logo} style={{ height: 30, width: 140 }} />
-                <Text className="text-black text-center">
+                <Text className="text-black dark:text-gray-50 text-center">
                   Sharpen your speed, master your math!
                 </Text>
               </View>
@@ -336,13 +338,13 @@ ${shareConfig.hashtags}`;
 
           <View className="flex-row justify-between mt-6 w-full max-w-md gap-1">
             <TouchableOpacity
-              className="py-3 px-4 border border-black rounded-full flex-1"
+              className="py-3 px-4 border border-black dark:border-dark-border rounded-full flex-1"
               onPress={handleHomeNavigation}
               activeOpacity={0.7}
             >
               <View className="flex-row items-center justify-center gap-2">
 
-                <Text className="font-black text-xl text-black">Home</Text>
+                <Text className="font-black text-xl text-black dark:text-gray-50">Home</Text>
                 <Image
                   source={require("../../assets/icons/home.png")}
                   style={{ width: 18, height: 18 }}
@@ -353,7 +355,7 @@ ${shareConfig.hashtags}`;
             </TouchableOpacity>
 
             <TouchableOpacity
-              className="py-3 px-4 bg-primary border border-black rounded-full flex-1"
+              className="py-3 px-4 bg-primary border border-black dark:border-dark-border rounded-full flex-1"
               onPress={handleRematch}
               activeOpacity={0.7}
             >
@@ -366,14 +368,14 @@ ${shareConfig.hashtags}`;
             </TouchableOpacity>
 
             <TouchableOpacity
-              className="py-3 px-4 border border-black rounded-full flex-1"
+              className="py-3 px-4 border border-black dark:border-dark-border rounded-full flex-1"
               onPress={shareImageAndText}
               disabled={isSharing}
               activeOpacity={0.7}
             >
 
               <View className="flex-row items-center justify-center gap-2">
-                <Text className="font-black text-xl text-black">Share</Text>
+                <Text className="font-black text-xl text-black dark:text-gray-50">Share</Text>
                 <Image
                   source={require("../../assets/icons/share.png")}
                   style={{ width: 18, height: 18 }}
@@ -384,7 +386,7 @@ ${shareConfig.hashtags}`;
             </TouchableOpacity>
           </View>
 
-          <Text className="text-primary text-base mt-3">
+          <Text className="text-primary text-base mt-3 dark:text-primary">
             TezMaths - Sharpen Your Speed
           </Text>
         </View>

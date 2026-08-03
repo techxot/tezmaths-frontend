@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useRouter } from "expo-router";
-import { createUserWithEmailAndPassword } from "firebase/auth";
+import { createUserWithEmailAndPassword, EmailAuthProvider, GoogleAuthProvider, linkWithCredential } from "firebase/auth";
 import { get, ref, set } from "firebase/database";
 import React, { useCallback, useEffect, useState } from "react";
 import {
@@ -15,6 +15,7 @@ import {
     View,
 } from "react-native";
 import { auth, database } from "../../firebase/firebaseConfig";
+import { useTheme } from "../../contexts/ThemeContext";
 import { ReferralHandler } from "../../utils/referralsHandler";
 import { useSimpleGoogleSignIn } from "../../utils/useGoogleSignIn";
 
@@ -24,6 +25,7 @@ const LEVEL_STORAGE_KEY = "highestLevelReached";
 
 export default function SignUpScreen() {
   const router = useRouter();
+  const { isDark } = useTheme();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -131,6 +133,24 @@ export default function SignUpScreen() {
       if (!result || !result.user) {
         setErrorMessage("Google sign-in failed.");
         return;
+      }
+
+      // If current user is anonymous (guest), link the Google credential
+      if (auth.currentUser?.isAnonymous && result.credential) {
+        try {
+          const googleCredential = GoogleAuthProvider.credential(
+            result.credential.idToken,
+            result.credential.accessToken
+          );
+          await linkWithCredential(auth.currentUser, googleCredential);
+        } catch (linkError: any) {
+          // If linking fails (email already in use), proceed with the normal sign-in flow
+          if (linkError?.code === 'auth/email-already-in-use') {
+            setErrorMessage("This Google account is already registered. Please log in instead.");
+            return;
+          }
+          // For other errors, continue with normal sign-in flow
+        }
       }
 
       const { user, isNewUser } = result;
@@ -245,11 +265,16 @@ export default function SignUpScreen() {
         }
       } catch (_) { }
 
-      const userCredential = await createUserWithEmailAndPassword(
-        auth,
-        email,
-        password
-      );
+      const isAnonymous = auth.currentUser?.isAnonymous === true;
+
+      let userCredential;
+      if (isAnonymous) {
+        // Guest → link anonymous account with email/password (preserves uid)
+        const credential = EmailAuthProvider.credential(email, password);
+        userCredential = await linkWithCredential(auth.currentUser!, credential);
+      } else {
+        userCredential = await createUserWithEmailAndPassword(auth, email, password);
+      }
       const user = userCredential.user;
 
       setErrorMessage("");
@@ -276,8 +301,13 @@ export default function SignUpScreen() {
       } else {
         throw new Error("User creation failed");
       }
-    } catch (error) {
-      setErrorMessage(getFriendlyErrorMessage(error));
+    } catch (error: any) {
+      // Special case: guest tried to link with an email already in use
+      if (error?.code === 'auth/email-already-in-use' && auth.currentUser?.isAnonymous) {
+        setErrorMessage("This email is already registered. Please log in instead.");
+      } else {
+        setErrorMessage(getFriendlyErrorMessage(error));
+      }
     }
   }, [email, password, validateForm, router]);
 
@@ -287,7 +317,7 @@ export default function SignUpScreen() {
   const displayError = errorMessage || error;
 
   return (
-    <SafeAreaView className="flex-1 bg-white">
+    <SafeAreaView className="flex-1 bg-white dark:bg-dark-bg">
       <ScrollView
         contentContainerStyle={{
           flexGrow: 1,
@@ -295,23 +325,22 @@ export default function SignUpScreen() {
           alignItems: "center",
           paddingHorizontal: 20,
           paddingVertical: 40,
-          backgroundColor: "white",
           paddingBottom: keyboardHeight > 0 ? keyboardHeight - 30 : 30,
         }}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
-        <Text className="text-4xl text-black font-black text-center mb-10 font-['Poppins-Bold']">
+        <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={isDark ? "#1A1A2E" : "#ffffff"} />
+        <Text className="text-4xl text-black dark:text-gray-50 font-black text-center mb-10 font-['Poppins-Bold']">
           Create Your Account
         </Text>
 
         <TextInput
-          className={`bg-gray-100 text-black py-4 px-5 rounded-xl mb-4 w-full text-base font-['Poppins-Regular'] ${
+          className={`bg-gray-100 dark:bg-gray-800 text-black dark:text-gray-50 py-4 px-5 rounded-xl mb-4 w-full text-base font-['Poppins-Regular'] dark:border-dark-border ${
             focusField === "email" ? "border-2 border-primary" : ""
           }`}
           placeholder="Email"
-          placeholderTextColor="#6B7280"
+          placeholderTextColor={isDark ? "#9CA3AF" : "#6B7280"}
           onChangeText={setEmail}
           value={email}
           keyboardType="email-address"
@@ -324,11 +353,11 @@ export default function SignUpScreen() {
         />
 
         <TextInput
-          className={`bg-gray-100 text-black py-4 px-5 rounded-xl mb-4 w-full text-base font-['Poppins-Regular'] ${
+          className={`bg-gray-100 dark:bg-gray-800 text-black dark:text-gray-50 py-4 px-5 rounded-xl mb-4 w-full text-base font-['Poppins-Regular'] dark:border-dark-border ${
             focusField === "password" ? "border-2 border-primary" : ""
           }`}
           placeholder="Password"
-          placeholderTextColor="#6B7280"
+          placeholderTextColor={isDark ? "#9CA3AF" : "#6B7280"}
           onChangeText={setPassword}
           value={password}
           secureTextEntry
@@ -339,11 +368,11 @@ export default function SignUpScreen() {
         />
 
         <TextInput
-          className={`bg-gray-100 text-black py-4 px-5 rounded-xl mb-4 w-full text-base font-['Poppins-Regular'] ${
+          className={`bg-gray-100 dark:bg-gray-800 text-black dark:text-gray-50 py-4 px-5 rounded-xl mb-4 w-full text-base font-['Poppins-Regular'] dark:border-dark-border ${
             focusField === "confirmPassword" ? "border-2 border-primary" : ""
           }`}
           placeholder="Confirm Password"
-          placeholderTextColor="#6B7280"
+          placeholderTextColor={isDark ? "#9CA3AF" : "#6B7280"}
           onChangeText={setConfirmPassword}
           value={confirmPassword}
           secureTextEntry
@@ -370,7 +399,7 @@ export default function SignUpScreen() {
         </TouchableOpacity>
 
         <View className="flex-row mb-8 items-center">
-          <Text className="text-black text-base font-bold font-['Poppins-Regular']">
+          <Text className="text-black dark:text-gray-50 text-base font-bold font-['Poppins-Regular']">
             Already have an account?
           </Text>
           <TouchableOpacity onPress={navigateToLogin} activeOpacity={0.7}>
@@ -381,12 +410,12 @@ export default function SignUpScreen() {
           </TouchableOpacity>
         </View>
 
-        <Text className="text-black text-sm font-black font-['Poppins-Regular'] mb-4 text-center">
+        <Text className="text-black dark:text-gray-300 text-sm font-black font-['Poppins-Regular'] mb-4 text-center">
           OR
         </Text>
 
         <TouchableOpacity
-          className="bg-white border border-black py-2 px-8 rounded-full items-center justify-center"
+          className="bg-white dark:bg-dark-surface border border-black dark:border-dark-border py-2 px-8 rounded-full items-center justify-center"
           style={{
             opacity: !isReady || isLoading ? 0.5 : 1,
           }}
@@ -399,7 +428,7 @@ export default function SignUpScreen() {
               source={require("../../assets/icons/google.png")}
               style={{ width: 18, height: 18 }}
             />
-            <Text className="text-black text-lg font-bold font-['Poppins-Regular']">
+            <Text className="text-black dark:text-gray-50 text-lg font-bold font-['Poppins-Regular']">
               {isLoading ? "Signing in..." : "Sign in with Google"}
             </Text>
           </View>

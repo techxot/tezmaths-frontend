@@ -1,5 +1,6 @@
 import { FontAwesome } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -7,7 +8,6 @@ import {
   Alert,
   BackHandler,
   Image,
-  ImageBackground,
   Keyboard,
   ScrollView,
   Share,
@@ -26,6 +26,7 @@ import {
   incrementBattleCount
 } from "../../utils/dailyLimitsUtils";
 import { useAds } from "../../utils/adContext";
+import { useTheme } from "../../contexts/ThemeContext";
 
 // ─── Subscription flag ────────────────────────────────────────────────────────
 // Set to true for subscribers to skip ads. Wire up real logic later.
@@ -34,6 +35,7 @@ const IS_SUBSCRIBED = false;
 export default function MultiplayerModeSelection() {
   const router = useRouter();
   const { showAds } = useAds();
+  const { isDark } = useTheme();
   const params = useLocalSearchParams();
   const autoRandomMatch = params.autoRandomMatch === "true";
 
@@ -111,12 +113,36 @@ export default function MultiplayerModeSelection() {
       const user = auth.currentUser;
       if (!user) return null;
 
-      const { get, ref } = await import("firebase/database");
-      const { database } = await import("../../firebase/firebaseConfig");
-      const lockSnap = await get(ref(database, "featureLocks/battle"));
-      const lockConfig = lockSnap.exists()
-        ? lockSnap.val()
-        : { lockType: "limit", freeLimit: 3 };
+      // Load featureLocks/battle from REST API (server-cached, zero Firebase reads)
+      // Cache indefinitely on device — only invalidated when admin changes config
+      const LOCK_CACHE_KEY = "featureLocks_battle";
+
+      let lockConfig: any = null;
+      try {
+        const cachedLock = await AsyncStorage.getItem(LOCK_CACHE_KEY);
+        if (cachedLock) {
+          lockConfig = JSON.parse(cachedLock);
+        }
+      } catch {}
+
+      if (!lockConfig) {
+        // Fetch from REST API (served from server memory cache — 0 Firebase reads)
+        try {
+          const { contentApi } = await import("../../utils/contentApi");
+          const appConfig = await contentApi.getAppConfig();
+          if (appConfig?.featureLocks?.battle) {
+            lockConfig = appConfig.featureLocks.battle;
+          }
+        } catch {}
+
+        // If API also fails, use safe defaults
+        if (!lockConfig) {
+          lockConfig = { lockType: "limit", freeLimit: 3 };
+        }
+
+        // Persist indefinitely — updated on demand via admin action
+        AsyncStorage.setItem(LOCK_CACHE_KEY, JSON.stringify(lockConfig)).catch(() => {});
+      }
 
       const lockType = lockConfig.lockType || "limit";
       const freeLimit = lockConfig.freeLimit || 3;
@@ -132,7 +158,7 @@ export default function MultiplayerModeSelection() {
           isOpen: true,
         };
         setBattleStats(newStats);
-        return newStats; // ← RETURN so callers can use fresh data
+        return newStats;
       }
 
       if (lockType === "subscription") {
@@ -155,7 +181,7 @@ export default function MultiplayerModeSelection() {
         isOpen: stats.isPremium || stats.remainingCount > 0,
       };
       setBattleStats(newStats);
-      return newStats; // ← RETURN fresh stats
+      return newStats;
     } catch (error) {
       console.error("Error loading battle stats:", error);
       return null;
@@ -504,9 +530,11 @@ export default function MultiplayerModeSelection() {
   }, []);
 
   return (
-    <View className="flex-1 bg-white">
-      <ImageBackground
-        source={require("../../assets/gradient.jpg")}
+    <View className="flex-1 bg-white dark:bg-dark-bg">
+      <LinearGradient
+        colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
         style={{ overflow: "hidden", marginTop: 20 }}
       >
         <View className="px-4 py-4">
@@ -514,15 +542,15 @@ export default function MultiplayerModeSelection() {
             <Image
               source={require("../../assets/icons/swords.png")}
               style={{ width: 24, height: 24 }}
-              tintColor="#FF6B35"
+              tintColor={isDark ? "#F05A2A" : "#FFFFFF"}
             />
             <Text className="text-white text-3xl font-black">Battle Mode</Text>
           </View>
         </View>
-      </ImageBackground>
+      </LinearGradient>
 
       <ScrollView
-        className="bg-white"
+        className="bg-white dark:bg-dark-bg"
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
           flexGrow: 1,
@@ -532,10 +560,10 @@ export default function MultiplayerModeSelection() {
       >
         <View className="px-5 py-6">
           <View className="flex-col justify-center items-center mb-0">
-            <Text className="text-custom-purple text-3xl font-black text-center">
+            <Text className="text-custom-purple dark:text-purple-300 text-3xl font-black text-center">
               Choose Your Battle Mode!
             </Text>
-            <Text className="text-custom-purple text-center text-base mt-3 italic leading-6">
+            <Text className="text-custom-purple dark:text-purple-300 text-center text-base mt-3 italic leading-6">
               Experience competitive math battles with players worldwide.
               Challenge yourself and climb the leaderboard!
             </Text>
@@ -544,14 +572,14 @@ export default function MultiplayerModeSelection() {
 
         <View className="px-5 flex flex-col gap-6">
           {/* Random Player Mode */}
-          <View className="bg-white rounded-2xl border border-black overflow-hidden">
+          <View className="bg-white dark:bg-dark-surface rounded-2xl border border-black dark:border-dark-border overflow-hidden">
             <View className="w-full h-8 bg-primary"></View>
             <View className="p-6 py-4 flex flex-col items-center gap-5">
               <View className="flex flex-col items-center gap-2">
-                <Text className="text-2xl text-custom-purple font-black">
+                <Text className="text-2xl text-custom-purple dark:text-purple-300 font-black">
                   Random Player
                 </Text>
-                <Text className="text-sm text-center text-custom-purple leading-5">
+                <Text className="text-sm text-center text-custom-purple dark:text-purple-300 leading-5">
                   Get matched with a random opponent for an exciting battle!
                   Quick and competitive.
                 </Text>
@@ -592,7 +620,7 @@ export default function MultiplayerModeSelection() {
                 <View className="w-full px-4 py-3 rounded-xl bg-purple-50 border-2 border-purple-300">
                   <View className="flex-row items-center justify-center gap-2">
                     <FontAwesome name="star" size={16} color="#9333EA" />
-                    <Text className="font-bold text-sm text-custom-purple">
+                    <Text className="font-bold text-sm text-custom-purple dark:text-purple-300">
                       Premium: Unlimited Battles
                     </Text>
                   </View>
@@ -605,32 +633,33 @@ export default function MultiplayerModeSelection() {
                   disabled={isLoading || !battleStats.isOpen}
                   className="w-full"
                 >
-                  <ImageBackground
-                    source={require("../../assets/gradient.jpg")}
+                  <LinearGradient
+                    colors={isDark ? ["#2D1B00", "#1A1200"] : ["#F05A2A", "#E04010"]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
                     style={{
                       borderRadius: 12,
                       overflow: "hidden",
                       opacity: (isLoading || !battleStats.isOpen) ? 0.5 : 1,
                     }}
-                    imageStyle={{ borderRadius: 12 }}
                   >
                     <View className="py-4 px-8">
                       <Text className="text-white font-bold text-lg text-center">
                         {!battleStats.isOpen ? "Locked" : "Find Random Battle"}
                       </Text>
                     </View>
-                  </ImageBackground>
+                  </LinearGradient>
                 </TouchableOpacity>
               ) : (
                 <View className="flex flex-col items-center gap-4">
-                  <ActivityIndicator size="large" color="#76184F" />
-                  <Text className="text-custom-purple font-bold text-lg">Connecting...</Text>
+                  <ActivityIndicator size="large" color={isDark ? "#B84C8A" : "#76184F"} />
+                  <Text className="text-custom-purple dark:text-purple-300 font-bold text-lg">Connecting...</Text>
                   <TouchableOpacity
-                    className="px-6 py-3 bg-custom-gray rounded-lg"
+                    className="px-6 py-3 bg-custom-gray dark:bg-gray-700 rounded-lg"
                     onPress={handleCancelRandomSearch}
                     disabled={isLoading}
                   >
-                    <Text className="text-custom-purple font-bold">Cancel</Text>
+                    <Text className="text-custom-purple dark:text-purple-300 font-bold">Cancel</Text>
                   </TouchableOpacity>
                 </View>
               )}
@@ -638,14 +667,14 @@ export default function MultiplayerModeSelection() {
           </View>
 
           {/* Quiz Code Mode */}
-          <View className="bg-white rounded-2xl border border-black overflow-hidden">
+          <View className="bg-white dark:bg-dark-surface rounded-2xl border border-black dark:border-dark-border overflow-hidden">
             <View className="w-full h-8 bg-primary"></View>
             <View className="p-6 py-4 flex flex-col items-center gap-5">
               <View className="flex-col items-center gap-2">
-                <Text className="text-2xl text-custom-purple font-black">
+                <Text className="text-2xl text-custom-purple dark:text-purple-300 font-black">
                   Quiz Code
                 </Text>
-                <Text className="text-sm text-center text-custom-purple leading-5">
+                <Text className="text-sm text-center text-custom-purple dark:text-purple-300 leading-5">
                   Join a specific battle using a quiz code from your friend!
                   Perfect for private matches.
                 </Text>
@@ -657,28 +686,29 @@ export default function MultiplayerModeSelection() {
                   disabled={isLoading}
                   className="w-full"
                 >
-                  <ImageBackground
-                    source={require("../../assets/gradient.jpg")}
+                  <LinearGradient
+                    colors={isDark ? ["#2D1B00", "#1A1200"] : ["#F05A2A", "#E04010"]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
                     style={{
                       borderRadius: 12,
                       overflow: "hidden",
                       opacity: isLoading ? 0.7 : 1,
                     }}
-                    imageStyle={{ borderRadius: 12 }}
                   >
                     <View className="py-4 px-8">
                       <Text className="text-white font-bold text-lg text-center">
                         Enter Quiz Code
                       </Text>
                     </View>
-                  </ImageBackground>
+                  </LinearGradient>
                 </TouchableOpacity>
               ) : (
                 <View className="w-full flex flex-col gap-4">
                   <TextInput
-                    className="border-2 border-custom-purple rounded-xl px-4 py-4 text-center text-lg font-bold text-black bg-light-orange"
+                    className="border-2 border-custom-purple rounded-xl px-4 py-4 text-center text-lg font-bold text-black dark:text-gray-50 bg-light-orange dark:bg-gray-800"
                     placeholder="Enter Quiz Code"
-                    placeholderTextColor="#000"
+                    placeholderTextColor={isDark ? "#9CA3AF" : "#000"}
                     value={quizCodeMode.code}
                     onChangeText={handleQuizCodeInput}
                     maxLength={8}
@@ -695,14 +725,15 @@ export default function MultiplayerModeSelection() {
                       onPress={handleJoinQuizCode}
                       disabled={quizCodeMode.joining}
                     >
-                      <ImageBackground
-                        source={require("../../assets/gradient.jpg")}
+                      <LinearGradient
+                        colors={isDark ? ["#2D1B00", "#1A1200"] : ["#F05A2A", "#E04010"]}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 0 }}
                         style={{
                           borderRadius: 12,
                           overflow: "hidden",
                           opacity: quizCodeMode.joining ? 0.7 : 1,
                         }}
-                        imageStyle={{ borderRadius: 12 }}
                       >
                         <View className="py-4 flex-row justify-center items-center gap-2">
                           {quizCodeMode.joining && (
@@ -714,14 +745,14 @@ export default function MultiplayerModeSelection() {
                               : "Join Battle"}
                           </Text>
                         </View>
-                      </ImageBackground>
+                      </LinearGradient>
                     </TouchableOpacity>
                     <TouchableOpacity
-                      className="px-6 py-4 bg-custom-gray rounded-xl"
+                      className="px-6 py-4 bg-custom-gray dark:bg-gray-700 rounded-xl"
                       onPress={cancelMode}
                       disabled={quizCodeMode.joining}
                     >
-                      <Text className="text-custom-purple font-bold">
+                      <Text className="text-custom-purple dark:text-purple-300 font-bold">
                         Cancel
                       </Text>
                     </TouchableOpacity>
@@ -732,14 +763,14 @@ export default function MultiplayerModeSelection() {
           </View>
 
           {/* Create Room Mode */}
-          <View className="bg-white rounded-2xl border border-black overflow-hidden">
+          <View className="bg-white dark:bg-dark-surface rounded-2xl border border-black dark:border-dark-border overflow-hidden">
             <View className="w-full h-8 bg-primary"></View>
             <View className="p-6 py-4 flex flex-col items-center gap-5">
               <View className="flex flex-col items-center gap-2">
-                <Text className="text-2xl text-custom-purple font-black">
+                <Text className="text-2xl text-custom-purple dark:text-purple-300 font-black">
                   🏠 Create Room
                 </Text>
-                <Text className="text-sm text-center text-custom-purple leading-5">
+                <Text className="text-sm text-center text-custom-purple dark:text-purple-300 leading-5">
                   Create your own battle room and invite friends to join! Be the
                   host and control the game.
                 </Text>
@@ -751,28 +782,29 @@ export default function MultiplayerModeSelection() {
                   disabled={isLoading}
                   className="w-full"
                 >
-                  <ImageBackground
-                    source={require("../../assets/gradient.jpg")}
+                  <LinearGradient
+                    colors={isDark ? ["#2D1B00", "#1A1200"] : ["#F05A2A", "#E04010"]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
                     style={{
                       borderRadius: 12,
                       overflow: "hidden",
                       opacity: isLoading ? 0.7 : 1,
                     }}
-                    imageStyle={{ borderRadius: 12 }}
                   >
                     <View className="py-4 px-8">
                       <Text className="text-white font-bold text-lg text-center">
                         Create New Room
                       </Text>
                     </View>
-                  </ImageBackground>
+                  </LinearGradient>
                 </TouchableOpacity>
               ) : (
                 <View className="w-full flex flex-col gap-4">
                   <TextInput
-                    className="border-2 border-custom-purple rounded-xl px-4 py-4 text-center text-lg text-black bg-light-orange"
+                    className="border-2 border-custom-purple rounded-xl px-4 py-4 text-center text-lg text-black dark:text-gray-50 bg-light-orange dark:bg-gray-800"
                     placeholder="Enter Room Name (Optional)"
-                    placeholderTextColor="#000"
+                    placeholderTextColor={isDark ? "#9CA3AF" : "#000"}
                     value={createRoomMode.name}
                     onChangeText={(text) =>
                       setCreateRoomMode((prev) => ({ ...prev, name: text }))
@@ -791,14 +823,15 @@ export default function MultiplayerModeSelection() {
                       onPress={handleCreateRoom}
                       disabled={createRoomMode.creating}
                     >
-                      <ImageBackground
-                        source={require("../../assets/gradient.jpg")}
+                      <LinearGradient
+                        colors={isDark ? ["#2D1B00", "#1A1200"] : ["#F05A2A", "#E04010"]}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 0 }}
                         style={{
                           borderRadius: 12,
                           overflow: "hidden",
                           opacity: createRoomMode.creating ? 0.7 : 1,
                         }}
-                        imageStyle={{ borderRadius: 12 }}
                       >
                         <View className="py-4 flex-row justify-center items-center gap-2">
                           {createRoomMode.creating && (
@@ -808,14 +841,14 @@ export default function MultiplayerModeSelection() {
                             {createRoomMode.creating ? "Creating..." : "Create Room"}
                           </Text>
                         </View>
-                      </ImageBackground>
+                      </LinearGradient>
                     </TouchableOpacity>
                     <TouchableOpacity
-                      className="px-6 py-4 bg-custom-gray rounded-xl"
+                      className="px-6 py-4 bg-custom-gray dark:bg-gray-700 rounded-xl"
                       onPress={cancelMode}
                       disabled={createRoomMode.creating}
                     >
-                      <Text className="text-custom-purple font-bold">Cancel</Text>
+                      <Text className="text-custom-purple dark:text-purple-300 font-bold">Cancel</Text>
                     </TouchableOpacity>
                   </View>
                 </View>

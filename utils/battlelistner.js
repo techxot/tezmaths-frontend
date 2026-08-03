@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useRouter } from 'expo-router';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { battleManager } from './battleManager';
+import { battleManager, isRoomBlocked } from './battleManager';
 import { getCurrentUser } from './firebaseService';
 
 // ─── Subscription flag ────────────────────────────────────────────────────────
@@ -36,14 +35,9 @@ const useBattleStartListener = (roomId, isHost) => {
 
             // CRITICAL: Check blocked status FIRST before any navigation
             const roomIdStr = Array.isArray(roomId) ? roomId[0] : String(roomId);
-            let blockedRooms = [];
-            try {
-                blockedRooms = JSON.parse(await AsyncStorage.getItem("blockedRooms") || "[]");
-            } catch (e) {
-                console.warn("Failed to check blocked rooms:", e);
-            }
 
-            if (blockedRooms.includes(roomIdStr)) {
+            // Use memory cache — avoids AsyncStorage read on every room update
+            if (isRoomBlocked(roomIdStr)) {
                 cleanup();
                 return;
             }

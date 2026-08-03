@@ -5,6 +5,7 @@ import { ref, get } from 'firebase/database';
 import { database } from '../firebase/firebaseConfig';
 import { adService } from '../utils/adService';
 import { useAds } from '../utils/adContext';
+import { useTheme } from '../contexts/ThemeContext';
 
 interface AdSettings {
   scorecard: boolean;
@@ -45,6 +46,7 @@ export default function GameOverAdPopup({
   const [loading, setLoading] = useState(true);
   const [showingAd, setShowingAd] = useState(false);
   const { showAds } = useAds();
+  const { isDark } = useTheme();
 
   // Prevent double-taps / re-entrancy on the revive button
   const rewardedInFlight = useRef(false);
@@ -143,9 +145,9 @@ export default function GameOverAdPopup({
     return (
       <Modal visible={visible} transparent animationType="fade">
         <View className="flex-1 bg-black/70 items-center justify-center">
-          <View className="bg-white rounded-3xl p-8">
+          <View className="bg-white dark:bg-dark-surface rounded-3xl p-8">
             <ActivityIndicator size="large" color="#F97316" />
-            <Text className="text-gray-600 mt-4">Loading...</Text>
+            <Text className="text-gray-600 dark:text-gray-300 mt-4">Loading...</Text>
           </View>
         </View>
       </Modal>
@@ -156,10 +158,10 @@ export default function GameOverAdPopup({
     return (
       <Modal visible={visible} transparent animationType="fade">
         <View className="flex-1 bg-black/90 items-center justify-center">
-          <View className="bg-white rounded-3xl p-8 items-center">
+          <View className="bg-white dark:bg-dark-surface rounded-3xl p-8 items-center">
             <ActivityIndicator size="large" color="#F97316" />
-            <Text className="text-gray-800 text-lg font-bold mt-4">Loading ad...</Text>
-            <Text className="text-gray-500 text-sm mt-2">Please wait</Text>
+            <Text className="text-gray-800 dark:text-gray-50 text-lg font-bold mt-4">Loading ad...</Text>
+            <Text className="text-gray-500 dark:text-gray-400 text-sm mt-2">Please wait</Text>
           </View>
         </View>
       </Modal>
@@ -169,12 +171,12 @@ export default function GameOverAdPopup({
   return (
     <Modal visible={visible} transparent animationType="fade">
       <View className="flex-1 bg-black/70 items-center justify-center px-6">
-        <View className="bg-white rounded-3xl p-6 w-full max-w-md">
+        <View className="bg-white dark:bg-dark-surface rounded-3xl p-6 w-full max-w-md">
 
           {/* Header */}
           <View className="items-center mb-4">
             <FontAwesome name="gamepad" size={48} color="#F97316" />
-            <Text className="text-3xl font-black text-gray-800 mt-3">Game Over!</Text>
+            <Text className="text-3xl font-black text-gray-800 dark:text-gray-50 mt-3">Game Over!</Text>
             {!hideScore && (
               <Text className="text-xl font-bold text-orange-600 mt-2">
                 Score: {score}
@@ -182,8 +184,8 @@ export default function GameOverAdPopup({
             )}
           </View>
 
-          <View className="border-t border-gray-200 pt-4 mb-4">
-            <Text className="text-gray-600 text-center text-base">
+          <View className="border-t border-gray-200 dark:border-dark-border pt-4 mb-4">
+            <Text className="text-gray-600 dark:text-gray-300 text-center text-base">
               What would you like to do?
             </Text>
           </View>
@@ -218,8 +220,8 @@ export default function GameOverAdPopup({
 
           {/* Revive limit reached */}
           {!hideRevive && !canRevive && (
-            <View className="bg-gray-100 py-3 px-4 rounded-2xl mb-3">
-              <Text className="text-gray-600 text-center text-sm">
+            <View className="bg-gray-100 dark:bg-gray-800 py-3 px-4 rounded-2xl mb-3">
+              <Text className="text-gray-600 dark:text-gray-300 text-center text-sm">
                 ❌ Revive limit reached for this session
               </Text>
             </View>
@@ -246,7 +248,7 @@ export default function GameOverAdPopup({
             </View>
           </TouchableOpacity>
 
-          <Text className="text-gray-400 text-xs text-center mt-4">
+          <Text className="text-gray-400 dark:text-gray-500 text-xs text-center mt-4">
             {hideRevive
               ? 'View your results below'
               : canRevive

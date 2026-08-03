@@ -2,7 +2,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import "@react-native-google-signin/google-signin";
 import { useRouter } from "expo-router";
-import { onAuthStateChanged } from "firebase/auth";
+import { onAuthStateChanged, signInAnonymously } from "firebase/auth";
 import { get, ref } from "firebase/database";
 import React, { useEffect, useState } from "react";
 import {
@@ -44,10 +44,25 @@ export default function WelcomeScreen() {
     return () => clearTimeout(absoluteTimeout);
   }, []);
 
+  const handleGuestMode = async () => {
+    try {
+      await signInAnonymously(auth);
+      router.replace("/user/home");
+    } catch (error) {
+      console.error("Guest sign-in failed:", error);
+    }
+  };
+
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       try {
         if (user) {
+          // Anonymous users go straight to home — no profile check needed
+          if (user.isAnonymous) {
+            router.replace("/user/home");
+            return;
+          }
+
           const tokenResult = await user.getIdTokenResult();
           const isAdmin = tokenResult.claims.admin === true;
 
@@ -223,6 +238,13 @@ export default function WelcomeScreen() {
         >
           <Text style={styles.buttonText}>Get Started</Text>
         </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.ghostButton}
+          onPress={handleGuestMode}
+        >
+          <Text style={styles.ghostButtonText}>Explore Free</Text>
+        </TouchableOpacity>
       </View>
     </SafeAreaView>
   );
@@ -279,6 +301,21 @@ const styles = StyleSheet.create({
   },
   buttonText: {
     color: "#ffffff",
+    fontSize: 18,
+    fontWeight: "600",
+  },
+  ghostButton: {
+    marginTop: 12,
+    paddingVertical: 16,
+    paddingHorizontal: 48,
+    borderRadius: 18,
+    width: "75%",
+    alignItems: "center",
+    borderWidth: 1.5,
+    borderColor: "#F05A2A",
+  },
+  ghostButtonText: {
+    color: "#F05A2A",
     fontSize: 18,
     fontWeight: "600",
   },

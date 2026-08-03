@@ -16,6 +16,7 @@ import {
 } from "react-native";
 import { auth, database } from "../../firebase/firebaseConfig";
 import { useTheme } from "../../contexts/ThemeContext";
+import { useGuestMode } from "../../utils/GuestModeContext";
 import { ReferralHandler } from "../../utils/referralsHandler";
 import {
   checkUsernameAvailability as checkUsernameAvailabilityService,
@@ -56,6 +57,7 @@ const avatarOptions = [
 export default function RegisterScreen() {
   const router = useRouter();
   const { isDark } = useTheme();
+  const { clearGuestMode } = useGuestMode();
   const params = useLocalSearchParams();
   const { email, isGoogleUser, displayName, userId, isReturningUser } = params;
 
@@ -134,17 +136,8 @@ export default function RegisterScreen() {
     loadExistingUserData();
   }, [isReturningUser, userId]);
 
-  // **SIMPLIFIED: Auth state check**
-  useEffect(() => {
-    const unsubscribe = auth.onAuthStateChanged((user) => {
-      if (!user) {
-        router.push("/login");
-      }
-      // If user exists, let them complete registration
-    });
-
-    return () => unsubscribe();
-  }, [router]);
+  // Auth is guaranteed by the time we reach this screen (user came from signup/login).
+  // No redirect needed here — if auth somehow lapses, the root layout handles it.
 
   useEffect(() => {
     const keyboardShowListener = Keyboard.addListener(
@@ -378,6 +371,61 @@ export default function RegisterScreen() {
       );
       await update(ref(database), registrationUpdates);
 
+      // ── Guest progress migration ─────────────────────────────────────────────
+      // If this user was previously a guest (anonymous), migrate their quiz progress
+      // to Firebase. The guestCompletedLevels / guestCurrentLevel / guestTotalPoints
+      // keys were written by quiz-screen during guest level completions.
+      let migratedCurrentLevel = 1;
+      let migratedTotalPoints = 0;
+      let migratedCompletedLevels: Record<string, boolean> = {};
+
+      const [guestCompletedRaw, guestCurrentLevelRaw, guestTotalPointsRaw] = await Promise.all([
+        AsyncStorage.getItem('guestCompletedLevels').catch(() => null),
+        AsyncStorage.getItem('guestCurrentLevel').catch(() => null),
+        AsyncStorage.getItem('guestTotalPoints').catch(() => null),
+      ]);
+
+      if (guestCompletedRaw || guestCurrentLevelRaw) {
+        migratedCompletedLevels = guestCompletedRaw ? JSON.parse(guestCompletedRaw) : {};
+        migratedCurrentLevel = guestCurrentLevelRaw ? parseInt(guestCurrentLevelRaw, 10) : 1;
+        migratedTotalPoints = guestTotalPointsRaw ? parseInt(guestTotalPointsRaw, 10) : 0;
+
+        const statsRef = ref(database, `users/${userIdToUse}/stats`);
+        const progressRef = ref(database, `users/${userIdToUse}/progress`);
+
+        const migratedStatsUpdates: Record<string, any> = {};
+        if (migratedCurrentLevel > 1) {
+          migratedStatsUpdates.currentLevel = migratedCurrentLevel;
+        }
+        if (migratedTotalPoints > 0) {
+          migratedStatsUpdates.totalPoints = migratedTotalPoints;
+        }
+
+        const migratedProgressUpdates: Record<string, boolean> = {};
+        Object.entries(migratedCompletedLevels).forEach(([level, completed]) => {
+          if (completed === true) {
+            migratedProgressUpdates[`completedLevels/${level}`] = true;
+          }
+        });
+
+        await Promise.all([
+          Object.keys(migratedStatsUpdates).length > 0
+            ? update(statsRef, migratedStatsUpdates)
+            : Promise.resolve(),
+          Object.keys(migratedProgressUpdates).length > 0
+            ? update(progressRef, migratedProgressUpdates)
+            : Promise.resolve(),
+        ]);
+
+        // Clean up guest progress keys
+        await Promise.all([
+          AsyncStorage.removeItem('guestCompletedLevels').catch(() => {}),
+          AsyncStorage.removeItem('guestCurrentLevel').catch(() => {}),
+          AsyncStorage.removeItem('guestTotalPoints').catch(() => {}),
+        ]);
+      }
+      // ── End guest progress migration ─────────────────────────────────────────
+
       // Build cache from data we already have in memory — no re-read needed.
       // buildRegistrationUpdate categorizes fields into profile/stats/progress,
       // so we reconstruct the flat user object from the same source data.
@@ -388,18 +436,21 @@ export default function RegisterScreen() {
         email: (Array.isArray(email) ? email[0] : email) || "",
         phoneNumber,
         streak: registrationData.streak ?? 0,
-        totalPoints: registrationData.totalPoints ?? 0,
+        totalPoints: migratedTotalPoints > 0 ? migratedTotalPoints : (registrationData.totalPoints ?? 0),
         xp: registrationData.xp ?? 0,
         highScore: registrationData.highScore ?? 0,
         referrals: registrationData.referrals ?? 0,
-        currentLevel: registrationData.currentLevel ?? 1,
+        currentLevel: migratedCurrentLevel > 1 ? migratedCurrentLevel : (registrationData.currentLevel ?? 1),
         highestCompletedLevelCompleted: registrationData.highestCompletedLevelCompleted ?? 0,
         lastCompletionDate: registrationData.lastCompletionDate ?? null,
-        completedLevels: registrationData.completedLevels ?? {},
+        completedLevels: Object.keys(migratedCompletedLevels).length > 0 ? migratedCompletedLevels : (registrationData.completedLevels ?? {}),
         isnewuser: false,
       };
       await AsyncStorage.setItem("userData", JSON.stringify(fullUserData));
       await AsyncStorage.setItem("lastLogin", Date.now().toString());
+      // Cache registration status so index.tsx skips the Firebase re-read on next open
+      await AsyncStorage.setItem("regStatus", "complete");
+      await AsyncStorage.setItem("regStatusTime", Date.now().toString());
 
       // Show success message for returning users
       if (isReturningIncompleteUser) {
@@ -409,12 +460,14 @@ export default function RegisterScreen() {
           [{
             text: "Continue",
             onPress: async () => {
+              clearGuestMode(); // Immediately clear guest state before navigating
               await AsyncStorage.removeItem("guestQuizCount").catch(() => {});
               router.replace("/user/home");
             }
           }]
         );
       } else {
+        clearGuestMode(); // Immediately clear guest state before navigating
         await AsyncStorage.removeItem("guestQuizCount").catch(() => {});
         router.replace("/user/home");
       }

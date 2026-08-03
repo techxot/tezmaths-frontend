@@ -1,33 +1,40 @@
 // utils/UserListenerService.ts
-import { onValue, off, get, ref, DatabaseReference } from "firebase/database";
+import { get, ref } from "firebase/database";
 import { database } from "../firebase/firebaseConfig";
 
 type UserData = Record<string, any>;
 type Subscriber = (data: UserData) => void;
 
 /**
- * Centralized pub/sub layer that maintains THREE `onValue` subscriptions:
- *   - users/{userId}/profile (username, fullName, avatar, email, etc.)
- *   - users/{userId}/stats (totalPoints, highScore, streak, currentLevel, etc.)
- *   - users/{userId}/progress (completedLevels, completedQuizzes, etc.)
+ * Centralized user data service — fetch-on-demand with in-memory cache.
  *
- * Merges all three into a single flat object before notifying subscribers.
- * This prevents screens from needing separate one-shot reads for progress data
- * (e.g. achievements, home screen completedLevels derivation).
+ * BANDWIDTH OPTIMIZATION: Replaced 3 persistent onValue listeners with
+ * on-demand get() calls. The previous listener approach re-downloaded all
+ * 3 subnodes on every socket reconnect (app foreground, network change),
+ * causing ~57MB spikes per reconnect event.
+ *
+ * Data only changes when the app itself writes it (quiz completion, profile
+ * update), so real-time streaming provides zero benefit. Instead:
+ *  - First call: 3 parallel get() reads, ~30KB total, cached in memory
+ *  - Subsequent calls within TTL: served from memory, 0 Firebase reads
+ *  - After write: call refresh() to bust the cache, 1 read
+ *  - App foreground: served from cache if fresh, 0 reads
+ *
+ * Firebase reads: ~1 per session (vs ~1 per foreground event previously).
  */
+
+// No TTL — cache is valid until an explicit refresh() call after a write.
+// Data only changes when the app itself writes it (quiz completion, profile update),
+// so time-based expiry just wastes Firebase reads.
+const CACHE_TTL_MS = Infinity;
+
 class UserListenerService {
   private static instance: UserListenerService | null = null;
   private subscribers = new Set<Subscriber>();
-  private unsubscribeProfile: (() => void) | null = null;
-  private unsubscribeStats: (() => void) | null = null;
-  private unsubscribeProgress: (() => void) | null = null;
   private lastData: UserData | null = null;
+  private lastFetchTime = 0;
   private activeUserId: string | null = null;
-
-  // Partial data from each subnode
-  private profileData: UserData | null = null;
-  private statsData: UserData | null = null;
-  private progressData: UserData | null = null;
+  private fetchInProgress: Promise<void> | null = null;
 
   static getInstance(): UserListenerService {
     if (!UserListenerService.instance) {
@@ -36,155 +43,120 @@ class UserListenerService {
     return UserListenerService.instance;
   }
 
-  /** Start listening to a user's profile + stats + progress subnodes. Idempotent — no-ops if already listening for same user. */
+  /**
+   * Start tracking a user. Issues an immediate get() if cache is cold.
+   * Idempotent — no-ops if already loaded for the same user within TTL.
+   */
   start(userId: string): void {
-    if (this.activeUserId === userId && this.unsubscribeProfile) return;
-
-    // Tear down any existing listeners (e.g., user switched accounts)
-    this.stop();
-
-    this.activeUserId = userId;
-    this.attachListeners(userId);
-  }
-
-  /** Attach the 3 onValue listeners for the given user. Assumes no listeners are currently attached. */
-  private attachListeners(userId: string): void {
-    // ─── Profile listener ─────────────────────────────────────────────────
-    const profileRef: DatabaseReference = ref(database, `users/${userId}/profile`);
-    const profileHandler = (snapshot: any) => {
-      this.profileData = snapshot.exists() ? snapshot.val() : {};
-      this.mergeAndNotify();
-    };
-    onValue(profileRef, profileHandler);
-    this.unsubscribeProfile = () => off(profileRef, "value", profileHandler);
-
-    // ─── Stats listener ───────────────────────────────────────────────────
-    const statsRef: DatabaseReference = ref(database, `users/${userId}/stats`);
-    const statsHandler = (snapshot: any) => {
-      this.statsData = snapshot.exists() ? snapshot.val() : {};
-      this.mergeAndNotify();
-    };
-    onValue(statsRef, statsHandler);
-    this.unsubscribeStats = () => off(statsRef, "value", statsHandler);
-
-    // ─── Progress listener ────────────────────────────────────────────────
-    // Listened to so achievements and home can read completedLevels without
-    // extra one-shot reads duplicating what the listener already streams.
-    const progressRef: DatabaseReference = ref(database, `users/${userId}/progress`);
-    const progressHandler = (snapshot: any) => {
-      this.progressData = snapshot.exists() ? snapshot.val() : {};
-      this.mergeAndNotify();
-    };
-    onValue(progressRef, progressHandler);
-    this.unsubscribeProgress = () => off(progressRef, "value", progressHandler);
+    if (this.activeUserId !== userId) {
+      // User switched — clear old data
+      this.lastData = null;
+      this.lastFetchTime = 0;
+      this.activeUserId = userId;
+    }
+    // Kick off initial fetch (non-blocking)
+    this._fetchIfStale(userId).catch(() => {});
   }
 
   /**
-   * Detach the 3 onValue listeners without clearing cached data or subscribers.
-   * Call on app background — an idle app has no business paying for RTDB's
-   * full-resync-on-reconnect behavior every time the OS suspends the socket.
-   * Idempotent — no-ops if already paused or never started.
+   * Pause — no-op, kept for API compatibility with _layout.tsx.
+   * There are no persistent listeners to detach.
    */
   pause(): void {
-    if (this.unsubscribeProfile) {
-      this.unsubscribeProfile();
-      this.unsubscribeProfile = null;
-    }
-    if (this.unsubscribeStats) {
-      this.unsubscribeStats();
-      this.unsubscribeStats = null;
-    }
-    if (this.unsubscribeProgress) {
-      this.unsubscribeProgress();
-      this.unsubscribeProgress = null;
-    }
+    // Nothing to pause — no persistent connections
   }
 
   /**
-   * Re-sync with one-shot get() calls (cheaper than letting onValue's
-   * reconnect logic re-download all 3 subnodes) then re-attach live listeners.
-   * No-ops if there's no active user or listeners are already attached.
+   * Resume — refresh cache if stale. Replaces the old onValue re-attach.
+   * Issues at most 1 Firebase read per CACHE_TTL window.
    */
   async resume(): Promise<void> {
-    if (!this.activeUserId || this.unsubscribeProfile) return;
+    if (!this.activeUserId) return;
+    await this._fetchIfStale(this.activeUserId);
+  }
 
-    const userId = this.activeUserId;
+  /**
+   * Force a fresh read from Firebase, bypassing the TTL.
+   * Call this immediately after any write to the user node
+   * (e.g. after updating highScore, completedLevels, streak).
+   */
+  async refresh(): Promise<void> {
+    if (!this.activeUserId) return;
+    this.lastFetchTime = 0; // bust cache
+    await this._fetchIfStale(this.activeUserId);
+  }
+
+  /** Subscribe to user data updates. Returns unsubscribe function. */
+  subscribe(callback: Subscriber): () => void {
+    this.subscribers.add(callback);
+    // Immediately deliver cached data if available
+    if (this.lastData) {
+      callback(this.lastData);
+    }
+    return () => {
+      this.subscribers.delete(callback);
+    };
+  }
+
+  /** Clear all state. Called on sign-out. */
+  stop(): void {
+    this.subscribers.clear();
+    this.lastData = null;
+    this.lastFetchTime = 0;
+    this.activeUserId = null;
+    this.fetchInProgress = null;
+  }
+
+  /** Get last known data synchronously (zero reads). */
+  getLastData(): UserData | null {
+    return this.lastData;
+  }
+
+  // ─── Private ──────────────────────────────────────────────────────────────
+
+  private async _fetchIfStale(userId: string): Promise<void> {
+    const now = Date.now();
+    // Cache is fresh — serve from memory (lastFetchTime = 0 means force refresh)
+    if (this.lastData && this.lastFetchTime > 0 && now - this.lastFetchTime < CACHE_TTL_MS) return;
+
+    // Deduplicate concurrent fetch requests (e.g. multiple screens mounting simultaneously)
+    if (this.fetchInProgress) {
+      await this.fetchInProgress;
+      return;
+    }
+
+    this.fetchInProgress = this._doFetch(userId);
+    try {
+      await this.fetchInProgress;
+    } finally {
+      this.fetchInProgress = null;
+    }
+  }
+
+  private async _doFetch(userId: string): Promise<void> {
     try {
       const [profileSnap, statsSnap, progressSnap] = await Promise.all([
         get(ref(database, `users/${userId}/profile`)),
         get(ref(database, `users/${userId}/stats`)),
         get(ref(database, `users/${userId}/progress`)),
       ]);
-      // Bail if paused/stopped/switched user again while the reads were in flight.
+
+      // Guard: user may have changed or signed out while fetch was in flight
       if (this.activeUserId !== userId) return;
-      this.profileData = profileSnap.exists() ? profileSnap.val() : {};
-      this.statsData = statsSnap.exists() ? statsSnap.val() : {};
-      this.progressData = progressSnap.exists() ? progressSnap.val() : {};
-      this.mergeAndNotify();
+
+      this.lastData = {
+        ...(profileSnap.exists() ? profileSnap.val() : {}),
+        ...(statsSnap.exists() ? statsSnap.val() : {}),
+        ...(progressSnap.exists() ? progressSnap.val() : {}),
+      };
+      this.lastFetchTime = Date.now();
+      this._notifyAll();
     } catch {
-      // Best effort — fall through to re-attaching listeners regardless.
-    }
-
-    if (this.activeUserId === userId && !this.unsubscribeProfile) {
-      this.attachListeners(userId);
+      // Network error — keep serving stale cache rather than clearing it
     }
   }
 
-  /** Subscribe a screen to user data updates. Returns unsubscribe function. */
-  subscribe(callback: Subscriber): () => void {
-    this.subscribers.add(callback);
-
-    // Immediately deliver cached data if available
-    if (this.lastData) {
-      callback(this.lastData);
-    }
-
-    return () => {
-      this.subscribers.delete(callback);
-    };
-  }
-
-  /** Detach Firebase listeners and clear state. Called on sign-out. */
-  stop(): void {
-    if (this.unsubscribeProfile) {
-      this.unsubscribeProfile();
-      this.unsubscribeProfile = null;
-    }
-    if (this.unsubscribeStats) {
-      this.unsubscribeStats();
-      this.unsubscribeStats = null;
-    }
-    if (this.unsubscribeProgress) {
-      this.unsubscribeProgress();
-      this.unsubscribeProgress = null;
-    }
-    this.subscribers.clear();
-    this.lastData = null;
-    this.profileData = null;
-    this.statsData = null;
-    this.progressData = null;
-    this.activeUserId = null;
-  }
-
-  /** Get last known data synchronously (for non-reactive access). */
-  getLastData(): UserData | null {
-    return this.lastData;
-  }
-
-  /** Merge profile + stats + progress into a single flat object and notify subscribers. */
-  private mergeAndNotify(): void {
-    // Wait until at least one subnode has fired before notifying
-    if (this.profileData === null && this.statsData === null) return;
-
-    this.lastData = {
-      ...(this.profileData || {}),
-      ...(this.statsData || {}),
-      ...(this.progressData || {}),
-    };
-    this.notifyAll();
-  }
-
-  private notifyAll(): void {
+  private _notifyAll(): void {
     for (const subscriber of this.subscribers) {
       subscriber(this.lastData!);
     }

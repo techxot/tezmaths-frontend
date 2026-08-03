@@ -57,6 +57,16 @@ export const contentApi = {
     return result?.studyWall ?? null;
   },
 
+  async getStudyTopics(): Promise<any> {
+    const result = await fetchContent<{ studyTopics: any }>("study-topics");
+    return result?.studyTopics ?? null;
+  },
+
+  async getStudyContent(topicId: string): Promise<any> {
+    const result = await fetchContent<{ studyContent: any }>(`study-content/${topicId}`);
+    return result?.studyContent ?? null;
+  },
+
   async getAppConfig(): Promise<any> {
     const result = await fetchContent<{ appConfig: any }>("app-config");
     return result?.appConfig ?? null;

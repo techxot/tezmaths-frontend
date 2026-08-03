@@ -113,12 +113,36 @@ export default function MultiplayerModeSelection() {
       const user = auth.currentUser;
       if (!user) return null;
 
-      const { get, ref } = await import("firebase/database");
-      const { database } = await import("../../firebase/firebaseConfig");
-      const lockSnap = await get(ref(database, "featureLocks/battle"));
-      const lockConfig = lockSnap.exists()
-        ? lockSnap.val()
-        : { lockType: "limit", freeLimit: 3 };
+      // Load featureLocks/battle from REST API (server-cached, zero Firebase reads)
+      // Cache indefinitely on device — only invalidated when admin changes config
+      const LOCK_CACHE_KEY = "featureLocks_battle";
+
+      let lockConfig: any = null;
+      try {
+        const cachedLock = await AsyncStorage.getItem(LOCK_CACHE_KEY);
+        if (cachedLock) {
+          lockConfig = JSON.parse(cachedLock);
+        }
+      } catch {}
+
+      if (!lockConfig) {
+        // Fetch from REST API (served from server memory cache — 0 Firebase reads)
+        try {
+          const { contentApi } = await import("../../utils/contentApi");
+          const appConfig = await contentApi.getAppConfig();
+          if (appConfig?.featureLocks?.battle) {
+            lockConfig = appConfig.featureLocks.battle;
+          }
+        } catch {}
+
+        // If API also fails, use safe defaults
+        if (!lockConfig) {
+          lockConfig = { lockType: "limit", freeLimit: 3 };
+        }
+
+        // Persist indefinitely — updated on demand via admin action
+        AsyncStorage.setItem(LOCK_CACHE_KEY, JSON.stringify(lockConfig)).catch(() => {});
+      }
 
       const lockType = lockConfig.lockType || "limit";
       const freeLimit = lockConfig.freeLimit || 3;
@@ -134,7 +158,7 @@ export default function MultiplayerModeSelection() {
           isOpen: true,
         };
         setBattleStats(newStats);
-        return newStats; // ← RETURN so callers can use fresh data
+        return newStats;
       }
 
       if (lockType === "subscription") {
@@ -157,7 +181,7 @@ export default function MultiplayerModeSelection() {
         isOpen: stats.isPremium || stats.remainingCount > 0,
       };
       setBattleStats(newStats);
-      return newStats; // ← RETURN fresh stats
+      return newStats;
     } catch (error) {
       console.error("Error loading battle stats:", error);
       return null;

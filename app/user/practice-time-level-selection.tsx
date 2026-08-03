@@ -31,8 +31,6 @@ const DURATIONS_CACHE_TIME_KEY = "practiceTimerDurationsCacheTime";
 const DURATIONS_CACHE_DURATION = 24 * 60 * 60 * 1000;
 
 const LEVELS_CACHE_KEY = "practiceLevelSettingsCache";
-const LEVELS_CACHE_TIME_KEY = "practiceLevelSettingsCacheTime";
-const LEVELS_CACHE_DURATION = 24 * 60 * 60 * 1000;
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
@@ -144,32 +142,29 @@ export default function PracticeTimeLevelSelection() {
 
   const loadMaxLevels = async () => {
     try {
+      // L1: AsyncStorage cache (indefinite — rarely changes, updated on demand)
       const cachedLevels = await AsyncStorage.getItem(LEVELS_CACHE_KEY);
-      const cachedTime = await AsyncStorage.getItem(LEVELS_CACHE_TIME_KEY);
-
-      if (cachedLevels && cachedTime) {
-        const age = Date.now() - parseInt(cachedTime);
-        if (age < LEVELS_CACHE_DURATION) {
-          setMaxAvailableLevels(parseInt(cachedLevels));
-          return;
-        }
+      if (cachedLevels) {
+        setMaxAvailableLevels(parseInt(cachedLevels));
+        return;
       }
 
-      const settingsRef = ref(database, "practiceLevelSettings");
-      const { data, exists } = await FB.safeGet(settingsRef);
+      // L2: REST API (server-cached, zero Firebase bandwidth)
+      try {
+        const { contentApi } = await import("../../utils/contentApi");
+        const appConfig = await contentApi.getAppConfig();
+        if (appConfig?.practiceLevelSettings) {
+          const enabledLevels = Object.values(appConfig.practiceLevelSettings)
+            .filter((setting: any) => setting.enabled !== false)
+            .map((setting: any) => setting.level);
 
-      if (exists && data) {
-        const enabledLevels = Object.values(data)
-          .filter((setting: any) => setting.enabled !== false)
-          .map((setting: any) => setting.level);
-
-        if (enabledLevels.length > 0) {
-          const maxLevel = Math.max(...enabledLevels);
-          setMaxAvailableLevels(maxLevel);
-          await AsyncStorage.setItem(LEVELS_CACHE_KEY, maxLevel.toString()).catch(() => {});
-          await AsyncStorage.setItem(LEVELS_CACHE_TIME_KEY, Date.now().toString()).catch(() => {});
+          if (enabledLevels.length > 0) {
+            const maxLevel = Math.max(...enabledLevels);
+            setMaxAvailableLevels(maxLevel);
+            await AsyncStorage.setItem(LEVELS_CACHE_KEY, maxLevel.toString()).catch(() => {});
+          }
         }
-      }
+      } catch {}
     } catch (error) {
       console.warn("Max levels cache error (non-critical):", error?.message || error);
     }
@@ -187,39 +182,60 @@ export default function PracticeTimeLevelSelection() {
       const cacheTimeKey = `userProgress_cacheTime_${user.uid}_${topicId}`;
 
       if (!forceRefresh) {
-        const cachedProgress = await AsyncStorage.getItem(cacheKey);
-        const cacheTime = await AsyncStorage.getItem(cacheTimeKey);
-
-        if (cachedProgress && cacheTime) {
-          const age = Date.now() - parseInt(cacheTime);
-          if (age < 30000) {
-            const progress = JSON.parse(cachedProgress);
-            if (progress) {
-              // Firebase stores arrays as objects {0:1,1:2} — normalize back
-              const rawCompleted = progress.completedLevels;
-              const completedLevelsArray: number[] = Array.isArray(rawCompleted)
-                ? rawCompleted
-                : rawCompleted && typeof rawCompleted === "object"
-                  ? (Object.values(rawCompleted) as number[])
-                  : [];
-              setCompletedLevels(completedLevelsArray);
-              let nextLevel = 1;
-              for (let level = 1; level <= maxAvailableLevels; level++) {
-                if (!completedLevelsArray.includes(level)) {
-                  nextLevel = level;
-                  break;
-                }
-              }
-              if (completedLevelsArray.length >= maxAvailableLevels) nextLevel = maxAvailableLevels;
-              setCurrentLevel(nextLevel);
-              setSelectedLevel(nextLevel);
-              setLoading(false);
-              return;
+        // L1: Try UserListenerService in-memory cache first (0 Firebase reads)
+        try {
+          const UserListenerService = (await import("../../utils/UserListenerService")).default;
+          const userData = UserListenerService.getInstance().getLastData();
+          if (userData?.practiceProgress?.[topicId]) {
+            const progress = userData.practiceProgress[topicId];
+            const rawCompleted = progress.completedLevels;
+            const completedLevelsArray: number[] = Array.isArray(rawCompleted)
+              ? rawCompleted
+              : rawCompleted && typeof rawCompleted === "object"
+                ? (Object.values(rawCompleted) as number[])
+                : [];
+            setCompletedLevels(completedLevelsArray);
+            let nextLevel = 1;
+            for (let level = 1; level <= maxAvailableLevels; level++) {
+              if (!completedLevelsArray.includes(level)) { nextLevel = level; break; }
             }
+            if (completedLevelsArray.length >= maxAvailableLevels) nextLevel = maxAvailableLevels;
+            setCurrentLevel(nextLevel);
+            setSelectedLevel(nextLevel);
+            setLoading(false);
+            return;
+          }
+        } catch {}
+
+        // L2: AsyncStorage cache (indefinite — busted after practice completion)
+        const cachedProgress = await AsyncStorage.getItem(cacheKey);
+        if (cachedProgress) {
+          const progress = JSON.parse(cachedProgress);
+          if (progress) {
+            const rawCompleted = progress.completedLevels;
+            const completedLevelsArray: number[] = Array.isArray(rawCompleted)
+              ? rawCompleted
+              : rawCompleted && typeof rawCompleted === "object"
+                ? (Object.values(rawCompleted) as number[])
+                : [];
+            setCompletedLevels(completedLevelsArray);
+            let nextLevel = 1;
+            for (let level = 1; level <= maxAvailableLevels; level++) {
+              if (!completedLevelsArray.includes(level)) {
+                nextLevel = level;
+                break;
+              }
+            }
+            if (completedLevelsArray.length >= maxAvailableLevels) nextLevel = maxAvailableLevels;
+            setCurrentLevel(nextLevel);
+            setSelectedLevel(nextLevel);
+            setLoading(false);
+            return;
           }
         }
       }
 
+      // L3: Firebase read (only on first ever visit or after forceRefresh)
       const progressRef = ref(
         database,
         `users/${user.uid}/progress/practiceProgress/${topicId}`

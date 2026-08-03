@@ -2,7 +2,7 @@
   "expo": {
     "name": "TezMaths",
     "slug": "tezmaths",
-    "version": "2.3.0",
+    "version": "2.5.0",
     "orientation": "portrait",
     "icon": "./assets/branding/main-logo.png",
     "scheme": "tezmaths",
@@ -34,7 +34,7 @@
       "usesCleartextTraffic": true,
       "package": "com.tezmathsteam.tezmaths",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 36,
+      "versionCode": 38,
       "useNextNotificationsApi": true,
       "permissions": [
         "RECEIVE_BOOT_COMPLETED",

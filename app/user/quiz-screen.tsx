@@ -775,6 +775,9 @@ export default function QuizScreen() {
             data.highScoreTime = calculatedTimeMs;
             await AsyncStorage.setItem("userData", JSON.stringify(data));
           }
+
+          // Bust the UserListenerService cache so the next read picks up the new score
+          UserListenerService.getInstance().refresh().catch(() => {});
         } catch (error) {
           console.error("Error updating highScore:", error);
         }
@@ -825,8 +828,50 @@ export default function QuizScreen() {
         }
 
         // Guests cannot advance beyond level 2 — send to results without level increment
-        if (isGuest) {
+        if (isGuest && currentLevel >= 2) {
+          const newAccumulatedScore = accumulatedScore + levelScore;
+          // Persist guest progress for migration on registration
+          const _existingCompleted = await AsyncStorage.getItem('guestCompletedLevels').catch(() => null);
+          const _guestCompleted = _existingCompleted ? JSON.parse(_existingCompleted) : {};
+          _guestCompleted[currentLevel.toString()] = true;
+          AsyncStorage.setItem('guestCompletedLevels', JSON.stringify(_guestCompleted)).catch(() => {});
+          AsyncStorage.setItem('guestCurrentLevel', (currentLevel + 1).toString()).catch(() => {});
+          AsyncStorage.setItem('guestTotalPoints', (accumulatedScore + levelScore).toString()).catch(() => {});
           handleGameEnd(levelScore, levelCorrectAnswers, true);
+          showRegistrationPrompt("Register to unlock all 64 levels");
+          return;
+        }
+
+        // Guest Level 1 → Level 2: advance without Firebase writes
+        if (isGuest) {
+          const newAccumulatedScore = accumulatedScore + levelScore;
+          // Always persist guest progress when a level is completed, regardless of perfect score.
+          // This ensures returning to Level Select after quitting Level 2 still shows Level 1 as completed.
+          const _existingCompleted2 = await AsyncStorage.getItem('guestCompletedLevels').catch(() => null);
+          const _guestCompleted2 = _existingCompleted2 ? JSON.parse(_existingCompleted2) : {};
+          _guestCompleted2[currentLevel.toString()] = true;
+          await AsyncStorage.setItem('guestCompletedLevels', JSON.stringify(_guestCompleted2));
+          await AsyncStorage.setItem('guestCurrentLevel', (currentLevel + 1).toString());
+          await AsyncStorage.setItem('guestTotalPoints', newAccumulatedScore.toString());
+          if (levelCorrectAnswers === questions.length) {
+            SoundManager.stopAllSounds();
+            SoundManager.playSound("levelTransitionSound").catch(console.error);
+            await preloadNextLevel();
+            setTimeout(() => {
+              router.replace({
+                pathname: "/user/quiz-screen",
+                params: {
+                  level: (currentLevel + 1).toString(),
+                  isSelectedLevel: "false",
+                  accumulatedScore: newAccumulatedScore.toString(),
+                  gameStartTime: gameStartTimeRef.current.toString(),
+                  reload: Date.now().toString(),
+                },
+              });
+            }, 300);
+          } else {
+            handleGameEnd(newAccumulatedScore, levelCorrectAnswers, true);
+          }
           return;
         }
 
@@ -868,6 +913,8 @@ export default function QuizScreen() {
           update(userRef, statsUpdates),
           update(progressRef, { [`completedLevels/${currentLevel}`]: true }),
         ]);
+        // Bust cache so home screen picks up the new level/completedLevels
+        UserListenerService.getInstance().refresh().catch(() => {});
         await AsyncStorage.setItem("totalPoints", newTotalPoints.toString());
         if (statsUpdates.currentLevel) {
           await AsyncStorage.setItem(
@@ -910,7 +957,7 @@ export default function QuizScreen() {
         handleGameEnd();
       }
     },
-    [currentLevel, accumulatedScore, gameStartTime, questions.length, handleGameEnd, isGuest]
+    [currentLevel, accumulatedScore, gameStartTime, questions.length, handleGameEnd, isGuest, showRegistrationPrompt, preloadNextLevel]
   );
 
   // ##################################################################################
@@ -1152,10 +1199,11 @@ export default function QuizScreen() {
 
   const loadReviveSettings = useCallback(async () => {
     try {
-      const snapshot = await get(ref(database, 'adSettings'));
-      if (snapshot.exists()) {
-        const data = snapshot.val();
-        setMaxRevives(data.revivesPerSession ?? 1);
+      // Use REST API (server-cached) — adSettings is part of appConfig
+      const { contentApi } = await import("../../utils/contentApi");
+      const appConfig = await contentApi.getAppConfig();
+      if (appConfig?.adSettings) {
+        setMaxRevives(appConfig.adSettings.revivesPerSession ?? 1);
       }
     } catch (_) { }
   }, []);

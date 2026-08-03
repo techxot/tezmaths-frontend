@@ -1,4 +1,5 @@
-// app/user/home.tsx
+﻿// app/user/home.tsx
+import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useFocusEffect } from "@react-navigation/native";
 import { LinearGradient } from "expo-linear-gradient";
@@ -1131,12 +1132,10 @@ export default function HomeScreen() {
                   end={{ x: 1, y: 0 }}
                   style={{ borderRadius: 8, overflow: "hidden" }}
                 >
-                  <View className="py-3 flex-row items-center justify-center">
+                  <View className="py-3 items-center justify-center w-72" style={{ position: "relative" }}>
                     <Text className="text-white font-bold text-xl text-center">Start Battle</Text>
                     {isGuest && (
-                      <View style={{ position: "absolute", left: 12 }}>
-                        <Text style={{ fontSize: 16 }}>🔒</Text>
-                      </View>
+                      <Ionicons name="lock-closed" size={22} color="#ffffff" style={{ position: "absolute", right: 12 }} />
                     )}
                   </View>
                 </LinearGradient>
@@ -1177,12 +1176,10 @@ export default function HomeScreen() {
                   end={{ x: 1, y: 0 }}
                   style={{ borderRadius: 8, overflow: "hidden" }}
                 >
-                  <View className="py-3 flex-row items-center justify-center">
+                  <View className="py-3 items-center justify-center w-72" style={{ position: "relative" }}>
                     <Text className="text-white font-bold text-xl text-center">Start Practice</Text>
                     {isGuest && (
-                      <View style={{ position: "absolute", left: 12 }}>
-                        <Text style={{ fontSize: 16 }}>🔒</Text>
-                      </View>
+                      <Ionicons name="lock-closed" size={22} color="#ffffff" style={{ position: "absolute", right: 12 }} />
                     )}
                   </View>
                 </LinearGradient>

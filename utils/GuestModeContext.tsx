@@ -15,6 +15,7 @@ interface GuestModeContextType {
   registrationPromptVisible: boolean;
   registrationPromptReason: string;
   hideRegistrationPrompt: () => void;
+  clearGuestMode: () => void;
 }
 
 const GuestModeContext = createContext<GuestModeContextType>({
@@ -25,6 +26,7 @@ const GuestModeContext = createContext<GuestModeContextType>({
   registrationPromptVisible: false,
   registrationPromptReason: "",
   hideRegistrationPrompt: () => {},
+  clearGuestMode: () => {},
 });
 
 export function GuestModeProvider({ children }: { children: React.ReactNode }) {
@@ -82,6 +84,13 @@ export function GuestModeProvider({ children }: { children: React.ReactNode }) {
     setRegistrationPromptVisible(false);
   }, []);
 
+  // Called immediately on registration success so screens don't wait for
+  // onAuthStateChanged to fire before re-rendering as a registered user.
+  const clearGuestMode = useCallback(() => {
+    setIsGuest(false);
+    setGuestQuizCount(0);
+  }, []);
+
   return (
     <GuestModeContext.Provider
       value={{
@@ -92,6 +101,7 @@ export function GuestModeProvider({ children }: { children: React.ReactNode }) {
         registrationPromptVisible,
         registrationPromptReason,
         hideRegistrationPrompt,
+        clearGuestMode,
       }}
     >
       {children}

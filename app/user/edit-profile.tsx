@@ -56,30 +56,39 @@ export default function EditProfileScreen() {
         return;
       }
 
+      // L1: Try UserListenerService cache first (0 Firebase reads)
+      const UserListenerService = (await import("../../utils/UserListenerService")).default;
+      const cachedData = UserListenerService.getInstance().getLastData();
+      
+      if (cachedData && (cachedData.fullName || cachedData.avatar !== undefined)) {
+        const avatarValue =
+          typeof cachedData.avatar === "number"
+            ? cachedData.avatar
+            : parseInt(cachedData.avatar) || 0;
+        const avatar = avatarValue >= 0 && avatarValue <= 5 ? avatarValue : 0;
+        const userData = { fullName: cachedData.fullName || "", avatar };
+        setFormData(userData);
+        setOriginalData(userData);
+        setLoading(false);
+        return;
+      }
+
+      // L2: Fallback to Firebase (only if cache is empty)
       const userRef = ref(database, `users/${userId}/profile`);
       const snapshot = await get(userRef);
 
       if (snapshot.exists()) {
         const data = snapshot.val();
-        // Convert avatar to number (handle both number and string formats)
         const avatarValue =
           typeof data.avatar === "number"
             ? data.avatar
             : parseInt(data.avatar) || 0;
-
-        // Ensure avatar is within valid range (0-5)
         const avatar = avatarValue >= 0 && avatarValue <= 5 ? avatarValue : 0;
-
-        const userData = {
-          fullName: data.fullName || "",
-          avatar: avatar,
-        };
-
+        const userData = { fullName: data.fullName || "", avatar };
         setFormData(userData);
         setOriginalData(userData);
       }
     } catch (error) {
-      // console.error("[EDIT PROFILE] Failed to load user data:", error);
       Alert.alert("Error", "Failed to load profile data");
     } finally {
       setLoading(false);

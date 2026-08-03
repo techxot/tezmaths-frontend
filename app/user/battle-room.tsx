@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Animated,
   ScrollView,
   Share,
   Text,
@@ -101,6 +102,27 @@ export default function BattleRoom() {
   const matchmakingRoomRef = useRef<string | null>(null);
   const cancelledRef = useRef(false);
   const searchStartedAtRef = useRef<number>(0);
+
+  // ─── Search progress for UI timer bar ─────────────────────────────────────
+  const SEARCH_BUDGET_MS = 15000;
+  const [searchProgress, setSearchProgress] = useState(0); // 0–1
+  const searchProgressRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    if (!isSearchingMode) return;
+    const startTime = Date.now();
+    searchProgressRef.current = setInterval(() => {
+      const elapsed = Date.now() - startTime;
+      const progress = Math.min(elapsed / SEARCH_BUDGET_MS, 1);
+      setSearchProgress(progress);
+      if (progress >= 1) {
+        if (searchProgressRef.current) clearInterval(searchProgressRef.current);
+      }
+    }, 100);
+    return () => {
+      if (searchProgressRef.current) clearInterval(searchProgressRef.current);
+    };
+  }, [isSearchingMode]);
 
   const performCleanup = useCallback(async () => {
     if (cleanupRef.current) return;
@@ -713,6 +735,7 @@ export default function BattleRoom() {
           className="mt-6 bg-gray-200 dark:bg-dark-surface px-4 py-2 rounded-lg"
           onPress={() => {
             cancelledRef.current = true;
+            if (searchProgressRef.current) clearInterval(searchProgressRef.current);
             if (matchmakingRoomRef.current) {
               battleManager.leaveRoom(matchmakingRoomRef.current).catch(console.warn);
               matchmakingRoomRef.current = null;

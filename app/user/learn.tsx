@@ -234,8 +234,21 @@ export default function LearnScreen() {
 
   const fetchVideosSectionLockStatus = async () => {
     try {
+      // Cache indefinitely — this rarely changes, updated on demand
+      const LOCK_KEY = "videosSectionLocked_cache";
+
+      const cachedLock = await AsyncStorage.getItem(LOCK_KEY);
+      if (cachedLock !== null) {
+        setVideosSectionLocked(JSON.parse(cachedLock));
+        return;
+      }
+
       const snapshot = await get(ref(database, "videosSectionLocked"));
-      if (snapshot.exists()) setVideosSectionLocked(snapshot.val());
+      if (snapshot.exists()) {
+        const val = snapshot.val();
+        setVideosSectionLocked(val);
+        AsyncStorage.setItem(LOCK_KEY, JSON.stringify(val)).catch(() => {});
+      }
     } catch (error) {
       console.error("Error fetching lock status:", error);
     }
@@ -248,26 +261,48 @@ export default function LearnScreen() {
         setStudyTopics(studyTopicsCache);
         return;
       }
-      const snapshot = await get(ref(database, "studyTopics"));
-      if (snapshot.exists()) {
-        const data = snapshot.val();
-        const topicsList: StudyTopic[] = Object.entries(data)
-          .map(([id, t]: [string, any]) => ({
-            id,
-            name: t.name || "",
-            icon: t.icon || "📚",
-            order: t.order || 0,
-            enabled: t.enabled !== false,
-            showAnswers: t.showAnswers !== false,
-            lockType: t.lockType || "free",
-          }))
-          .filter((topic) => topic.enabled)
-          .sort((a, b) => a.order - b.order);
 
-        setStudyTopics(topicsList);
-        setStudyTopicsCache(topicsList);
-        setLastTopicsFetch(now);
-      }
+      // L1: AsyncStorage persistent cache (indefinite — data rarely changes, updated on demand)
+      const TOPICS_STORAGE_KEY = "studyTopics_cache";
+
+      try {
+        const cachedTopics = await AsyncStorage.getItem(TOPICS_STORAGE_KEY);
+        if (cachedTopics) {
+          const topicsList: StudyTopic[] = JSON.parse(cachedTopics);
+          if (topicsList.length > 0) {
+            setStudyTopics(topicsList);
+            setStudyTopicsCache(topicsList);
+            setLastTopicsFetch(now);
+            return;
+          }
+        }
+      } catch {}
+
+      // L2: Try REST API first (zero Firebase bandwidth)
+      try {
+        const { contentApi } = await import("../../utils/contentApi");
+        const topicsData = await contentApi.getStudyTopics();
+        if (topicsData) {
+          const topicsList: StudyTopic[] = Object.entries(topicsData)
+            .map(([id, t]: [string, any]) => ({
+              id,
+              name: t.name || "",
+              icon: t.icon || "📚",
+              order: t.order || 0,
+              enabled: t.enabled !== false,
+              showAnswers: t.showAnswers !== false,
+              lockType: t.lockType || "free",
+            }))
+            .filter((topic) => topic.enabled)
+            .sort((a, b) => a.order - b.order);
+
+          setStudyTopics(topicsList);
+          setStudyTopicsCache(topicsList);
+          setLastTopicsFetch(now);
+          AsyncStorage.setItem(TOPICS_STORAGE_KEY, JSON.stringify(topicsList)).catch(() => {});
+          return;
+        }
+      } catch {}
     } catch (error) {
       console.error("Error fetching study topics:", error);
     }
@@ -277,32 +312,53 @@ export default function LearnScreen() {
     try {
       const cachedContent = studyContentsCache[topicId];
       if (cachedContent) {
-        setStudyContents([...cachedContent]); // New array reference to force re-render
+        setStudyContents([...cachedContent]);
         return;
       }
 
+      // L1: AsyncStorage persistent cache per topic (indefinite — updated on demand)
+      const CONTENT_KEY = `studyContent_${topicId}`;
+
+      try {
+        const cachedData = await AsyncStorage.getItem(CONTENT_KEY);
+        if (cachedData) {
+          const contentsList: StudyContent[] = JSON.parse(cachedData);
+          if (contentsList.length > 0) {
+            setStudyContents(contentsList);
+            setStudyContentsCache((prev) => ({ ...prev, [topicId]: contentsList }));
+            return;
+          }
+        }
+      } catch {}
+
       setLoadingStudy(true);
-      const snapshot = await get(ref(database, `studyContents/${topicId}`));
 
-      if (snapshot.exists()) {
-        const data = snapshot.val();
-        const contentsList: StudyContent[] = Object.entries(data)
-          .map(([id, c]: [string, any]) => ({
-            id,
-            topicId,
-            type: c.type,
-            title: c.title,
-            data: c.data ? (Array.isArray(c.data) ? c.data : Object.values(c.data).map((row: any) => Array.isArray(row) ? row : Object.values(row))) : undefined,
-            videoId: c.videoId,
-            timestamp: c.timestamp,
-          }))
-          .sort((a, b) => a.timestamp - b.timestamp);
+      // L2: Try REST API first (zero Firebase bandwidth)
+      try {
+        const { contentApi } = await import("../../utils/contentApi");
+        const contentData = await contentApi.getStudyContent(topicId);
+        if (contentData) {
+          const contentsList: StudyContent[] = Object.entries(contentData)
+            .map(([id, c]: [string, any]) => ({
+              id,
+              topicId,
+              type: c.type,
+              title: c.title,
+              data: c.data ? (Array.isArray(c.data) ? c.data : Object.values(c.data).map((row: any) => Array.isArray(row) ? row : Object.values(row))) : undefined,
+              videoId: c.videoId,
+              timestamp: c.timestamp,
+            }))
+            .sort((a, b) => a.timestamp - b.timestamp);
 
-        setStudyContents(contentsList);
-        setStudyContentsCache((prev) => ({ ...prev, [topicId]: contentsList }));
-      } else {
-        setStudyContents([]);
-      }
+          setStudyContents(contentsList);
+          setStudyContentsCache((prev) => ({ ...prev, [topicId]: contentsList }));
+          AsyncStorage.setItem(CONTENT_KEY, JSON.stringify(contentsList)).catch(() => {});
+          return;
+        }
+      } catch {}
+
+      // If REST API also failed, show empty
+      setStudyContents([]);
     } catch (error) {
       console.error("Error fetching study contents:", error);
     } finally {

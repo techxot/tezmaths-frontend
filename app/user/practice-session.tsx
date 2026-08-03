@@ -399,9 +399,11 @@ export default function PracticeSession() {
 
   const loadReviveSettings = async () => {
     try {
-      const snapshot = await get(ref(database, 'adSettings'));
-      if (snapshot.exists()) {
-        setMaxRevives(snapshot.val().revivesPerSession ?? 1);
+      // Use REST API (server-cached) — adSettings is part of appConfig
+      const { contentApi } = await import("../../utils/contentApi");
+      const appConfig = await contentApi.getAppConfig();
+      if (appConfig?.adSettings) {
+        setMaxRevives(appConfig.adSettings.revivesPerSession ?? 1);
       }
     } catch (_) { }
   };

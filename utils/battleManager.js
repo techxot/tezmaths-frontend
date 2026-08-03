@@ -8,6 +8,41 @@ import { updateUserStreak } from "./streakManager";
 // Set to true for subscribers to skip ads. Wire up real logic later.
 const IS_SUBSCRIBED = false;
 
+// ─── Blocked rooms memory cache ───────────────────────────────────────────────
+// AsyncStorage reads inside listener callbacks (fired 50+ times per battle) are
+// expensive. Cache the set in memory — only hit AsyncStorage on write.
+let _blockedRoomsCache = null; // null = not loaded yet
+
+async function getBlockedRooms() {
+    if (_blockedRoomsCache !== null) return _blockedRoomsCache;
+    try {
+        const raw = await AsyncStorage.getItem("blockedRooms");
+        _blockedRoomsCache = new Set(raw ? JSON.parse(raw) : []);
+    } catch {
+        _blockedRoomsCache = new Set();
+    }
+    return _blockedRoomsCache;
+}
+
+async function addBlockedRoom(roomId) {
+    const set = await getBlockedRooms();
+    if (set.has(roomId)) return;
+    set.add(roomId);
+    try {
+        await AsyncStorage.setItem("blockedRooms", JSON.stringify([...set]));
+    } catch { /* non-critical */ }
+}
+
+function isRoomBlocked(roomId) {
+    if (_blockedRoomsCache === null) return false; // not loaded yet — non-blocking check
+    return _blockedRoomsCache.has(String(roomId));
+}
+
+function invalidateBlockedRoomsCache() {
+    _blockedRoomsCache = null;
+}
+// ─────────────────────────────────────────────────────────────────────────────
+
 // ==================== CONSTANTS ====================
 const FIXED_POINT_PER_QUESTION = 4;
 const FIXED_NUMBER_OF_QUESTIONS = 25;
@@ -800,20 +835,7 @@ export class BattleManager {
 
             if (!isHost && (playerCount === 3 || playerCount === 4)) {
                 let rid = String(roomId);
-                let blockedRooms = [];
-                try {
-                    blockedRooms = JSON.parse(
-                        (await AsyncStorage.getItem("blockedRooms")) || "[]",
-                    );
-                } catch (e) { }
-
-                if (!blockedRooms.includes(rid)) {
-                    blockedRooms.push(rid);
-                    await AsyncStorage.setItem(
-                        "blockedRooms",
-                        JSON.stringify(blockedRooms),
-                    );
-                }
+                await addBlockedRoom(rid);
 
                 await FB.removePlayer(roomId, userId);
                 await FB.safeRemove(FB.getUserRoomsRef(userId));
@@ -872,16 +894,7 @@ export class BattleManager {
                 await this.resetUserBattleState();
 
                 let rid = String(roomId);
-                let blockedRooms = JSON.parse(
-                    (await AsyncStorage.getItem("blockedRooms")) || "[]",
-                );
-                if (!blockedRooms.includes(rid)) {
-                    blockedRooms.push(rid);
-                    await AsyncStorage.setItem(
-                        "blockedRooms",
-                        JSON.stringify(blockedRooms),
-                    );
-                }
+                await addBlockedRoom(rid);
             } catch (cleanupError) {
                 console.error("Cleanup on error failed:", cleanupError);
             }
@@ -1320,7 +1333,6 @@ export class BattleManager {
                     currentWinner: userId,
                     questionTransition: true,
                     nextQuestionStartTime: now + 1200, // 1.2s delay for instant, smooth transition
-                    lastActivity: now
                 };
                 Object.keys(room.players).forEach((playerId) => {
                     if (playerId !== userId) {
@@ -1503,7 +1515,6 @@ export class BattleManager {
             await FB.updateRoom(roomId, {
                 questionTransition: true,
                 nextQuestionStartTime,
-                lastActivity: FB.serverTime(),
             });
             return nextQuestionStartTime;
         } catch (error) {
@@ -1609,16 +1620,19 @@ export class BattleManager {
 
         const unsubscribe = FB.listenToRoom(roomId, async (roomData) => {
             const roomIdStr = String(roomId);
-            let blockedRooms = [];
-            try {
-                blockedRooms = JSON.parse(
-                    (await AsyncStorage.getItem("blockedRooms")) || "[]",
-                );
-            } catch (e) { }
 
-            if (blockedRooms.includes(roomIdStr)) {
+            // Use memory cache — avoids AsyncStorage read on every room update
+            if (isRoomBlocked(roomIdStr)) {
                 this.removeRoomListener(roomId);
                 return;
+            }
+            // If cache not loaded yet, do a one-time load (only on first callback)
+            if (_blockedRoomsCache === null) {
+                await getBlockedRooms();
+                if (isRoomBlocked(roomIdStr)) {
+                    this.removeRoomListener(roomId);
+                    return;
+                }
             }
 
             if (roomData && roomData.players && roomData.status === "playing") {
@@ -1757,11 +1771,9 @@ export class BattleManager {
                     const battleKeys = keys.filter(
                         (key) =>
                             key.includes("battle") ||
-                            key.includes("room") ||
-                            key.includes("Room") ||
+                            (key.includes("room") && !key.includes("blockedRooms")) ||
                             key.includes("currentBattleId") ||
-                            key.includes("playerData") ||
-                            key.includes("blockedRooms"),
+                            key.includes("playerData"),
                     );
 
                     if (battleKeys.length > 0) {
@@ -2138,3 +2150,4 @@ export class BattleManager {
 }
 
 export const battleManager = new BattleManager();
+export { isRoomBlocked, addBlockedRoom, getBlockedRooms, invalidateBlockedRoomsCache };

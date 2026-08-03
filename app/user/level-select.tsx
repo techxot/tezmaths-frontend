@@ -1,3 +1,4 @@
+import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
@@ -116,7 +117,51 @@ export default function LevelSelect() {
       try {
         const levels = await loadAvailableLevels();
         setAvailableLevels(levels);
-        if (levels.length > 0) {
+
+        // Even without a uid, try to restore guest progress from AsyncStorage.
+        // This handles the case where auth.currentUser is momentarily null during
+        // screen transitions while the anonymous session is still valid on-device.
+        const [guestLevelRaw, guestCompletedRaw] = await Promise.all([
+          AsyncStorage.getItem('guestCurrentLevel'),
+          AsyncStorage.getItem('guestCompletedLevels'),
+        ]);
+
+        console.log('[GUEST-PROGRESS] early-return path — uid=null, guestCurrentLevel:', guestLevelRaw, 'guestCompletedLevels:', guestCompletedRaw);
+        let guestCurrentLevel = levels.length > 0 ? levels[0] : 1;
+        let guestCompletedLevels: number[] = [];
+
+        if (guestCompletedRaw) {
+          try {
+            const raw: Record<string, boolean> = JSON.parse(guestCompletedRaw);
+            Object.entries(raw).forEach(([level, isCompleted]) => {
+              if (isCompleted === true) {
+                const levelNum = parseInt(level, 10);
+                if (levels.includes(levelNum)) {
+                  guestCompletedLevels.push(levelNum);
+                }
+              }
+            });
+          } catch {
+            // malformed JSON — treat as no completed levels
+          }
+        }
+
+        if (guestLevelRaw) {
+          const parsed = parseInt(guestLevelRaw, 10);
+          if (!isNaN(parsed) && levels.includes(parsed)) {
+            guestCurrentLevel = parsed;
+          }
+        }
+
+        if (guestCompletedLevels.length > 0 || guestLevelRaw) {
+          // Guest has prior progress — restore it, capped at the guest level limit
+          const GUEST_LEVEL_LIMIT = 2;
+          if (guestCurrentLevel > GUEST_LEVEL_LIMIT) {
+            guestCurrentLevel = GUEST_LEVEL_LIMIT;
+          }
+          setCompletedLevels(guestCompletedLevels);
+          setCurrentLevel(guestCurrentLevel);
+        } else if (levels.length > 0) {
           setCurrentLevel(levels[0]);
         }
       } catch {
@@ -140,6 +185,56 @@ export default function LevelSelect() {
 
       const cachedUserRaw = await AsyncStorage.getItem("userData");
       const userData = cachedUserRaw ? JSON.parse(cachedUserRaw) : null;
+
+      // For anonymous/guest users, always prefer guest-specific progress keys
+      // over userData (which may exist from quiz-screen caching highScore etc.)
+      // userData.currentLevel is unreliable for guests — only guest keys are authoritative.
+      if (auth.currentUser?.isAnonymous) {
+        const [guestLevelRaw, guestCompletedRaw] = await Promise.all([
+          AsyncStorage.getItem('guestCurrentLevel'),
+          AsyncStorage.getItem('guestCompletedLevels'),
+        ]);
+        console.log('[GUEST-PROGRESS] anonymous user override — guestCurrentLevel:', guestLevelRaw, 'guestCompletedLevels:', guestCompletedRaw);
+        let guestCurrentLevel = levels.length > 0 ? levels[0] : 1;
+        let guestCompletedLevels: number[] = [];
+
+        if (guestCompletedRaw) {
+          try {
+            const raw: Record<string, boolean> = JSON.parse(guestCompletedRaw);
+            Object.entries(raw).forEach(([level, isCompleted]) => {
+              if (isCompleted === true) {
+                const levelNum = parseInt(level, 10);
+                if (levels.includes(levelNum)) {
+                  guestCompletedLevels.push(levelNum);
+                }
+              }
+            });
+          } catch {
+            // malformed JSON — treat as no completed levels
+          }
+        }
+
+        if (guestLevelRaw) {
+          const parsed = parseInt(guestLevelRaw, 10);
+          if (!isNaN(parsed) && levels.includes(parsed)) {
+            guestCurrentLevel = parsed;
+          }
+        }
+
+        // Cap guest currentLevel at the guest limit (level 2).
+        // When a guest completes level 2, quiz-screen writes guestCurrentLevel="3"
+        // but guests cannot play beyond level 2 — clamp it so "Continue" doesn't
+        // show level 3.
+        const GUEST_LEVEL_LIMIT = 2;
+        if (guestCurrentLevel > GUEST_LEVEL_LIMIT) {
+          guestCurrentLevel = GUEST_LEVEL_LIMIT;
+        }
+
+        setCompletedLevels(guestCompletedLevels);
+        setCurrentLevel(guestCurrentLevel);
+        setIsLoading(false);
+        return;
+      }
 
       if (userData) {
         let completedLevelsArray: number[] = [];
@@ -185,8 +280,48 @@ export default function LevelSelect() {
 
         setCurrentLevel(userCurrentLevel);
       } else {
-        if (levels.length > 0) {
-          setCurrentLevel(levels[0]);
+        // userData is null — this is always the case for anonymous/guest users.
+        // Check whether a previous guest session wrote progress keys.
+        if (auth.currentUser?.isAnonymous) {
+          const [guestLevelRaw, guestCompletedRaw] = await Promise.all([
+            AsyncStorage.getItem('guestCurrentLevel'),
+            AsyncStorage.getItem('guestCompletedLevels'),
+          ]);
+
+          let guestCurrentLevel = levels.length > 0 ? levels[0] : 1;
+          let guestCompletedLevels: number[] = [];
+
+          if (guestCompletedRaw) {
+            try {
+              const raw: Record<string, boolean> = JSON.parse(guestCompletedRaw);
+              // Same parsing logic as the userData.completedLevels object branch above
+              Object.entries(raw).forEach(([level, isCompleted]) => {
+                if (isCompleted === true) {
+                  const levelNum = parseInt(level, 10);
+                  if (levels.includes(levelNum)) {
+                    guestCompletedLevels.push(levelNum);
+                  }
+                }
+              });
+            } catch {
+              // malformed JSON — treat as no completed levels
+            }
+          }
+
+          if (guestLevelRaw) {
+            const parsed = parseInt(guestLevelRaw, 10);
+            if (!isNaN(parsed) && levels.includes(parsed)) {
+              guestCurrentLevel = parsed;
+            }
+          }
+
+          setCompletedLevels(guestCompletedLevels);
+          setCurrentLevel(guestCurrentLevel);
+        } else {
+          // Non-guest, no userData cache yet — default to first level
+          if (levels.length > 0) {
+            setCurrentLevel(levels[0]);
+          }
         }
       }
 
@@ -451,7 +586,7 @@ export default function LevelSelect() {
                       }
                     >
                       {isLockedForGuest ? (
-                        <Text className="text-2xl">🔒</Text>
+                        <Ionicons name="lock-closed" size={22} color="#ffffff" />
                       ) : (
                         <Text
                           className={`text-2xl font-bold ${

@@ -22,7 +22,6 @@ export const getUserProgressRef = (userId) => ref(database, `users/${userId}/pro
 export const getUserMetaRef = (userId) => ref(database, `users/${userId}/meta`);
 export const getPlayerRef = (roomId, userId) => ref(database, `rooms/${roomId}/players/${userId}`);
 export const getPresenceRef = (userId) => ref(database, `presence/${userId}`);
-export const getQuizzesRef = () => ref(database, "quizzes");
 export const getRoomsRef = () => ref(database, "rooms");
 export const getUserRoomsRef = (userId, roomId = null) => ref(database, `userRooms/${userId}${roomId ? `/${roomId}` : ''}`);
 export const getMatchmakingRef = (roomId) => ref(database, `matchmaking/${roomId}`);
@@ -321,15 +320,8 @@ export const updatePlayerConnection = async (roomId, userId, connected) => {
 
 // ==================== QUESTION OPERATIONS ====================
 
-/**
- * @deprecated DO NOT USE — downloads the ENTIRE /quizzes node (8.96 MB).
- * Use QuizCacheService.getQuizzesByLevel(level) instead for per-level queries.
- * Kept only for backward compatibility; will be removed in next release.
- */
-export const getQuizzes = async () => {
-    console.warn('[BANDWIDTH WARNING] getQuizzes() downloads ALL 9MB of quizzes. Use getQuizzesByLevel(level) from QuizCacheService instead.');
-    return await safeGet(getQuizzesRef());
-};
+// getQuizzes() REMOVED — was downloading the entire /quizzes node (9MB).
+// Use QuizCacheService.getQuizzesByLevel(level) for per-level queries.
 
 // ==================== ROOM QUESTIONS OPERATIONS ====================
 

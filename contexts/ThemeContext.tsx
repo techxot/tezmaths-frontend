@@ -4,10 +4,9 @@ import React, {
   useCallback,
   useContext,
   useEffect,
-  useRef,
   useState,
 } from "react";
-import { Appearance, AppState, View } from "react-native";
+import { View } from "react-native";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -94,28 +93,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // Sync Appearance API whenever theme changes (after initial load)
-  useEffect(() => {
-    if (isLoaded) {
-      Appearance.setColorScheme(theme);
-    }
-  }, [theme, isLoaded]);
-
-  // Re-apply theme when app resumes from background (Android resets color scheme)
-  const themeRef = useRef(theme);
-  themeRef.current = theme;
-
-  useEffect(() => {
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") {
-        Appearance.setColorScheme(themeRef.current);
-      }
-    });
-
-    return () => {
-      subscription.remove();
-    };
-  }, []);
+  // NOTE: We deliberately do NOT call Appearance.setColorScheme() here.
+  // Writing to Appearance creates a race condition on Android — the OS can
+  // override it when the screen turns off/on or the app comes from background,
+  // causing random dark/light flashes. Our theme is managed entirely in React
+  // state (AsyncStorage → useState) so we don't need to touch the Appearance API.
 
   const toggleTheme = useCallback(() => {
     setTheme((current) => {
@@ -137,7 +119,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         className={theme === "dark" ? "dark flex-1" : "flex-1"}
         style={{ backgroundColor: theme === "dark" ? "#1A1A2E" : "#FFFFFF" }}
       >
-        {children}
+        {isLoaded ? children : null}
       </View>
     </ThemeContext.Provider>
   );

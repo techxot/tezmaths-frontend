@@ -185,7 +185,19 @@ export default function PracticeTimeLevelSelection() {
         // L1: Try UserListenerService in-memory cache first (0 Firebase reads)
         try {
           const UserListenerService = (await import("../../utils/UserListenerService")).default;
-          const userData = UserListenerService.getInstance().getLastData();
+          const service = UserListenerService.getInstance();
+          let userData = service.getLastData();
+          
+          // If cache is empty (first login on new device), wait for the initial fetch to complete
+          if (!userData || Object.keys(userData).length === 0) {
+            // Give UserListenerService up to 3 seconds to complete its initial fetch
+            for (let i = 0; i < 30; i++) {
+              await new Promise(r => setTimeout(r, 100));
+              userData = service.getLastData();
+              if (userData && Object.keys(userData).length > 0) break;
+            }
+          }
+
           if (userData?.practiceProgress?.[topicId]) {
             const progress = userData.practiceProgress[topicId];
             const rawCompleted = progress.completedLevels;

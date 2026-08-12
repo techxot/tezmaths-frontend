@@ -3,6 +3,7 @@ import { initializeApp } from "firebase/app";
 import { initializeAuth, getReactNativePersistence, browserLocalPersistence } from "firebase/auth";
 import { getDatabase,ref, push } from "firebase/database";
 import { getStorage } from "firebase/storage";
+import { initializeFirestore } from "firebase/firestore";
 import { Platform } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
@@ -54,4 +55,7 @@ if (Platform.OS === 'web') {
 const database = getDatabase(app);
 const storage = getStorage(app);
 
-export { auth, database, storage, app };
+// Initialize Firestore with memory cache (React Native doesn't support multi-tab persistence)
+const firestore = initializeFirestore(app, {});
+
+export { auth, database, storage, app, firestore };

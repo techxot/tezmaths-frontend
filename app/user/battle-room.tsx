@@ -349,7 +349,7 @@ export default function BattleRoom() {
                 params: {
                   roomId,
                   isHost,
-                  ...(computerCreated === 'true' ? { battleMode: 'random' } : {}),
+                  ...(computerCreated === 'true' ? { battleMode: 'computer' } : {}),
                 },
               });
             }
@@ -423,7 +423,7 @@ export default function BattleRoom() {
           if (cancelledRef.current || cancelled) return;
 
           const roomName = `Battle-${user.displayName || 'Player'}`;
-          const roomData = await battleManager.createRoom(roomName, 2);
+          const roomData = await battleManager.createRoom(roomName, 2, { forBot: true });
           const createdRoomId = roomData.roomId;
           if (cancelledRef.current || cancelled) { battleManager.leaveRoom(createdRoomId).catch(console.warn); return; }
           matchmakingRoomRef.current = createdRoomId;
@@ -438,7 +438,7 @@ export default function BattleRoom() {
 
           router.replace({
             pathname: '/user/battle-screen',
-            params: { roomId: createdRoomId, isHost: 'true', battleMode: 'random' },
+            params: { roomId: createdRoomId, isHost: 'true', battleMode: 'computer' },
           });
         } catch (err: any) {
           if (cancelledRef.current || cancelled) return;
@@ -503,7 +503,7 @@ export default function BattleRoom() {
 
           if (!foundRoomId) {
             const roomName = `Battle-${user.displayName || 'Player'}`
-            const roomData = await battleManager.createRoom(roomName, 2)
+            const roomData = await battleManager.createRoom(roomName, 2, { forBot: true })
             foundRoomId = roomData.roomId
             foundIsHost = true
           } else if (!foundIsHost) {
@@ -540,7 +540,7 @@ export default function BattleRoom() {
 
             if (!foundRoomId) {
               const roomName = `Battle-${user.displayName || 'Player'}`
-              const roomData = await battleManager.createRoom(roomName, 2)
+              const roomData = await battleManager.createRoom(roomName, 2, { forBot: true })
               foundRoomId = roomData.roomId
               foundIsHost = true
             } else {

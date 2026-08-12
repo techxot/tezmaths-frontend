@@ -20,6 +20,33 @@ let _cachedBattleLimit: number | null = null;
 let _battleLimitFetchTime = 0;
 const BATTLE_LIMIT_CACHE_TTL = 12 * 60 * 60 * 1000; // 12 hours
 
+// OPTIMIZED: Cache daily limit state per user in memory to avoid repeated Firebase reads
+let _dailyLimitCache: { userId: string; data: DailyLimit | null; fetchTime: number } | null = null;
+
+const getDailyLimitCached = async (userId: string): Promise<DailyLimit | null> => {
+  // Serve from memory if fresh (valid for current session, invalidated on write)
+  if (_dailyLimitCache && _dailyLimitCache.userId === userId && _dailyLimitCache.data) {
+    return _dailyLimitCache.data;
+  }
+
+  // Fetch from Firebase
+  const limitRef = ref(database, `users/${userId}/meta/dailyLimits/battle`);
+  const snapshot = await get(limitRef);
+
+  if (!snapshot.exists()) {
+    _dailyLimitCache = { userId, data: null, fetchTime: Date.now() };
+    return null;
+  }
+
+  const data: DailyLimit = snapshot.val();
+  _dailyLimitCache = { userId, data, fetchTime: Date.now() };
+  return data;
+};
+
+const invalidateDailyLimitCache = () => {
+  _dailyLimitCache = null;
+};
+
 const getBattleLimit = async (): Promise<number> => {
   const now = Date.now();
   
@@ -69,15 +96,14 @@ export const canPlayBattle = async (userId: string, limit?: number): Promise<boo
     const isPremium = await checkPremiumStatus(userId);
     if (isPremium) return true;
 
-    const limitRef = ref(database, `users/${userId}/meta/dailyLimits/battle`);
-    const snapshot = await get(limitRef);
+    const dailyLimit = await getDailyLimitCached(userId);
 
-    if (!snapshot.exists()) return true;
-
-    const dailyLimit: DailyLimit = snapshot.val();
+    if (!dailyLimit) return true;
 
     if (isNewDay(dailyLimit.lastReset)) {
+      const limitRef = ref(database, `users/${userId}/meta/dailyLimits/battle`);
       await update(limitRef, { count: 0, lastReset: Date.now() });
+      invalidateDailyLimitCache();
       return true;
     }
 
@@ -92,14 +118,13 @@ export const canPlayBattle = async (userId: string, limit?: number): Promise<boo
 export const incrementBattleCount = async (userId: string): Promise<void> => {
   try {
     const limitRef = ref(database, `users/${userId}/meta/dailyLimits/battle`);
-    const snapshot = await get(limitRef);
+    const dailyLimit = await getDailyLimitCached(userId);
 
-    if (!snapshot.exists()) {
+    if (!dailyLimit) {
       await update(limitRef, { count: 1, lastReset: Date.now() });
+      invalidateDailyLimitCache();
       return;
     }
-
-    const dailyLimit: DailyLimit = snapshot.val();
 
     if (isNewDay(dailyLimit.lastReset)) {
       await update(limitRef, { count: 1, lastReset: Date.now() });
@@ -109,6 +134,7 @@ export const incrementBattleCount = async (userId: string): Promise<void> => {
         lastReset: dailyLimit.lastReset,
       });
     }
+    invalidateDailyLimitCache();
   } catch (error) {
     console.error('Error incrementing battle count:', error);
   }
@@ -119,13 +145,10 @@ export const getRemainingBattles = async (userId: string): Promise<number> => {
     const isPremium = await checkPremiumStatus(userId);
     if (isPremium) return -1;
 
-    const limitRef = ref(database, `users/${userId}/meta/dailyLimits/battle`);
-    const snapshot = await get(limitRef);
+    const dailyLimit = await getDailyLimitCached(userId);
     const limit = await getBattleLimit();
 
-    if (!snapshot.exists()) return limit;
-
-    const dailyLimit: DailyLimit = snapshot.val();
+    if (!dailyLimit) return limit;
 
     if (isNewDay(dailyLimit.lastReset)) return limit;
 
@@ -142,6 +165,7 @@ export const resetDailyLimits = async (userId: string): Promise<void> => {
     await update(limitsRef, {
       battle: { count: 0, lastReset: Date.now() },
     });
+    invalidateDailyLimitCache();
   } catch (error) {
     console.error('Error resetting daily limits:', error);
   }
@@ -158,10 +182,9 @@ export const getBattleStats = async (userId: string, limit?: number): Promise<{
     const isPremium = await checkPremiumStatus(userId);
     const resolvedLimit = limit ?? await getBattleLimit();
 
-    const limitRef = ref(database, `users/${userId}/meta/dailyLimits/battle`);
-    const snapshot = await get(limitRef);
+    const dailyLimit = await getDailyLimitCached(userId);
 
-    if (!snapshot.exists()) {
+    if (!dailyLimit) {
       return {
         todayCount: 0,
         remainingCount: isPremium ? -1 : resolvedLimit,
@@ -170,8 +193,6 @@ export const getBattleStats = async (userId: string, limit?: number): Promise<{
         lastReset: 0,
       };
     }
-
-    const dailyLimit: DailyLimit = snapshot.val();
 
     const todayCount = isNewDay(dailyLimit.lastReset) ? 0 : dailyLimit.count;
     const remainingCount = isPremium ? -1 : Math.max(0, resolvedLimit - todayCount);

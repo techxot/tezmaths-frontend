@@ -816,6 +816,17 @@ export default function PracticeSession() {
           level: currentLevel + 1,
         });
 
+        // Bust AsyncStorage cache so level-selection reads fresh data
+        const user_uid = user.uid;
+        AsyncStorage.removeItem(`userProgress_cache_${user_uid}_${topicId}`).catch(() => {});
+        AsyncStorage.removeItem(`userProgress_cacheTime_${user_uid}_${topicId}`).catch(() => {});
+
+        // Refresh UserListenerService in-memory cache so L1 reads are fresh
+        try {
+          const { default: UserListenerService } = await import("../../utils/UserListenerService");
+          UserListenerService.getInstance().refresh().catch(() => {});
+        } catch {}
+
         if (AUTO_ADVANCE_LEVELS) {
           if (timerRef.current) clearInterval(timerRef.current);
           timerRef.current = null;

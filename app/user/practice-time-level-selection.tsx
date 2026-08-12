@@ -49,7 +49,7 @@ export default function PracticeTimeLevelSelection() {
   const [selectedDuration, setSelectedDuration] = useState(20);
   const [completedLevels, setCompletedLevels] = useState<number[]>([]);
   const [currentLevel, setCurrentLevel] = useState(1);
-  const [maxAvailableLevels, setMaxAvailableLevels] = useState(10);
+  const [maxAvailableLevels, setMaxAvailableLevels] = useState(20);
   const [selectedLevel, setSelectedLevel] = useState(1);
   const [loading, setLoading] = useState(true);
   const [showDurationModal, setShowDurationModal] = useState(false);
@@ -188,10 +188,10 @@ export default function PracticeTimeLevelSelection() {
           const service = UserListenerService.getInstance();
           let userData = service.getLastData();
           
-          // If cache is empty (first login on new device), wait for the initial fetch to complete
+          // If cache is empty (first login on new device), wait briefly for the initial fetch
           if (!userData || Object.keys(userData).length === 0) {
-            // Give UserListenerService up to 3 seconds to complete its initial fetch
-            for (let i = 0; i < 30; i++) {
+            // Wait up to 2 seconds for UserListenerService to complete its initial fetch
+            for (let i = 0; i < 20; i++) {
               await new Promise(r => setTimeout(r, 100));
               userData = service.getLastData();
               if (userData && Object.keys(userData).length > 0) break;
@@ -206,16 +206,18 @@ export default function PracticeTimeLevelSelection() {
               : rawCompleted && typeof rawCompleted === "object"
                 ? (Object.values(rawCompleted) as number[])
                 : [];
-            setCompletedLevels(completedLevelsArray);
-            let nextLevel = 1;
-            for (let level = 1; level <= maxAvailableLevels; level++) {
-              if (!completedLevelsArray.includes(level)) { nextLevel = level; break; }
+            if (completedLevelsArray.length > 0) {
+              setCompletedLevels(completedLevelsArray);
+              let nextLevel = 1;
+              for (let level = 1; level <= maxAvailableLevels; level++) {
+                if (!completedLevelsArray.includes(level)) { nextLevel = level; break; }
+              }
+              if (completedLevelsArray.length >= maxAvailableLevels) nextLevel = maxAvailableLevels;
+              setCurrentLevel(nextLevel);
+              setSelectedLevel(nextLevel);
+              setLoading(false);
+              return;
             }
-            if (completedLevelsArray.length >= maxAvailableLevels) nextLevel = maxAvailableLevels;
-            setCurrentLevel(nextLevel);
-            setSelectedLevel(nextLevel);
-            setLoading(false);
-            return;
           }
         } catch {}
 

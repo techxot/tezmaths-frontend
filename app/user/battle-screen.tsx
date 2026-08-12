@@ -3,7 +3,7 @@ import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { off, onValue, ref } from "firebase/database";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     ActivityIndicator,
     Animated,
@@ -20,10 +20,13 @@ import SoundManager from "../../components/soundManager";
 import { auth, database } from "../../firebase/firebaseConfig";
 import { battleManager, isRoomBlocked } from "../../utils/battleManager";
 import { getRoomQuestions, safeGet } from "../../utils/firebaseService";
+import { subscribeToRoom, getRoomQuestions as getFirestoreRoomQuestions } from "../../utils/firestoreService";
 import LeaveConfirmationModal from "@/components/LeaveConfirmationModal";
 import { adService } from "@/utils/adService";
 import { useAds } from "@/utils/adContext";
 import { useTheme } from "../../contexts/ThemeContext";
+import { useLocalBattle } from "../../hooks/useLocalBattle";
+import { persistResults } from "../../utils/scoreWriter";
 
 // Type definitions
 interface Player {
@@ -214,6 +217,126 @@ export default function BattleScreen() {
         return id;
     }, []);
 
+    // Determine if this is a bot battle (client-side engine) or human battle (Firebase)
+    const opponentUserId = useMemo(() => {
+        if (!roomData?.players || !userId) return undefined;
+        const playerIds = Object.keys(roomData.players);
+        return playerIds.find((id) => id !== userId);
+    }, [roomData?.players, userId]);
+
+    const isBotBattle = useMemo(() => {
+        return paramBattleMode === 'computer' ||
+            (opponentUserId?.startsWith('cpu_') ?? false);
+    }, [paramBattleMode, opponentUserId]);
+
+    // ─── Local Battle Hook (bot battles only) ────────────────────────────────
+    // Call the hook unconditionally (rules of hooks) but only use its output when isBotBattle
+    const hostUsername = (userData as any)?.username || (userData as any)?.name || '';
+    const localBattleConfig = useMemo(() => ({
+        hostPlayer: {
+            name: hostUsername || 'Player',
+            username: hostUsername || 'Player',
+            avatar: userData?.avatar || 0,
+            userId: userId || '',
+            connected: true,
+            isHost: true,
+        },
+    }), [userId, userData, hostUsername]);
+
+    const localBattle = useLocalBattle(
+        isBotBattle && !!userId && !!hostUsername
+            ? { ...localBattleConfig, enabled: true }
+            : { hostPlayer: { name: '', username: '', avatar: 0, userId: '', connected: false, isHost: false }, enabled: false }
+    );
+
+    // ─── Map LocalBattleEngine state to the same variables the UI uses ───────
+    // When isBotBattle is true and the engine has state, override roomData and battleQuestions
+    // so the rendering code works identically for both paths.
+    useEffect(() => {
+        if (!isBotBattle || !localBattle.battleState) return;
+
+        // Map BattleState to the RoomData shape the UI expects
+        const bs = localBattle.battleState;
+
+        // ─── DEBUG: Confirm local engine is driving the UI ───────────────────
+        if (bs.currentQuestion === 0 && !bs.currentWinner) {
+            console.log('🟢 [LocalBattle] Engine active — ZERO Firebase reads during gameplay');
+            console.log(`   Host: ${bs.players[bs.hostId]?.username}, Opponent: ${Object.values(bs.players).find(p => p.isComputer)?.name}`);
+            console.log(`   Questions: ${bs.totalQuestions}, Status: ${bs.status}`);
+        }
+
+        const mappedRoomData: RoomData = {
+            status: bs.status,
+            currentQuestion: bs.currentQuestion,
+            totalQuestions: bs.totalQuestions,
+            questionStartedAt: bs.questionStartedAt,
+            questionTimeLimit: bs.questionTimeLimit,
+            questionTransition: bs.questionTransition,
+            nextQuestionStartTime: bs.nextQuestionStartTime ?? undefined,
+            hostId: bs.hostId,
+            currentLevel: bs.currentLevel,
+            players: bs.players,
+            currentWinner: bs.currentWinner ?? undefined,
+            gameEndReason: bs.gameEndReason ?? undefined,
+            results: bs.results,
+        };
+
+        setRoomData(mappedRoomData);
+
+        // Map current question to battleQuestions array for the UI
+        // The engine holds all questions internally; we expose them via currentQuestion
+        if (localBattle.currentQuestion) {
+            // Build a questions array that always has the current question at the right index
+            // For bot battles we keep a single-source-of-truth from the engine's state
+            setBattleQuestions((prev) => {
+                const arr = [...prev];
+                arr[bs.currentQuestion] = localBattle.currentQuestion!;
+                return arr;
+            });
+        }
+    }, [isBotBattle, localBattle.battleState, localBattle.currentQuestion]);
+
+    // For bot battles, also set serverOffset to 0 (no server time needed)
+    useEffect(() => {
+        if (isBotBattle && serverOffset === null) {
+            setServerOffset(0);
+        }
+    }, [isBotBattle, serverOffset]);
+
+    // ─── Bot Battle End: persist score and navigate to results ────────────────
+    useEffect(() => {
+        if (!isBotBattle) return;
+        if (!localBattle.battleState) return;
+        if (localBattle.battleState.status !== 'finished') return;
+        if (navigationInProgress.current) return;
+
+        navigationInProgress.current = true;
+        setIsLeaving(true);
+        cleanupTimers();
+
+        const bs = localBattle.battleState;
+        const playerArray = bs.results || calculatePlayerScores(bs.players || {});
+        const hostScore = bs.players?.[userId!]?.score || 0;
+
+        // Fire-and-forget: persist the score to Firebase
+        if (userId && hostScore > 0) {
+            persistResults(userId, hostScore).catch((err) =>
+                console.error('[BotBattle] persistResults error:', err)
+            );
+        }
+
+        // Navigate to results in the same format the results screen expects
+        navigateToResultsWithAd({
+            roomId: (roomId as string) || 'bot-battle',
+            players: JSON.stringify(playerArray),
+            totalQuestions: bs.totalQuestions?.toString() || '25',
+            currentUserId: userId!,
+            endReason: bs.gameEndReason || 'game_completed',
+            battleMode: (paramBattleMode as string) || 'computer',
+            isHost: 'true',
+        });
+    }, [isBotBattle, localBattle.battleState?.status]);
+
     useEffect(() => {
         const checkBlockedRoom = async () => {
             const rid = normalizeRoomId(roomId);
@@ -233,14 +356,16 @@ export default function BattleScreen() {
     // One-shot read — serverTimeOffset only needs to be fetched once at mount.
     // Using onValue here was a bug: it leaked because off() received the unsubscribe
     // fn instead of the handler, and fired repeatedly on every reconnect.
+    // Skip for bot battles — no server time needed, we use local timestamps.
     useEffect(() => {
+        if (isBotBattle) return;
         const { get: fbGet } = require("firebase/database");
         fbGet(ref(database, ".info/serverTimeOffset"))
             .then((snapshot: any) => {
                 setServerOffset(snapshot.val() ?? 0);
             })
             .catch(() => { setServerOffset(0); }); // default to 0 on failure so timer still runs
-    }, []);
+    }, [isBotBattle]);
 
     const cleanupTimers = useCallback(() => {
         Object.values(timerManager.current).forEach((timer) => {
@@ -359,6 +484,30 @@ export default function BattleScreen() {
     }, [showAds, safeTimeout]);
 
     const handleTimeExpiry = useCallback(() => {
+        // For bot battles, the LocalBattleEngine handles time expiry internally
+        // via its own timer — just show the "Better Luck" message for UI feedback
+        if (isBotBattle) {
+            if (!roomData?.questionTransition) {
+                setShowBetterLuckMessage(true);
+                setBetterLuckCountdown(1);
+
+                const countdownInterval = setInterval(() => {
+                    setBetterLuckCountdown((prev) => {
+                        if (prev <= 1) {
+                            clearInterval(countdownInterval);
+                            setShowBetterLuckMessage(false);
+                            return 0;
+                        }
+                        return prev - 1;
+                    });
+                }, 1000);
+
+                timerManager.current.transitionTimer = countdownInterval;
+            }
+            return;
+        }
+
+        // Human battle path: host drives the transition via Firebase
         if (roomData?.hostId === userId && !roomData.questionTransition) {
             setShowBetterLuckMessage(true);
             setBetterLuckCountdown(1);
@@ -377,7 +526,7 @@ export default function BattleScreen() {
 
             timerManager.current.transitionTimer = countdownInterval;
         }
-    }, [roomData?.hostId, roomData?.questionTransition, userId, roomId]);
+    }, [roomData?.hostId, roomData?.questionTransition, userId, roomId, isBotBattle]);
 
     useEffect(() => {
         if (roomId !== currentRoomId.current) {
@@ -424,12 +573,21 @@ export default function BattleScreen() {
     }, []);
 
     // Load battle questions from separate roomQuestions node (with fallback)
+    // Skip for bot battles — QuizQuestionProvider sources questions locally
     useEffect(() => {
-        if (!roomId || questionsLoadedRef.current) return;
+        if (!roomId || questionsLoadedRef.current || isBotBattle) return;
 
         const loadBattleQuestions = async () => {
             try {
-                // Try new location first: roomQuestions/{roomId}
+                // Human battles: load from Firestore roomQuestions collection
+                const { questions } = await getFirestoreRoomQuestions(roomId as string);
+                if (questions && questions.length > 0) {
+                    setBattleQuestions(questions);
+                    questionsLoadedRef.current = true;
+                    return;
+                }
+
+                // Fallback for rooms created before migration: RTDB roomQuestions/{roomId}
                 const { data, exists } = await getRoomQuestions(roomId as string);
                 if (exists && data) {
                     setBattleQuestions(Object.values(data));
@@ -437,7 +595,7 @@ export default function BattleScreen() {
                     return;
                 }
 
-                // Fallback for rooms created before migration: rooms/{roomId}/questions
+                // Last fallback: rooms/{roomId}/questions in RTDB
                 const { data: roomQuestionsData } = await safeGet(ref(database, `rooms/${roomId}/questions`));
                 if (roomQuestionsData) {
                     setBattleQuestions(Object.values(roomQuestionsData));
@@ -480,6 +638,8 @@ export default function BattleScreen() {
     }, [roomData?.currentQuestion]);
 
     useEffect(() => {
+        // Skip for bot battles — LocalBattleEngine handles question advancement internally
+        if (isBotBattle) return;
         if (
             roomData?.questionTransition &&
             roomData?.nextQuestionStartTime &&
@@ -499,7 +659,7 @@ export default function BattleScreen() {
 
             return () => clearTimeout(timeoutId);
         }
-    }, [roomData?.questionTransition, roomData?.nextQuestionStartTime, roomData?.hostId, userId, roomId]);
+    }, [roomData?.questionTransition, roomData?.nextQuestionStartTime, roomData?.hostId, userId, roomId, isBotBattle]);
 
     useEffect(() => {
         if (roomData?.questionTransition) {
@@ -518,6 +678,11 @@ export default function BattleScreen() {
 
     useEffect(() => {
         if (!roomId) return;
+        // Skip Firebase listeners for bot battles — LocalBattleEngine drives state instead
+        if (isBotBattle) {
+            console.log('🟢 [LocalBattle] Firebase room listener SKIPPED — using local engine');
+            return;
+        }
 
         // Clean up any previous listener before setting up a new one
         if (roomUnsubscribeRef.current) {
@@ -640,51 +805,85 @@ export default function BattleScreen() {
             };
 
             // Initial full load (one-shot) then switch to sub-path listeners
-            const roomRef = ref(database, `rooms/${roomId}`);
-            let initialLoadDone = false;
+            if (isBotBattle) {
+                // Bot battles: use RTDB listeners (existing approach)
+                const roomRef = ref(database, `rooms/${roomId}`);
+                let initialLoadDone = false;
 
-            const initialUnsub = onValue(roomRef, (snapshot) => {
-                const data = snapshot.val();
-                if (!initialLoadDone) {
-                    initialLoadDone = true;
-                    mergeAndUpdate("", data);
+                const initialUnsub = onValue(roomRef, (snapshot) => {
+                    const data = snapshot.val();
+                    if (!initialLoadDone) {
+                        initialLoadDone = true;
+                        mergeAndUpdate("", data);
 
-                    // Detach full listener, attach lightweight sub-path listeners
-                    setTimeout(() => {
-                        off(roomRef, "value");
+                        // Detach full listener, attach lightweight sub-path listeners
+                        setTimeout(() => {
+                            off(roomRef, "value");
 
-                        // Players — most frequent changes (scores, answers)
-                        const playersRef = ref(database, `${roomPath}/players`);
-                        const playersUnsub = onValue(playersRef, (snap) => {
-                            mergeAndUpdate("players", snap.val());
-                        });
-                        unsubscribes.push(playersUnsub);
-
-                        // Game state fields — change each question round
-                        const stateFields = ["status", "currentQuestion", "questionTransition",
-                            "nextQuestionStartTime", "currentWinner", "currentLevel",
-                            "gameEndReason", "results"];
-                        for (const field of stateFields) {
-                            const fieldRef = ref(database, `${roomPath}/${field}`);
-                            const fieldUnsub = onValue(fieldRef, (snap) => {
-                                mergeAndUpdate(field, snap.val());
+                            // Players — most frequent changes (scores, answers)
+                            const playersRef = ref(database, `${roomPath}/players`);
+                            const playersUnsub = onValue(playersRef, (snap) => {
+                                mergeAndUpdate("players", snap.val());
                             });
-                            unsubscribes.push(fieldUnsub);
+                            unsubscribes.push(playersUnsub);
+
+                            // Game state fields — change each question round
+                            const stateFields = ["status", "currentQuestion", "questionTransition",
+                                "nextQuestionStartTime", "currentWinner", "currentLevel",
+                                "gameEndReason", "results"];
+                            for (const field of stateFields) {
+                                const fieldRef = ref(database, `${roomPath}/${field}`);
+                                const fieldUnsub = onValue(fieldRef, (snap) => {
+                                    mergeAndUpdate(field, snap.val());
+                                });
+                                unsubscribes.push(fieldUnsub);
+                            }
+                        }, 0);
+                    }
+                }, (error) => {
+                    console.error("Database listener error:", error);
+                    setNetworkError(true);
+                    if (!navigationInProgress.current) {
+                        navigationInProgress.current = true;
+                        safeTimeout(async () => {
+                            await clearBattleState();
+                            router.replace("/user/home");
+                        }, 2000);
+                    }
+                });
+                unsubscribes.push(initialUnsub);
+            } else {
+                // Human battles: use Firestore onSnapshot (delivers delta updates)
+                const firestoreUnsub = subscribeToRoom(
+                    roomId as string,
+                    (roomData) => {
+                        if (!roomData) {
+                            // Room deleted or doesn't exist
+                            if (!navigationInProgress.current) {
+                                navigationInProgress.current = true;
+                                unsubscribes.forEach(u => u());
+                                roomUnsubscribeRef.current = null;
+                                cleanupTimers();
+                                router.replace("/user/home");
+                            }
+                            return;
                         }
-                    }, 0);
-                }
-            }, (error) => {
-                console.error("Database listener error:", error);
-                setNetworkError(true);
-                if (!navigationInProgress.current) {
-                    navigationInProgress.current = true;
-                    safeTimeout(async () => {
-                        await clearBattleState();
-                        router.replace("/user/home");
-                    }, 2000);
-                }
-            });
-            unsubscribes.push(initialUnsub);
+                        mergeAndUpdate("", roomData);
+                    },
+                    (error) => {
+                        console.error("Firestore listener error:", error);
+                        setNetworkError(true);
+                        if (!navigationInProgress.current) {
+                            navigationInProgress.current = true;
+                            safeTimeout(async () => {
+                                await clearBattleState();
+                                router.replace("/user/home");
+                            }, 2000);
+                        }
+                    }
+                );
+                unsubscribes.push(firestoreUnsub);
+            }
 
             roomUnsubscribeRef.current = () => {
                 unsubscribes.forEach(u => u());
@@ -697,7 +896,7 @@ export default function BattleScreen() {
                 roomUnsubscribeRef.current = null;
             }
         };
-    }, [roomId, userId]); // Removed isLeaving — it caused stale closure + re-run loop
+    }, [roomId, userId, isBotBattle]); // Removed isLeaving — it caused stale closure + re-run loop
 
     // NOTE: The "finished" status is handled exclusively by the onValue listener above.
     // A separate useEffect watching roomData?.status was removed to prevent race conditions
@@ -733,7 +932,11 @@ export default function BattleScreen() {
             !roomData.questionTransition
         ) {
             cleanupTimers();
-            const startTime = roomData.questionStartedAt;
+            // Handle both epoch ms (number) and Firestore Timestamp objects
+            const rawStartTime = roomData.questionStartedAt as any;
+            const startTime: number = typeof rawStartTime === 'number'
+                ? rawStartTime
+                : (rawStartTime?.toMillis ? rawStartTime.toMillis() : rawStartTime?.seconds ? rawStartTime.seconds * 1000 : Date.now());
             const timeLimit = roomData.questionTimeLimit || 15;
             const updateTimer = () => {
                 const serverNow = Date.now() + serverOffset;
@@ -790,7 +993,8 @@ export default function BattleScreen() {
             navigationInProgress.current = true; // Prevent any new navigation
             cleanupTimers();
 
-            if (roomId && !isLeaving) {
+            // Only run Firebase cleanup for human battles
+            if (roomId && !isLeaving && !isBotBattle) {
                 try {
                     battleManager.removeRoomListener(roomId as string);
                     battleManager
@@ -805,7 +1009,7 @@ export default function BattleScreen() {
 
             clearBattleState().catch(console.error);
         };
-    }, [roomId, cleanupTimers, clearBattleState, isLeaving]);
+    }, [roomId, cleanupTimers, clearBattleState, isLeaving, isBotBattle]);
 
     const confirmLeave = useCallback(async () => {
         if (isLeaving || navigationInProgress.current) {
@@ -819,6 +1023,34 @@ export default function BattleScreen() {
         // Clear all timers immediately
         cleanupTimers();
 
+        // ─── Bot Battle Early Exit ──────────────────────────────────────────
+        if (isBotBattle) {
+            // End the local battle engine, generating results from current state
+            const results = localBattle.endBattle();
+            const hostScore = localBattle.battleState?.players?.[userId!]?.score || 0;
+
+            // Fire-and-forget: persist score for questions completed so far
+            if (userId && hostScore > 0) {
+                persistResults(userId, hostScore).catch((err) =>
+                    console.error('[BotBattle] persistResults on early exit:', err)
+                );
+            }
+
+            const playerArray = results.length > 0 ? results : [];
+
+            navigateToResultsWithAd({
+                roomId: (roomId as string) || 'bot-battle',
+                players: JSON.stringify(playerArray),
+                totalQuestions: (localBattle.battleState?.totalQuestions ?? 25).toString(),
+                currentUserId: userId as string,
+                endReason: 'player_left',
+                battleMode: (paramBattleMode as string) || 'computer',
+                isHost: 'true',
+            });
+            return;
+        }
+
+        // ─── Human Battle Exit (unchanged) ──────────────────────────────────
         try {
             if (roomId) {
                 battleManager.removeRoomListener(roomId as string);
@@ -850,7 +1082,7 @@ export default function BattleScreen() {
             await clearBattleState();
             router.replace("/user/home");
         }
-    }, [isLeaving, roomId, roomData, userId, cleanupTimers, clearBattleState]);
+    }, [isLeaving, roomId, roomData, userId, cleanupTimers, clearBattleState, isBotBattle, localBattle]);
 
     useFocusEffect(
         useCallback(() => {
@@ -873,8 +1105,8 @@ export default function BattleScreen() {
     const handleInputChange = async (text: string) => {
         if (isAnswered || timeLeft <= 0 || isProcessing) return;
         const normalizedAnswer = text.trim().toLowerCase();
-        const currentQuestion = battleQuestions?.[roomData.currentQuestion];
-        const normalizedCorrect = currentQuestion?.correctAnswer?.toLowerCase();
+        const currentQ = battleQuestions?.[roomData.currentQuestion];
+        const normalizedCorrect = currentQ?.correctAnswer?.toLowerCase();
 
         if (normalizedAnswer === normalizedCorrect) {
             handleAnswerSubmit(text);
@@ -887,17 +1119,22 @@ export default function BattleScreen() {
             return;
         }
 
-        const currentQuestion = battleQuestions[roomData.currentQuestion];
-        if (!currentQuestion) return;
+        const currentQ = battleQuestions[roomData.currentQuestion];
+        if (!currentQ) return;
 
         const normalizedAnswer = answer.trim().toLowerCase();
-        const normalizedCorrect = currentQuestion.correctAnswer.toLowerCase();
+        const normalizedCorrect = currentQ.correctAnswer.toLowerCase();
 
         // Immediate feedback for wrong answers
         if (normalizedAnswer !== normalizedCorrect) {
             await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
             setFeedback("❌ Wrong answer, try again");
             setUserAnswer("");
+
+            // For bot battles, still notify the engine of the incorrect answer
+            if (isBotBattle) {
+                localBattle.submitAnswer(normalizedAnswer);
+            }
 
             // Clear feedback after 2 seconds
             safeTimeout(() => setFeedback(""), 2000);
@@ -906,23 +1143,36 @@ export default function BattleScreen() {
 
         setIsProcessing(true);
         try {
-            // Pass roomData and current question to bypass network fetch! Instant submission.
-            const currentQ = battleQuestions[roomData.currentQuestion];
-            const isFirstCorrect = await battleManager.submitAnswer(
-                roomId as string,
-                roomData.currentQuestion,
-                normalizedAnswer,
-                roomData,
-                currentQ
-            );
+            let isFirstCorrect = false;
+
+            if (isBotBattle) {
+                // Bot battle path: submit to LocalBattleEngine (synchronous, in-memory)
+                const result = localBattle.submitAnswer(normalizedAnswer);
+                isFirstCorrect = result.isFirstCorrect;
+                console.log(`🟢 [LocalBattle] Answer submitted locally: "${normalizedAnswer}" → ${result.isCorrect ? 'CORRECT' : 'WRONG'} (no Firebase write)`);
+
+                if (!result.accepted) {
+                    // Question already has a winner — answer rejected
+                    setIsProcessing(false);
+                    return;
+                }
+            } else {
+                // Human battle path: submit to Firebase via BattleManager
+                isFirstCorrect = await battleManager.submitAnswer(
+                    roomId as string,
+                    roomData.currentQuestion,
+                    normalizedAnswer,
+                    roomData,
+                    currentQ
+                );
+            }
+
             await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
 
             // Play appropriate sound
             if (isFirstCorrect) {
                 await SoundManager.playSound("rightAnswerSoundEffect");
             }
-
-            const pointsEarned = isFirstCorrect ? 1 : 0;
 
             setIsAnswered(true);
 
@@ -1070,12 +1320,6 @@ export default function BattleScreen() {
             <View className="flex-1 bg-primary justify-center items-center">
                 <ActivityIndicator size="large" color="white" />
                 <Text className="text-white mt-4">Loading questions...</Text>
-                <TouchableOpacity
-                    className="mt-4 bg-white dark:bg-dark-surface px-4 py-2 rounded"
-                    onPress={() => router.push("/user/home")}
-                >
-                    <Text className="text-primary">Go Home</Text>
-                </TouchableOpacity>
             </View>
         );
     }

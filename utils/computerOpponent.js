@@ -241,4 +241,5 @@ class ComputerOpponent {
     }
 }
 
+export { OPPONENT_NAMES, OPPONENT_AVATARS, COMPUTER_MIN_ANSWER_TIME, COMPUTER_MAX_ANSWER_TIME };
 export default ComputerOpponent;

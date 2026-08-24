@@ -334,14 +334,14 @@ export default function ResultsScreen() {
               result: "tmpfile",
               snapshotContentContainer: false,
             }}
-            style={{ backgroundColor: isDark ? "#1A1A2E" : "white" }}
+            style={{ backgroundColor: isDark ? "#080D14" : "white" }}
           >
             <View
               ref={cardRef}
               collapsable={false}
-              className="bg-custom-gray border-4 border-white dark:border-dark-border p-4 rounded-3xl shadow-xl w-full"
+              className="bg-custom-gray border-4 border-white dark:border-dark-elevated p-4 rounded-3xl shadow-xl w-full"
               style={{
-                backgroundColor: isDark ? "#25253A" : "#f5f5f5",
+                backgroundColor: isDark ? "#111820" : "#f5f5f5",
               }}
             >
               <View className="items-center mb-6">
@@ -379,7 +379,7 @@ export default function ResultsScreen() {
               </Text>
 
               <View className="items-center mb-8 mt-3">
-                <Image source={logo} style={{ height: 30, width: 140 }} />
+                <Image source={logo} style={{ height: 30, width: 140 }} tintColor={isDark ? "#FFFFFF" : undefined} />
 
                 <Text className="text-black dark:text-gray-300 text-center">
                   Sharpen your speed, master your math!
@@ -407,7 +407,7 @@ export default function ResultsScreen() {
           {/* Action Buttons */}
           <View className="flex-row justify-between mt-5 w-full max-w-md gap-1">
             <TouchableOpacity
-              className="py-3 px-4 flex-1 border border-black dark:border-dark-border rounded-full"
+              className="py-3 px-4 flex-1 border border-black dark:border-gray-500 rounded-full"
               onPress={handleRematch}
               disabled={isNavigating}
               activeOpacity={0.7}
@@ -422,7 +422,7 @@ export default function ResultsScreen() {
           {/* Action Buttons */}
           <View className="flex-row justify-between mt-1.5 w-full max-w-md gap-1">
             <TouchableOpacity
-              className="py-3 px-4 flex-1 border border-black dark:border-dark-border rounded-full"
+              className="py-3 px-4 flex-1 border border-black dark:border-gray-500 rounded-full"
               onPress={handleHomeNavigation}
               disabled={isNavigating}
               activeOpacity={0.7}
@@ -438,7 +438,7 @@ export default function ResultsScreen() {
             </TouchableOpacity>
 
             <TouchableOpacity
-              className="py-3 px-4 flex-1 border border-black dark:border-dark-border rounded-full"
+              className="py-3 px-4 flex-1 border border-black dark:border-gray-500 rounded-full"
               onPress={shareImageAndText}
               disabled={isSharing}
               activeOpacity={0.7}

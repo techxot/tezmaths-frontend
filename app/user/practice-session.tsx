@@ -1071,15 +1071,15 @@ export default function PracticeSession() {
       <StatusBar barStyle="light-content" backgroundColor="#1F2937" />
 
       <LinearGradient
-        colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+        colors={isDark ? ["#F0441F", "#FF6A00"] : ["#FF4B1F", "#FF7A00"]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 0 }}
-        style={{ overflow: "hidden", marginTop: 20 }}
+        style={{ overflow: "hidden", marginHorizontal: 4, marginTop: 12, borderRadius: 17, height: 72 }}
       >
-        <View className="px-4 py-4">
+        <View className="px-5 flex-1 justify-center">
           <View className="flex-row justify-between items-center">
             <View className="flex-row items-center gap-2">
-              <View className="bg-primary px-4 py-1.5 rounded-full border-2 border-white">
+              <View className="bg-white/20 px-4 py-1.5 rounded-full border border-white/30">
                 <Text className="text-white font-black text-sm">
                   Level {currentLevel}
                 </Text>
@@ -1087,7 +1087,7 @@ export default function PracticeSession() {
             </View>
 
             <View className="flex-row items-center gap-2">
-              <View className="bg-primary px-3 py-1 rounded-full">
+              <View className="bg-white/20 px-3 py-1 rounded-full">
                 <Text className="text-white text-sm font-black">
                   {sessionQuestionsOffset + currentQuestionIndex} Attempted
                 </Text>
@@ -1147,8 +1147,8 @@ export default function PracticeSession() {
             </View>
           </View>
 
-          <View className="bg-white dark:bg-dark-surface overflow-hidden rounded-2xl border border-black dark:border-dark-border">
-            <Text className="text-2xl font-black bg-light-orange dark:bg-dark-surface px-2 py-6 text-custom-purple dark:text-gray-50 text-center">
+          <View className="bg-surface dark:bg-dark-surface overflow-hidden rounded-2xl border border-border-warm dark:border-dark-border">
+            <Text className="text-2xl font-black bg-surface-warm dark:bg-dark-elevated px-2 py-6 text-text-primary dark:text-dark-text-primary text-center">
               {currentQuestion?.question ?? ""}
             </Text>
             <View className="p-5">

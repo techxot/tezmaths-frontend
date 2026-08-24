@@ -1,5 +1,5 @@
 // app/user/subscription.tsx
-import { FontAwesome5 } from "@expo/vector-icons";
+import { FontAwesome, FontAwesome5, Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
@@ -71,10 +71,10 @@ const BenefitRow = ({ benefit }: { benefit: string }) => {
   const text = isCrossed ? benefit.substring(1).trim() : benefit.trim();
   return (
     <View className="flex-row items-start mb-2">
-      <Text className={`mr-2 text-sm font-bold ${isCrossed ? "text-red-500" : "text-green-600"}`}>
+      <Text className={`mr-2 text-[13px] font-bold ${isCrossed ? "text-red-500" : "text-green-600"}`}>
         {isCrossed ? "✕" : "✓"}
       </Text>
-      <Text className="flex-1 text-gray-700 dark:text-gray-300 text-sm leading-5">{text}</Text>
+      <Text className="flex-1 text-text-secondary dark:text-dark-text-secondary text-[13px] leading-5">{text}</Text>
     </View>
   );
 };
@@ -259,7 +259,7 @@ export default function SubscriptionScreen() {
 
   if (loading) {
     return (
-      <View className="flex-1 justify-center items-center bg-white dark:bg-dark-bg">
+      <View className="flex-1 justify-center items-center bg-background dark:bg-dark-bg">
         <ActivityIndicator size="large" color="#F05A2A" />
         <Text className="text-gray-500 dark:text-gray-400 text-sm mt-4">Loading...</Text>
       </View>
@@ -277,15 +277,16 @@ export default function SubscriptionScreen() {
     ));
 
     return (
-      <View className="flex-1 bg-white dark:bg-dark-bg">
+      <View className="flex-1 bg-background dark:bg-dark-bg">
         <LinearGradient
-          colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+          colors={isDark ? ["#F0441F", "#FF6A00"] : ["#FF4B1F", "#FF7A00"]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 0 }}
-          style={{ overflow: "hidden", marginTop: 20 }}
+          style={{ marginHorizontal: 4, marginTop: 12, borderRadius: 17, overflow: "hidden" }}
+          className="h-[72px]"
         >
-          <View className="px-4 py-8">
-            <Text className="text-white text-3xl font-black text-center">
+          <View className="flex-1 justify-center items-center">
+            <Text className="text-white text-2xl font-black tracking-tight">
               Your Plan
             </Text>
           </View>
@@ -345,7 +346,7 @@ export default function SubscriptionScreen() {
 
   // ─── Plan Cards (Not Premium) ──────────────────────────────────────────────
   return (
-    <View className="flex-1 bg-white dark:bg-dark-bg">
+    <View className="flex-1 bg-background dark:bg-dark-bg">
       {processing && (
         <Modal transparent visible animationType="fade">
           <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center' }}>
@@ -360,13 +361,14 @@ export default function SubscriptionScreen() {
       )}
 
       <LinearGradient
-        colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+        colors={isDark ? ["#F0441F", "#FF6A00"] : ["#FF4B1F", "#FF7A00"]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 0 }}
-        style={{ overflow: "hidden", marginTop: 20 }}
+        style={{ marginHorizontal: 4, marginTop: 12, borderRadius: 17, overflow: "hidden" }}
+        className="h-[72px]"
       >
-        <View className="px-4 py-6">
-          <Text className="text-white text-2xl font-black text-center tracking-wide">
+        <View className="flex-1 justify-center items-center">
+          <Text className="text-white text-2xl font-black tracking-tight">
             Plans & Pricing
           </Text>
         </View>
@@ -375,10 +377,11 @@ export default function SubscriptionScreen() {
       <ScrollView className="flex-1" showsVerticalScrollIndicator={false}>
         <View className="px-5 pt-8 pb-10">
           <View className="items-center mb-8">
-            <Text className="text-custom-purple dark:text-[#B84C8A] text-3xl font-bold text-center mb-2">
-              Choose Your Plan
+            <Text className="text-3xl font-bold text-center mb-2">
+              <Text className="text-custom-purple dark:text-dark-text-primary font-black">Choose Your </Text>
+              <Text className="text-primary">Plan</Text>
             </Text>
-            <Text className="text-gray-400 dark:text-gray-400 text-center italic text-sm leading-5">
+            <Text className="text-text-muted dark:text-dark-text-muted text-center italic text-[12px] leading-5">
               Unlock your true potential and boost{"\n"}your brain power.
             </Text>
           </View>
@@ -386,38 +389,37 @@ export default function SubscriptionScreen() {
           {plans.map((plan) => (
             <View
               key={plan.id}
-              className="rounded-3xl mb-6 overflow-hidden"
-              style={{ backgroundColor: isDark ? "#25253A" : "#FEF4EC", borderWidth: 2, borderColor: isDark ? "#374151" : "#FDBA74" }}
+              className="rounded-2xl mb-6 overflow-hidden border border-border-warm dark:border-dark-border bg-surface dark:bg-dark-surface"
+              style={{ shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: isDark ? 0.3 : 0.08, shadowRadius: 6, elevation: 3 }}
             >
-              <View
-                className="items-center py-5"
-                style={{ borderBottomWidth: 2, borderBottomColor: isDark ? "#374151" : "#FDBA74" }}
-              >
+              <View className="items-center py-5 px-4">
                 {plan.discount > 0 ? (
-                  <>
+                  <View className="items-center">
                     <Text
-                      className="text-lg font-bold text-gray-400 dark:text-gray-500"
+                      className="text-[14px] font-bold text-text-muted dark:text-dark-text-muted"
                       style={{ textDecorationLine: "line-through" }}
                     >
                       ₹{plan.price}/{plan.label}
                     </Text>
-                    <Text className="font-black text-3xl mt-1" style={{ color: "#F05A2A" }}>
-                      ₹{Math.round(plan.price * (1 - plan.discount / 100))}/{plan.label}
-                    </Text>
-                    <View className="bg-green-500 px-4 py-1 rounded-full mt-2">
-                      <Text className="text-white font-bold text-xs">
-                        Save {plan.discount}%
+                    <View className="flex-row items-center mt-1">
+                      <Text className="font-black text-[26px] text-primary">
+                        ₹{Math.round(plan.price * (1 - plan.discount / 100))}/{plan.label}
                       </Text>
+                      <View className="bg-green-500 px-3 py-1 rounded-full ml-3">
+                        <Text className="text-white font-bold text-xs">
+                          Save {plan.discount}%
+                        </Text>
+                      </View>
                     </View>
-                  </>
+                  </View>
                 ) : (
-                  <Text className="font-black text-3xl" style={{ color: "#F05A2A" }}>
+                  <Text className="font-black text-[26px] text-primary">
                     ₹{plan.price}/{plan.label}
                   </Text>
                 )}
               </View>
 
-              <View className="px-6 pt-5 pb-4">
+              <View className="px-6 pt-4 pb-4">
                 {(plan.benefits && plan.benefits.length > 0 ? plan.benefits : BENEFITS[plan.duration] || BENEFITS["default"]).map((b, i) => (
                   <BenefitRow key={i} benefit={b} />
                 ))}
@@ -425,18 +427,32 @@ export default function SubscriptionScreen() {
 
               <View className="px-6 pb-6">
                 <TouchableOpacity
-                  className="py-4 rounded-2xl items-center"
-                  style={{ backgroundColor: "#F05A2A" }}
                   onPress={() => {
                     const finalPrice = plan.discount > 0 ? Math.round(plan.price * (1 - plan.discount / 100)) : plan.price;
                     handleSubscribe(plan.id, plan.duration, finalPrice, plan.label);
                   }}
                   activeOpacity={0.85}
                   disabled={processing}
+                  style={{ shadowColor: isDark ? "#FF6A00" : "#32153F", shadowOpacity: isDark ? 0.12 : 0.10, shadowRadius: isDark ? 5 : 4, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
                 >
-                  <Text className="text-white font-black text-base">
-                    {processingId === plan.id ? "Processing..." : "Subscribe Now"}
-                  </Text>
+                  <LinearGradient
+                    colors={["#FF5A1F", "#FF7200"]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                    style={{ borderRadius: 14, overflow: "hidden", height: 48, opacity: processing ? 0.5 : 1 }}
+                  >
+                    <View className="flex-1 px-5 flex-row items-center justify-between">
+                      <View className="flex-1" />
+                      <Text className="text-white font-bold text-base">
+                        {processingId === plan.id ? "Processing..." : "Subscribe Now"}
+                      </Text>
+                      <View className="flex-1 items-end">
+                        <View className="w-6 h-6 rounded-full bg-surface items-center justify-center">
+                          <Ionicons name="arrow-forward" size={15} color="#FF7A00" />
+                        </View>
+                      </View>
+                    </View>
+                  </LinearGradient>
                 </TouchableOpacity>
               </View>
             </View>

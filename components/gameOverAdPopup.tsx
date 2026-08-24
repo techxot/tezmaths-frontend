@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Modal, View, Text, TouchableOpacity, Alert, ActivityIndicator } from 'react-native';
 import { FontAwesome } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { ref, get } from 'firebase/database';
 import { database } from '../firebase/firebaseConfig';
 import { adService } from '../utils/adService';
@@ -175,7 +176,7 @@ export default function GameOverAdPopup({
 
           {/* Header */}
           <View className="items-center mb-4">
-            <FontAwesome name="gamepad" size={48} color="#F97316" />
+            <FontAwesome name="gamepad" size={48} color="#FF5A1F" />
             <Text className="text-3xl font-black text-gray-800 dark:text-gray-50 mt-3">Game Over!</Text>
             {!hideScore && (
               <Text className="text-xl font-bold text-orange-600 mt-2">
@@ -229,23 +230,29 @@ export default function GameOverAdPopup({
 
           {/* Scorecard button */}
           <TouchableOpacity
-            className="bg-orange-500 py-4 px-6 rounded-2xl"
             onPress={handleSeeScorecard}
-            activeOpacity={0.8}
+            activeOpacity={0.85}
             style={{
-              shadowColor: '#000',
+              shadowColor: isDark ? '#FF6A00' : '#32153F',
               shadowOffset: { width: 0, height: 2 },
-              shadowOpacity: 0.25,
-              shadowRadius: 3.84,
-              elevation: 5,
+              shadowOpacity: isDark ? 0.12 : 0.10,
+              shadowRadius: isDark ? 5 : 4,
+              elevation: 3,
             }}
           >
-            <View className="flex-row items-center justify-center">
-              <FontAwesome name="bar-chart" size={20} color="white" />
-              <Text className="text-white text-center font-bold text-lg ml-2">
-                See Your Scorecard
-              </Text>
-            </View>
+            <LinearGradient
+              colors={['#FF5A1F', '#FF6A00']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={{ borderRadius: 16, overflow: 'hidden', paddingVertical: 16, paddingHorizontal: 24 }}
+            >
+              <View className="flex-row items-center justify-center">
+                <FontAwesome name="bar-chart" size={20} color="white" />
+                <Text className="text-white text-center font-bold text-base ml-2">
+                  See Your Scorecard
+                </Text>
+              </View>
+            </LinearGradient>
           </TouchableOpacity>
 
           <Text className="text-gray-400 dark:text-gray-500 text-xs text-center mt-4">

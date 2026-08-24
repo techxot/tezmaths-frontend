@@ -472,25 +472,26 @@ export default function LevelSelect() {
   // Show loading screen while fetching data
   if (isLoading) {
     return (
-      <SafeAreaView className="flex-1 bg-white dark:bg-dark-bg">
-        <View className="flex-1 bg-white dark:bg-dark-bg">
+      <SafeAreaView className="flex-1 bg-background dark:bg-dark-bg">
+        <View className="flex-1 bg-background dark:bg-dark-bg">
           <LinearGradient
-            colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+            colors={isDark ? ["#F0441F", "#FF6A00"] : ["#FF4B1F", "#FF7A00"]}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 0 }}
-            style={{ overflow: "hidden", marginTop: 20 }}
+            style={{ marginHorizontal: 4, marginTop: 12, borderRadius: 17, overflow: "hidden" }}
+            className="h-[72px]"
           >
-            <View className="px-4 py-4">
-              <View className="flex-row justify-center items-center gap-2">
+            <View className="flex-1 flex-row items-center justify-center px-5">
+              <View className="w-[42px] h-[42px] rounded-full bg-white/15 border border-white/30 items-center justify-center mr-3">
                 <Image
                   source={require("../../assets/icons/quiz.png")}
-                  style={{ width: 24, height: 24 }}
-                  tintColor={isDark ? "#F05A2A" : "#FFFFFF"}
+                  style={{ width: 20, height: 20 }}
+                  tintColor="#FFFFFF"
                 />
-                <Text className="text-white text-3xl font-black">
-                  Daily Speed Challenge
-                </Text>
               </View>
+              <Text className="text-white text-[22px] font-black tracking-tight">
+                Daily Speed Challenge
+              </Text>
             </View>
           </LinearGradient>
 
@@ -503,23 +504,24 @@ export default function LevelSelect() {
   }
 
   return (
-    <SafeAreaView className="flex-1 bg-white dark:bg-dark-bg">
-      <View className="flex-1 bg-white dark:bg-dark-bg">
+    <SafeAreaView className="flex-1 bg-background dark:bg-dark-bg">
+      <View className="flex-1 bg-background dark:bg-dark-bg">
         <LinearGradient
-          colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+          colors={isDark ? ["#F0441F", "#FF6A00"] : ["#FF4B1F", "#FF7A00"]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 0 }}
-          style={{ overflow: "hidden", marginTop: 20 }}
+          style={{ marginHorizontal: 4, marginTop: 12, borderRadius: 17, overflow: "hidden" }}
+          className="h-[72px]"
         >
-          <View className="px-4 py-4">
-            <View className="flex-row justify-center items-center gap-2">
+          <View className="flex-1 flex-row items-center justify-center px-5">
+            <View className="w-[42px] h-[42px] rounded-full bg-white/15 border border-white/30 items-center justify-center mr-3">
               <Image
                 source={require("../../assets/icons/quiz.png")}
-                style={{ width: 24, height: 24 }}
-                tintColor={isDark ? "#F05A2A" : "#FFFFFF"}
+                style={{ width: 20, height: 20 }}
+                tintColor="#FFFFFF"
               />
-              <Text className="text-white text-3xl font-black">Daily Speed Challenge</Text>
             </View>
+            <Text className="text-white text-[22px] font-black tracking-tight">Daily Speed Challenge</Text>
           </View>
         </LinearGradient>
         <ScrollView className="flex-1" showsVerticalScrollIndicator={false}>

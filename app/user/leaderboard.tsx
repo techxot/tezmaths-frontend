@@ -1,4 +1,6 @@
 // app/user/leaderboard.tsx
+import { DataManager } from "@/utils/DataManager";
+import { API_URL } from "@/utils/apiConfig";
 import { FontAwesome } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import React, { useCallback, useEffect, useState } from "react";
@@ -10,10 +12,8 @@ import {
   Text,
   View,
 } from "react-native";
-import { auth } from "../../firebase/firebaseConfig";
-import { DataManager } from "@/utils/DataManager";
-import { API_URL } from "@/utils/apiConfig";
 import { useTheme } from "../../contexts/ThemeContext";
+import { auth } from "../../firebase/firebaseConfig";
 import { useGuestMode } from "../../utils/GuestModeContext";
 
 interface LeaderboardUser {
@@ -70,6 +70,9 @@ const FEEDBACK_MESSAGES = [
 
 const formatTime = (milliseconds: number): string => {
   if (!milliseconds || milliseconds <= 0) return "—";
+  // Valid quiz durations are max 2 hours (7,200,000 ms).
+  // Legacy data stored Unix timestamps (~1.7 billion ms) — treat anything > 2h as invalid.
+  if (milliseconds > 7200000) return "—";
   const totalSeconds = Math.floor(milliseconds / 1000);
   const hours = Math.floor(totalSeconds / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
@@ -228,18 +231,18 @@ export default function LeaderboardScreen() {
 
     return (
       <View className="mx-4 my-4">
-        <View className="bg-light-orange dark:bg-dark-surface rounded-xl p-4 border border-primary/30 dark:border-dark-border">
-          <View className="bg-white dark:bg-dark-bg rounded-lg p-3 mb-3">
-            <Text className="text-gray-700 dark:text-gray-300 text-sm leading-5 italic">
+        <View className="bg-surface-alt dark:bg-dark-elevated rounded-xl p-4 border border-border-warm dark:border-dark-border">
+          <View className="bg-background dark:bg-dark-bg rounded-lg p-3 mb-3">
+            <Text className="text-text-secondary dark:text-dark-text-secondary text-sm leading-5 italic">
               "{currentFeedback.message}"
             </Text>
           </View>
           <View className="flex-row items-center justify-between">
             <View className="flex-row items-center">
-              <View className="bg-primary/10 rounded-full w-8 h-8 items-center justify-center mr-2">
-                <FontAwesome name="user" size={14} color="#FF6B35" />
+              <View className="bg-[#F4F4F5] dark:bg-[#151D27] rounded-full w-8 h-8 items-center justify-center mr-2">
+                <FontAwesome name="user" size={14} color={isDark ? "#D8B4FE" : "#4B155F"} />
               </View>
-              <Text className="text-sm font-bold text-gray-800 dark:text-gray-100">
+              <Text className="text-sm font-bold text-text-primary dark:text-dark-text-primary">
                 {currentFeedback.name}
               </Text>
             </View>
@@ -267,77 +270,88 @@ export default function LeaderboardScreen() {
 
     const getMedalIcon = (rank: number) => {
       switch (rank) {
-        case 1: return <FontAwesome name="trophy" size={20} color="#FFD700" />;
-        case 2: return <FontAwesome name="trophy" size={18} color="#C0C0C0" />;
-        case 3: return <FontAwesome name="trophy" size={16} color="#CD7F32" />;
-        default: return null;
+        case 1:
+          return <FontAwesome name="trophy" size={21} color="#FFD21F" />;
+        case 2:
+          return <FontAwesome name="trophy" size={20} color="#D4D7DC" />;
+        case 3:
+          return <FontAwesome name="trophy" size={19} color="#D9792B" />;
+        default:
+          return <FontAwesome name="trophy" size={18} color="#FF9B67" />;
       }
     };
 
     return (
       <>
         {showSeparator && (
-          <View className="mx-4 my-3 flex-row items-center">
-            <View className="flex-1 h-px bg-gray-300 dark:bg-dark-border" />
-            <Text className="mx-3 text-gray-500 dark:text-gray-400 text-sm font-medium">Your Rank</Text>
-            <View className="flex-1 h-px bg-gray-300 dark:bg-dark-border" />
+          <View className="mx-[22px] my-[13px] flex-row items-center">
+            <View className="flex-1 h-px bg-border-warm dark:bg-dark-divider" />
+            <Text className="mx-3 text-text-muted dark:text-dark-text-muted text-[13px] font-bold">
+              Your Rank
+            </Text>
+            <View className="flex-1 h-px bg-border-warm dark:bg-dark-divider" />
           </View>
         )}
 
-        <View className={`flex-row items-center p-4 mb-0 mx-0 ${isCurrentUser ? "bg-primary/10 border-l-4 border-primary" : ""
+        <View
+          className={`min-h-[88px] flex-row items-center px-[16px] py-[12px] border-b ${
+            isCurrentUser
+              ? "bg-primary/5 dark:bg-primary/10 border-l-4 border-l-primary"
+              : "bg-surface dark:bg-dark-bg"
+          } border-border-warm dark:border-dark-divider`}
+        >
+          <View className={`w-[38px] h-[38px] rounded-[12px] justify-center items-center mr-[12px] shadow-md ${
+            isCurrentUser ? "bg-[#FF5A1F]" : "bg-[#F4F4F5] dark:bg-[#151D27]"
           }`}>
-          <View className={`min-w-12 w-fit h-8 rounded-full justify-center items-center mr-4 ${isCurrentUser ? "bg-primary border-2 border-primary" : "bg-primary"
-            }`}>
-            <Text className="text-white text font-black">{item.rank}</Text>
+            <Text className={`text-xl font-bold ${isCurrentUser ? "text-white" : "text-[#4B155F] dark:text-[#D8B4FE]"}`}>{item.rank}</Text>
           </View>
 
-          <View className="flex-1">
-            <View className="flex-row items-center mb-1">
-              <FontAwesome
-                name={isCurrentUser ? "user" : "user-circle"}
-                size={16}
-                color={isCurrentUser ? "#FF6B35" : isDark ? "#D1D5DB" : "#6B7280"}
-                className="mr-2"
-              />
-              <Text className={`text-base font-semibold ${isCurrentUser ? "text-primary" : "text-black dark:text-gray-50"
-                }`}>
-                {isCurrentUser ? `${item.fullName} (You)` : item.fullName}
+          <View className="w-[38px] h-[38px] rounded-full bg-surface-alt dark:bg-dark-elevated justify-center items-center mr-[12px]">
+            <FontAwesome
+              name="user"
+              size={18}
+              color={isDark ? "#F0F2F4" : "#7A818C"}
+            />
+          </View>
+
+          <View className="flex-1 min-w-0">
+            <Text
+              numberOfLines={1}
+              className={`text-xl leading-[20px] font-semibold tracking-tight mb-[2px] ${
+                isCurrentUser
+                  ? "text-primary"
+                  : "text-text-primary dark:text-dark-text-primary"
+              }`}
+            >
+              {isCurrentUser ? `${item.fullName} (You)` : item.fullName}
+            </Text>
+
+            <View className="flex-row items-center mt-0.5">
+              <FontAwesome name="star" size={12} color="#F5B400" />
+              <Text className="text-base ml-[5px] font-normal text-text-secondary dark:text-dark-text-secondary">
+                {item.highScore % 1 !== 0
+                  ? Math.round(item.highScore * 10) / 10
+                  : item.highScore || 0}{" "}
+                pts
               </Text>
             </View>
-            <View className="flex-col">
-              <View className="flex-row items-center">
-                <FontAwesome
-                  name="star"
-                  size={14}
-                  color={isCurrentUser ? "#FF6B35" : "#F59E0B"}
-                  className="mr-1"
-                />
-                <Text className={`text-sm ${isCurrentUser ? "text-primary font-semibold" : "text-gray-600 dark:text-gray-300"}`}>
-                  {item.highScore % 1 !== 0
-                    ? (Math.round(item.highScore * 10) / 10)
-                    : (item.highScore || 0)}{" "}
-                  pts
-                </Text>
-              </View>
+
+            {item.highScoreTime > 0 && item.highScoreTime <= 7200000 && (
               <View className="flex-row items-center mt-0.5">
                 <FontAwesome
                   name="clock-o"
                   size={12}
-                  color={isCurrentUser ? "#FF6B35" : isDark ? "#9CA3AF" : "#9CA3AF"}
-                  className="mr-1"
+                  color={isDark ? "#D5D8DC" : "#777D85"}
                 />
-                <Text className={`text-xs ${isCurrentUser ? "text-primary" : "text-gray-400 dark:text-gray-400"}`}>
+                <Text className="text-sm leading-[16px] ml-[5px] font-normal text-text-muted dark:text-dark-text-muted">
                   {formatTime(item.highScoreTime)}
                 </Text>
               </View>
-            </View>
+            )}
           </View>
 
-          <View className="ml-2">
+          <View className="w-[40px] h-[40px] rounded-full border border-border-warm dark:border-dark-border bg-surface dark:bg-dark-bg justify-center items-center ml-2 shadow-sm">
             {getMedalIcon(item.rank)}
-            {isCurrentUser && !getMedalIcon(item.rank) && (
-              <FontAwesome name="star" size={16} color="#FF6B35" />
-            )}
           </View>
         </View>
 
@@ -348,20 +362,23 @@ export default function LeaderboardScreen() {
 
   const renderHeader = () => (
     <LinearGradient
-      colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+      colors={isDark ? ["#F0441F", "#FF6A00"] : ["#FF4B1F", "#FF7A00"]}
       start={{ x: 0, y: 0 }}
       end={{ x: 1, y: 0 }}
-      style={{ overflow: "hidden", marginTop: 20 }}
+      style={{ overflow: "hidden", marginTop: 16, marginHorizontal: 4, borderRadius: 17 }}
+      className="h-[72px] shadow-lg"
     >
-      <View className="px-4 py-4">
-        <View className="flex-row justify-center items-center gap-2">
+      <View className="flex-1 px-5 flex-row justify-center items-center">
+        <View className="w-[46px] h-[46px] rounded-full bg-white/15 border border-white/30 justify-center items-center mr-3">
           <Image
             source={require("../../assets/icons/leaderboard.png")}
-            style={{ width: 24, height: 24 }}
-            tintColor={isDark ? "#F05A2A" : "#FFFFFF"}
+            style={{ width: 30, height: 30 }}
+            tintColor="#FFFFFF"
           />
-          <Text className="text-white text-3xl font-black">Leaderboard</Text>
         </View>
+        <Text className="text-white text-2xl leading-[32px] font-black tracking-tight">
+          Leaderboard
+        </Text>
       </View>
     </LinearGradient>
   );
@@ -379,7 +396,7 @@ export default function LeaderboardScreen() {
   );
 
   return (
-    <View className="flex-1 bg-white dark:bg-dark-bg">
+    <View className="flex-1 bg-background dark:bg-dark-bg">
       {loading ? (
         <View className="flex-1 justify-center items-center">
           <ActivityIndicator size="large" color="#F05A2A" />
@@ -389,7 +406,7 @@ export default function LeaderboardScreen() {
         <View className="flex-1">
           {renderHeader()}
           <View className="p-4 flex-1">
-            <View className="flex-1 py-4 border border-black dark:border-dark-border rounded-2xl">
+            <View className="flex-1 border border-border-warm dark:border-dark-border rounded-[21px] bg-surface dark:bg-dark-bg overflow-hidden shadow-lg">
               {quizMasters.length > 0 ? (
                 <FlatList
                   data={quizMasters}
@@ -401,17 +418,17 @@ export default function LeaderboardScreen() {
                       onRefresh={onRefresh}
                       tintColor="#F97316"
                       colors={["#F97316"]}
-                      progressBackgroundColor={isDark ? "#25253A" : "#ffffff"}
+                      progressBackgroundColor={isDark ? "#111820" : "#ffffff"}
                     />
                   }
                   ListHeaderComponent={() => (
-                    <View className="flex flex-row items-center gap-1 justify-center pb-4 border-b border-black dark:border-dark-border mb-4">
+                    <View className="h-[72px] px-[16px] py-[14px] flex-row items-center justify-center border-b border-border-warm dark:border-dark-divider relative">
                       <Image
                         source={require("../../assets/icons/ribbon-badge.png")}
                         style={{ width: 28, height: 28 }}
-                        tintColor={"#FF6B35"}
+                        tintColor={"#FF5A16"}
                       />
-                      <Text className="font-black text-center text-3xl text-custom-purple dark:text-[#B84C8A]">
+                      <Text className="font-black text-center text-3xl leading-[28px] tracking-tight ml-2 text-custom-purple dark:text-dark-text-primary">
                         Top Quiz Masters
                       </Text>
                     </View>
@@ -421,13 +438,13 @@ export default function LeaderboardScreen() {
                 />
               ) : (
                 <View className="flex-1">
-                  <View className="flex flex-row items-center gap-1 justify-center pb-4 border-b border-black dark:border-dark-border mb-4">
+                  <View className="h-[72px] px-[16px] py-[14px] flex-row items-center justify-center border-b border-border-warm dark:border-dark-divider relative">
                     <Image
                       source={require("../../assets/icons/ribbon-badge.png")}
                       style={{ width: 28, height: 28 }}
-                      tintColor={"#FF6B35"}
+                      tintColor={"#FF5A16"}
                     />
-                    <Text className="font-black text-center text-3xl text-custom-purple dark:text-[#B84C8A]">
+                    <Text className="font-black text-center text-3xl leading-[28px] tracking-tight ml-2 text-custom-purple dark:text-dark-text-primary">
                       Top Quiz Masters
                     </Text>
                   </View>

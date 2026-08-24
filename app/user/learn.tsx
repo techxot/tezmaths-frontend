@@ -564,7 +564,7 @@ export default function LearnScreen() {
         {/* Title row */}
         <View className="flex-row items-center mb-2">
           <Text
-            className={`flex-1 text-xl font-black text-center ${isLocked ? "text-gray-500 dark:text-gray-400" : "text-custom-purple dark:text-gray-50"
+            className={`flex-1 text-xl font-black text-center ${isLocked ? "text-gray-500 dark:text-gray-400" : "text-text-primary dark:text-dark-text-primary"
               }`}
           >
             {item.name}
@@ -667,7 +667,7 @@ export default function LearnScreen() {
     if ("type" in item && item.type === "ad") {
       if (!showAds) return null;
       return (
-        <View className="items-center py-2 mx-4 mb-4">
+        <View style={{ alignItems: "center", overflow: "hidden", width: "100%" }} className="py-2 mx-4 mb-4">
           <BannerAd
             unitId={BANNER_AD_UNIT_ID!}
             size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
@@ -760,7 +760,7 @@ export default function LearnScreen() {
     if (item.type === "ad") {
       if (!showAds) return null;
       return (
-        <View className="items-center py-3 px-2 mb-2">
+        <View style={{ alignItems: "center", overflow: "hidden", width: "100%" }} className="py-3 px-2 mb-2">
           <BannerAd
             unitId={BANNER_AD_UNIT_ID!}
             size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
@@ -814,8 +814,8 @@ export default function LearnScreen() {
                         paddingHorizontal: 12,
                         paddingVertical: 10,
                         backgroundColor: rowIndex === 0
-                          ? (isDark ? "#25253A" : "#FFF3E8")
-                          : (isDark ? "#1A1A2E" : "#FFFFFF"),
+                          ? (isDark ? "#151D27" : "#FFF3E8")
+                          : (isDark ? "#111820" : "#FFFFFF"),
                         borderRightWidth: cellIndex < row.length - 1 ? 1 : 0,
                         borderBottomWidth: rowIndex < item.data.length - 1 ? 1 : 0,
                         borderColor: isDark ? "#374151" : "#D1D5DB",
@@ -887,31 +887,32 @@ export default function LearnScreen() {
 
   // Render
   return (
-    <View className="flex-1 bg-white dark:bg-dark-bg">
+    <View className="flex-1 bg-background dark:bg-dark-bg">
 
       {/* Header */}
       <LinearGradient
-        colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+        colors={isDark ? ["#F0441F", "#FF6A00"] : ["#FF4B1F", "#FF7A00"]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 0 }}
-        style={{ overflow: "hidden", marginTop: 20 }}
+        style={{ marginHorizontal: 4, marginTop: 12, borderRadius: 17, overflow: "hidden" }}
+        className="h-[72px]"
       >
-        <View className="px-4 py-4">
-          <View className="flex-row justify-center items-center gap-2">
+        <View className="flex-1 flex-row items-center justify-center px-5">
+          <View className="w-[42px] h-[42px] rounded-full bg-white/15 border border-white/30 items-center justify-center mr-3">
             <Image
               source={require("../../assets/icons/learn.png")}
-              style={{ width: 24, height: 24 }}
-              tintColor={isDark ? "#F05A2A" : "#FFFFFF"}
+              style={{ width: 20, height: 20 }}
+              tintColor="#FFFFFF"
             />
-            <Text className="text-white text-3xl font-black">Learning</Text>
-            {userHasPremium && (
-              <View className="bg-yellow-500 px-2 py-1 rounded-full ml-2">
-                <Text className="text-white text-xs font-bold">
-                  {userHasVideoAccess ? "YEARLY" : "MONTHLY"}
-                </Text>
-              </View>
-            )}
           </View>
+          <Text className="text-white text-[22px] font-black tracking-tight">Learning</Text>
+          {userHasPremium && (
+            <View className="bg-yellow-500 px-2 py-1 rounded-full ml-2">
+              <Text className="text-white text-[10px] font-bold">
+                {userHasVideoAccess ? "YEARLY" : "MONTHLY"}
+              </Text>
+            </View>
+          )}
         </View>
       </LinearGradient>
 
@@ -1022,11 +1023,11 @@ export default function LearnScreen() {
             ListHeaderComponent={
               <View className="items-center mb-8 px-4">
                 <View style={{ flexDirection: 'row', alignItems: 'center', width: '100%' }}>
-                  <View style={{ flex: 1, height: 2, backgroundColor: isDark ? '#374151' : 'black' }} />
-                  <Text className="text-white bg-orange-500 rounded-2xl px-4 py-2 text-lg font-bold text-center mx-3">
+                  <View style={{ flex: 1, height: 2, backgroundColor: "#FF5A1F" }} />
+                  <Text className="text-white bg-primary rounded-full px-5 py-2 text-lg font-bold text-center mx-3">
                     Choose Topic
                   </Text>
-                  <View style={{ flex: 1, height: 2, backgroundColor: isDark ? '#374151' : 'black' }} />
+                  <View style={{ flex: 1, height: 2, backgroundColor: "#FF5A1F" }} />
                 </View>
               </View>
             }
@@ -1040,16 +1041,16 @@ export default function LearnScreen() {
         presentationStyle="fullScreen"
         onRequestClose={handleCloseModal}
       >
-        <View className="flex-1 bg-white dark:bg-dark-bg" style={{ paddingTop: Platform.OS === "ios" ? 50 : 28 }}>
+        <View className="flex-1 bg-background dark:bg-dark-bg" style={{ paddingTop: Platform.OS === "ios" ? 50 : 28 }}>
 
           {/* Modal Header */}
           <LinearGradient
-            colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+            colors={isDark ? ["#F0441F", "#FF6A00"] : ["#FF4B1F", "#FF7A00"]}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 0 }}
-            style={{ overflow: "hidden" }}
+            style={{ overflow: "hidden", marginHorizontal: 4, marginTop: 4, borderRadius: 17, height: 72 }}
           >
-            <View className="px-4 py-4 flex-row items-center">
+            <View className="px-4 flex-1 flex-row items-center">
               <TouchableOpacity
                 onPress={handleCloseModal}
                 className="w-10 h-10 items-center justify-center rounded-full bg-white/20"
@@ -1059,7 +1060,7 @@ export default function LearnScreen() {
 
               <View className="flex-1 mx-3">
                 <Text
-                  className="text-white text-xl font-black text-center"
+                  className="text-white text-xl font-black tracking-tight text-center"
                   numberOfLines={1}
                 >
                   {selectedTopicData?.icon}{"  "}{selectedTopicData?.name}

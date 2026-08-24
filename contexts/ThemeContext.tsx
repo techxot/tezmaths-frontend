@@ -6,7 +6,7 @@ import React, {
   useEffect,
   useState,
 } from "react";
-import { View } from "react-native";
+import { Appearance, View } from "react-native";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -65,9 +65,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         if (mounted) {
           if (isValidTheme(stored)) {
             setTheme(stored);
+            Appearance.setColorScheme(stored);
           } else {
             // Invalid or missing value — default to light and overwrite
             setTheme(DEFAULT_THEME);
+            Appearance.setColorScheme(DEFAULT_THEME);
             if (stored !== null) {
               // Sanitize invalid stored value
               persistTheme(DEFAULT_THEME);
@@ -78,6 +80,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         // Read failure — default to light
         if (mounted) {
           setTheme(DEFAULT_THEME);
+          Appearance.setColorScheme(DEFAULT_THEME);
         }
       } finally {
         if (mounted) {
@@ -93,19 +96,19 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // NOTE: We deliberately do NOT call Appearance.setColorScheme() here.
-  // Writing to Appearance creates a race condition on Android — the OS can
-  // override it when the screen turns off/on or the app comes from background,
-  // causing random dark/light flashes. Our theme is managed entirely in React
-  // state (AsyncStorage → useState) so we don't need to touch the Appearance API.
+  // NOTE: We call Appearance.setColorScheme() FIRST so NativeWind v4 starts
+  // processing dark: utilities immediately. The React state update follows,
+  // and AsyncStorage persistence is deferred to avoid blocking the UI thread.
 
   const toggleTheme = useCallback(() => {
-    setTheme((current) => {
-      const next: Theme = current === "dark" ? "light" : "dark";
-      persistTheme(next);
-      return next;
-    });
-  }, []);
+    const next: Theme = theme === "dark" ? "light" : "dark";
+    // 1. Tell NativeWind immediately (triggers native-side color scheme change)
+    Appearance.setColorScheme(next);
+    // 2. Update React state (triggers re-render with new isDark value)
+    setTheme(next);
+    // 3. Persist in background — non-blocking
+    persistTheme(next);
+  }, [theme]);
 
   const value: ThemeContextValue = {
     theme,
@@ -117,7 +120,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     <ThemeContext.Provider value={value}>
       <View
         className={theme === "dark" ? "dark flex-1" : "flex-1"}
-        style={{ backgroundColor: theme === "dark" ? "#1A1A2E" : "#FFFFFF" }}
+        style={{ backgroundColor: theme === "dark" ? "#080D14" : "#FFFFFF" }}
       >
         {isLoaded ? children : null}
       </View>

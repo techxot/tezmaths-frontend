@@ -469,7 +469,7 @@ ${shareConfig.hashtags}`;
       <View className="flex-1 bg-white dark:bg-dark-bg justify-center items-center px-8">
         {/* Gradient header to keep visual consistency */}
         <LinearGradient
-          colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+          colors={isDark ? ["#F0441F", "#FF6A00"] : ["#F05A2A", "#E04010"]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 0 }}
           style={{ position: "absolute", top: 0, left: 0, right: 0, overflow: "hidden" }}
@@ -518,30 +518,27 @@ ${shareConfig.hashtags}`;
   // ─── Render ────────────────────────────────────────────────────────────────
 
   return (
-    <View className="flex-1 bg-white dark:bg-dark-bg">
+    <View className="flex-1 bg-background dark:bg-dark-bg">
 
       {/* ── Gradient Header — "My Profile" ─────────────────────────────── */}
       <LinearGradient
-        colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+        colors={isDark ? ["#F0441F", "#FF6A00"] : ["#FF4B1F", "#FF7A00"]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 0 }}
-        style={{ overflow: "hidden" }}
+        style={{ overflow: "hidden", marginHorizontal: 4, marginTop: 12, borderRadius: 17 }}
+        className="h-[72px]"
       >
-        <View className="px-4 py-4">
-          <View className="flex-row items-center gap-2">
+        <View className="flex-1 flex-row items-center px-5">
+          <View className="w-[42px] h-[42px] rounded-full bg-white/15 border border-white/30 items-center justify-center mr-3">
             <Image
               source={require("../../assets/icons/profile.png")}
-              style={{ width: 22, height: 22 }}
-              tintColor={isDark ? "#F05A2A" : "#FFFFFF"}
+              style={{ width: 20, height: 20 }}
+              tintColor="#FFFFFF"
             />
-            <View>
-              <Text className={`text-2xl font-black ${isDark ? "text-primary" : "text-white"}`}>
-                My Profile
-              </Text>
-              <Text className={`text-xs ${isDark ? "text-gray-400" : "text-white/80"}`}>
-                Manage your account and track your progress
-              </Text>
-            </View>
+          </View>
+          <View>
+            <Text className="text-white text-[22px] font-black tracking-tight">My Profile</Text>
+            <Text className="text-white/80 text-[11px]">Manage your account and track your progress</Text>
           </View>
         </View>
       </LinearGradient>
@@ -549,17 +546,17 @@ ${shareConfig.hashtags}`;
       <ScrollView
         className="flex-1 bg-white dark:bg-dark-bg"
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor="#F97316" colors={["#F97316"]} progressBackgroundColor={isDark ? "#25253A" : "#ffffff"} />
+          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor="#F97316" colors={["#F97316"]} progressBackgroundColor={isDark ? "#111820" : "#ffffff"} />
         }
       >
         <View className="px-4 pt-3 pb-6 flex flex-col gap-3">
 
           {/* ── Profile Card ─────────────────────────────────────────────── */}
-          <View className="bg-white dark:bg-dark-surface border border-primary rounded-2xl p-4">
+          <View className="bg-white dark:bg-dark-surface border border-border-warm dark:border-dark-border rounded-2xl p-4">
             <View className="flex-row items-center gap-3">
               {/* Avatar with camera overlay */}
               <View style={{ position: "relative" }}>
-                <View className="w-20 h-20 rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden border-2 border-primary">
+                <View className="w-20 h-20 rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden border-2 border-[#F4D8CB] dark:border-dark-border">
                   <Image
                     source={getAvatarSource()}
                     style={{ width: "100%", height: "100%" }}
@@ -587,7 +584,7 @@ ${shareConfig.hashtags}`;
               {/* Name + username + logout */}
               <View className="flex-1">
                 <View className="flex-row items-center gap-2">
-                  <Text className="text-xl font-black text-custom-purple dark:text-gray-50">{userData.fullName}</Text>
+                  <Text className="text-xl font-black text-text-primary dark:text-dark-text-primary">{userData.fullName}</Text>
                   <TouchableOpacity onPress={handleEditProfile}>
                     <Image
                       source={require("../../assets/icons/edit-profile.png")}
@@ -608,51 +605,51 @@ ${shareConfig.hashtags}`;
               {/* Arrow button */}
               <TouchableOpacity
                 onPress={handleEditProfile}
-                className="w-9 h-9 rounded-full bg-orange-50 dark:bg-dark-bg items-center justify-center"
+                className="w-9 h-9 rounded-full bg-primary items-center justify-center"
               >
-                <Text className="text-gray-500 dark:text-gray-300 text-base">›</Text>
+                <Text className="text-white text-base font-bold">›</Text>
               </TouchableOpacity>
             </View>
           </View>
 
           {/* ── Your Stats ───────────────────────────────────────────────── */}
-          <View className="border border-primary rounded-xl bg-white dark:bg-dark-surface overflow-hidden">
-            <View className="flex-row items-center gap-2 px-4 py-3 border-b border-primary bg-orange-50/50 dark:bg-primary/10">
+          <View className="border border-border-warm dark:border-dark-border rounded-xl bg-white dark:bg-dark-surface overflow-hidden">
+            <View className="flex-row items-center gap-2 px-4 py-3 border-b border-border-warm dark:border-dark-border bg-surface-alt dark:bg-dark-elevated">
               <Text className="text-primary text-lg">📈</Text>
-              <Text className="text-xl font-black text-custom-purple dark:text-gray-50">Your Stats</Text>
+              <Text className="text-xl font-semibold text-text-primary dark:text-dark-text-primary">Your Stats</Text>
             </View>
             <View className="flex-row justify-between p-4">
               {/* High Score */}
               <View className="items-center flex-1">
-                <View className="w-12 h-12 rounded-full border-2 border-primary items-center justify-center mb-2">
-                  <Text className="text-primary text-xl">☆</Text>
+                <View className="w-12 h-12 rounded-full bg-[#F4F4F5] dark:bg-[#151D27] items-center justify-center mb-2">
+                  <Text className="text-xl">⭐</Text>
                 </View>
-                <Text className="text-2xl font-black text-custom-purple dark:text-gray-50">
+                <Text className="text-2xl font-black text-text-primary dark:text-dark-text-primary">
                   {userData.highScore % 1 !== 0
                     ? Math.round(userData.highScore * 10) / 10
                     : userData.highScore || 0}
                 </Text>
-                <Text className="text-custom-purple dark:text-gray-300 text-sm">High Score</Text>
+                <Text className="text-text-secondary dark:text-dark-text-secondary text-sm">High Score</Text>
               </View>
               {/* Total Points */}
               <View className="items-center flex-1 border-x border-gray-200 dark:border-dark-border">
-                <View className="w-12 h-12 rounded-full border-2 border-primary items-center justify-center mb-2">
-                  <Text className="text-primary text-xl">🏆</Text>
+                <View className="w-12 h-12 rounded-full bg-[#F4F4F5] dark:bg-[#151D27] items-center justify-center mb-2">
+                  <Text className="text-xl">🏆</Text>
                 </View>
-                <Text className="text-2xl font-black text-custom-purple dark:text-gray-50">
+                <Text className="text-2xl font-black text-text-primary dark:text-dark-text-primary">
                   {formatNumber(userData.totalPoints || 0)}
                 </Text>
-                <Text className="text-custom-purple dark:text-gray-300 text-sm">Total Points</Text>
+                <Text className="text-text-secondary dark:text-dark-text-secondary text-sm">Total Points</Text>
               </View>
               {/* Ranking */}
               <View className="items-center flex-1">
-                <View className="w-12 h-12 rounded-full border-2 border-primary items-center justify-center mb-2">
-                  <Text className="text-primary text-xl">🏅</Text>
+                <View className="w-12 h-12 rounded-full bg-[#F4F4F5] dark:bg-[#151D27] items-center justify-center mb-2">
+                  <Text className="text-xl">🏅</Text>
                 </View>
-                <Text className="text-2xl font-black text-custom-purple dark:text-gray-50">
+                <Text className="text-2xl font-black text-text-primary dark:text-dark-text-primary">
                   #{userRank > 0 ? userRank : "—"}
                 </Text>
-                <Text className="text-custom-purple dark:text-gray-300 text-sm">Ranking</Text>
+                <Text className="text-text-secondary dark:text-dark-text-secondary text-sm">Ranking</Text>
               </View>
             </View>
           </View>
@@ -663,8 +660,8 @@ ${shareConfig.hashtags}`;
               style={{
                 alignItems: "center",
                 height: bannerLoaded ? undefined : 0,
-                marginBottom: bannerLoaded ? 0 : 0,
                 overflow: "hidden",
+                width: "100%",
               }}
             >
               <BannerAd
@@ -678,12 +675,12 @@ ${shareConfig.hashtags}`;
           )}
 
           {/* ── Refer & Earn ─────────────────────────────────────────────── */}
-          <View className="bg-white dark:bg-dark-surface border border-primary rounded-2xl p-4">
+          <View className="bg-white dark:bg-dark-surface border border-border-warm dark:border-dark-border rounded-2xl p-4">
             {/* Header row */}
             <View className="flex-row items-start justify-between mb-1">
               <View className="flex-row items-center gap-2">
                 <Text className="text-xl">🎁</Text>
-                <Text className="text-xl font-black text-custom-purple dark:text-gray-50">Refer & Earn</Text>
+                <Text className="text-xl font-semibold text-text-primary dark:text-dark-text-primary">Refer & Earn</Text>
               </View>
               <View className="w-8 h-8 bg-primary rounded-full items-center justify-center">
                 <Text className="text-white font-black text-base">+</Text>
@@ -694,8 +691,8 @@ ${shareConfig.hashtags}`;
             </Text>
 
             {/* Referral Code box */}
-            <Text className="text-sm text-custom-purple dark:text-gray-300 mb-1">Your Referral Code</Text>
-            <View className="flex-row items-center border border-dashed border-primary rounded-xl px-4 py-3 mb-3">
+            <Text className="text-sm text-text-secondary dark:text-dark-text-secondary mb-1">Your Referral Code</Text>
+            <View className="flex-row items-center border border-dashed border-border-warm dark:border-dark-border rounded-xl px-4 py-3 mb-3">
               <Text className="flex-1 text-primary font-black text-lg tracking-widest">
                 {userData.username.toUpperCase()}
               </Text>
@@ -719,7 +716,7 @@ ${shareConfig.hashtags}`;
             <View className="flex-row gap-3 mb-4">
               <TouchableOpacity
                 onPress={handleShareMessage}
-                className="flex-1 flex-row items-center justify-center gap-2 border border-primary rounded-xl py-3 px-2"
+                className="flex-1 flex-row items-center justify-center gap-2 border border-border-warm dark:border-dark-border rounded-xl py-3 px-2"
               >
                 <Image
                   source={require("../../assets/icons/share.png")}
@@ -740,29 +737,29 @@ ${shareConfig.hashtags}`;
             {/* Stats row */}
             <View className="flex-row justify-between pt-3 border-t border-gray-200 dark:border-dark-border">
               <View className="items-center flex-1">
-                <Text className="text-xl font-black text-custom-purple dark:text-gray-50">
+                <Text className="text-xl font-black text-text-primary dark:text-dark-text-primary">
                   {formatNumber(userData.referralsSent)}
                 </Text>
-                <Text className="text-custom-purple dark:text-gray-300 text-sm">Sent</Text>
+                <Text className="text-text-secondary dark:text-dark-text-secondary text-sm">Sent</Text>
               </View>
               <View className="items-center flex-1 border-x border-gray-200 dark:border-dark-border">
-                <Text className="text-xl font-black text-custom-purple dark:text-gray-50">
+                <Text className="text-xl font-black text-text-primary dark:text-dark-text-primary">
                   {formatNumber(userData.referrals)}
                 </Text>
-                <Text className="text-custom-purple dark:text-gray-300 text-sm">Joined</Text>
+                <Text className="text-text-secondary dark:text-dark-text-secondary text-sm">Joined</Text>
               </View>
               <View className="items-center flex-1">
-                <Text className="text-xl font-black text-custom-purple dark:text-gray-50">
+                <Text className="text-xl font-black text-text-primary dark:text-dark-text-primary">
                   {formatNumber(userData.totalPoints)}
                 </Text>
-                <Text className="text-custom-purple dark:text-gray-300 text-sm">Points</Text>
+                <Text className="text-text-secondary dark:text-dark-text-secondary text-sm">Points</Text>
               </View>
             </View>
           </View>
 
           {/* ── Connect With Us ───────────────────────────────────────────── */}
           <View className="bg-white dark:bg-dark-surface border border-gray-200 dark:border-dark-border rounded-2xl p-4">
-            <Text className="font-black text-xl text-custom-purple dark:text-gray-50 border-b border-gray-200 dark:border-dark-border pb-3 mb-4">
+            <Text className="font-semibold text-xl text-text-primary dark:text-dark-text-primary border-b border-gray-200 dark:border-dark-border pb-3 mb-4">
               Connect With Us
             </Text>
             <View className="flex-row justify-around">

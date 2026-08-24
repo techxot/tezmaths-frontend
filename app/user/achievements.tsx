@@ -116,7 +116,7 @@ export default function Achievements() {
   const renderItem = ({ item }: { item: ListItem }) => {
     if (item.type === 'ad') {
       return (
-        <View className="items-center py-2 mb-4">
+        <View style={{ alignItems: "center", overflow: "hidden", width: "100%" }} className="py-2 mb-4">
           <BannerAd
             unitId={BANNER_AD_UNIT_ID!}
             size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
@@ -233,22 +233,22 @@ export default function Achievements() {
   // ─── Render ────────────────────────────────────────────────────────────────
 
   return (
-    <View className="flex-1 bg-white dark:bg-dark-bg">
+    <View className="flex-1 bg-background dark:bg-dark-bg">
       <LinearGradient
-        colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+        colors={isDark ? ["#F0441F", "#FF6A00"] : ["#FF4B1F", "#FF7A00"]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 0 }}
-        style={{ overflow: "hidden", marginTop: 20 }}
+        style={{ overflow: "hidden", marginHorizontal: 4, marginTop: 12, borderRadius: 17, height: 72 }}
       >
-        <View className="px-4 py-4">
-          <View className="flex-row justify-center items-center gap-2">
-            <Image
-              source={require("../../assets/icons/ribbon-badge.png")}
-              style={{ width: 24, height: 24 }}
-              tintColor={isDark ? "#F05A2A" : "#FFFFFF"}
-            />
-            <Text className="text-white text-3xl font-black">Achievements</Text>
-          </View>
+        <View className="flex-1 px-5 flex-row justify-center items-center">
+          <Image
+            source={require("../../assets/icons/ribbon-badge.png")}
+            style={{ width: 26, height: 26 }}
+            tintColor="#FFFFFF"
+          />
+          <Text className="text-white text-2xl font-black tracking-tight ml-2">
+            Achievements
+          </Text>
         </View>
       </LinearGradient>
 

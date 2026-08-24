@@ -19,7 +19,7 @@ export default function LeaveConfirmationModal({
           <Text className="text-xl font-black text-center mb-4 text-black dark:text-gray-50">
             Leave Battle?
           </Text>
-          <Text className="text-center text-custom-purple dark:text-purple-300 mb-6">
+          <Text className="text-center text-text-primary dark:text-dark-text-secondary mb-6">
             You'll lose current progress. Are you sure?
           </Text>
 
@@ -28,7 +28,7 @@ export default function LeaveConfirmationModal({
               className="flex-1 bg-custom-gray dark:bg-gray-700 py-3 rounded-xl"
               onPress={onCancel}
             >
-              <Text className="text-center text-custom-purple dark:text-purple-300 font-bold">
+              <Text className="text-center text-text-primary dark:text-dark-text-primary font-bold">
                 Cancel
               </Text>
             </TouchableOpacity>

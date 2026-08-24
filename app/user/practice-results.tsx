@@ -277,14 +277,14 @@ ${shareConfig.hashtags}`;
               result: "tmpfile",
               snapshotContentContainer: false,
             }}
-            style={{ backgroundColor: isDark ? "#25253A" : "white" }}
+            style={{ backgroundColor: isDark ? "#111820" : "white" }}
           >
             <View
               ref={cardRef}
               collapsable={false}
               className="bg-custom-gray dark:bg-dark-surface border-4 border-white dark:border-dark-border p-4 rounded-3xl shadow-xl w-full"
               style={{
-                backgroundColor: isDark ? "#25253A" : "#f5f5f5",
+                backgroundColor: isDark ? "#111820" : "#f5f5f5",
                 shadowColor: "#000",
                 shadowOffset: { width: 0, height: 4 },
                 shadowOpacity: 0.3,

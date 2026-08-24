@@ -1348,39 +1348,39 @@ export default function BattleScreen() {
     }
 
     return (
-        <View className="flex-1 bg-white dark:bg-dark-bg">
+        <View className="flex-1 bg-background dark:bg-dark-bg">
             <LinearGradient
-                colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+                colors={isDark ? ["#F0441F", "#FF6A00"] : ["#FF4B1F", "#FF7A00"]}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0 }}
-                style={{ overflow: "hidden", marginTop: 20 }}
+                style={{ marginHorizontal: 4, marginTop: 12, borderRadius: 17, overflow: "hidden" }}
             >
-                <View className="px-4 py-4">
+                <View className="px-4 py-3">
                     <View className="flex-row justify-between items-center">
-                        <Text className="text-white text-3xl font-black">
+                        <Text className="text-white text-[18px] font-black">
                             Level {roomData?.currentLevel || 1}
                         </Text>
                         <View className="flex-row items-center gap-2">
-                            <View className="flex-row items-center bg-primary px-3 py-1 rounded-full">
-                                <Text className="text-white text-sm font-black">
+                            <View className="flex-row items-center bg-white/20 px-2.5 py-1 rounded-full">
+                                <Text className="text-white text-[11px] font-bold">
                                     {roomData?.players?.[userId!]?.score || 0} pts
                                 </Text>
                             </View>
-                            <View className="flex-row items-center bg-blue-500 px-3 py-1 rounded-full">
-                                <Text className="text-white text-sm font-black">
+                            <View className="flex-row items-center bg-white/20 px-2.5 py-1 rounded-full">
+                                <Text className="text-white text-[11px] font-bold">
                                     Battle Mode
                                 </Text>
                             </View>
                             <TouchableOpacity onPress={() => setShowLeaveModal(true)}>
-                                <View className="flex-row items-center bg-red-500 px-3 py-1 rounded-full">
-                                    <Text className="text-white text-sm font-black">Leave</Text>
+                                <View className="flex-row items-center bg-red-500 px-2.5 py-1 rounded-full">
+                                    <Text className="text-white text-[11px] font-bold">Leave</Text>
                                 </View>
                             </TouchableOpacity>
                         </View>
                     </View>
                 </View>
             </LinearGradient>
-            <ScrollView className="flex-1 bg-white dark:bg-dark-bg" keyboardShouldPersistTaps="always" bounces={false}>
+            <ScrollView className="flex-1" keyboardShouldPersistTaps="always" bounces={false}>
                 <View className="flex-1 p-2">
                     <View className="flex-row justify-between items-center mb-2">
                         <CircularProgress
@@ -1390,7 +1390,7 @@ export default function BattleScreen() {
                             }
                             strokeWidth={8}
                             color="#F97316"
-                            trackColor={isDark ? "#374151" : "#e0e0e0"}
+                            trackColor={isDark ? "#29313B" : "#e0e0e0"}
                             text={`${roomData?.currentQuestion + 1}/${roomData?.totalQuestions
                                 }`}
                         />
@@ -1413,8 +1413,8 @@ export default function BattleScreen() {
 
                     {renderProfileImages()}
 
-                    <View className="bg-white dark:bg-dark-surface overflow-hidden rounded-2xl border border-black dark:border-dark-border">
-                        <Text className="text-2xl font-black bg-light-orange dark:bg-dark-surface px-2 py-6 text-custom-purple dark:text-pink-300 text-center">
+                    <View className="bg-surface dark:bg-dark-surface overflow-hidden rounded-2xl border border-border-warm dark:border-dark-border">
+                        <Text className="text-2xl font-black bg-surface-warm dark:bg-dark-elevated px-2 py-6 text-text-primary dark:text-dark-text-primary text-center">
                             {currentQuestion?.question}
                         </Text>
                         <View className="p-5">

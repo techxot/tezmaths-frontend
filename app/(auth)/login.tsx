@@ -409,7 +409,7 @@ export default function LoginScreen() {
         >
           <Text
             className={`text-base text-center ${
-              isResettingPassword ? "text-purple-400" : isDark ? "text-purple-300" : "text-custom-purple"
+              isResettingPassword ? "text-text-muted dark:text-dark-text-muted" : "text-primary"
             }`}
           >
             {isResettingPassword

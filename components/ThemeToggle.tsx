@@ -22,7 +22,7 @@ export default function ThemeToggle({ style, compact = false }: ThemeToggleProps
           value={isDark}
           onValueChange={toggleTheme}
           trackColor={{ false: "rgba(255,255,255,0.3)", true: "rgba(255,255,255,0.5)" }}
-          thumbColor={isDark ? "#1A1A2E" : "#F97316"}
+          thumbColor={isDark ? "#080D14" : "#F97316"}
           style={{ transform: [{ scaleX: 0.8 }, { scaleY: 0.8 }] }}
         />
       </View>

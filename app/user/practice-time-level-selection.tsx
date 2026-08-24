@@ -432,35 +432,33 @@ export default function PracticeTimeLevelSelection() {
   // ─── Main render ─────────────────────────────────────────────────────────────
 
   return (
-    <SafeAreaView className="flex-1 bg-white dark:bg-dark-bg">
-      <StatusBar barStyle="light-content" backgroundColor="#1F2937" />
+    <SafeAreaView className="flex-1 bg-background dark:bg-dark-bg">
+      <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={isDark ? "#080D14" : "#FFFDFB"} />
 
       {/* Header */}
       <LinearGradient
-        colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+        colors={isDark ? ["#F0441F", "#FF6A00"] : ["#FF4B1F", "#FF7A00"]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 0 }}
-        style={{ overflow: "hidden", marginTop: 20 }}
+        style={{ overflow: "hidden", marginHorizontal: 4, marginTop: 12, borderRadius: 17, height: 72 }}
       >
-        <View className="px-4 py-4">
-          <View className="flex-row justify-center items-center gap-2">
-            <Image
-              source={require("../../assets/icons/target.png")}
-              style={{ width: 24, height: 24 }}
-              tintColor={isDark ? "#F05A2A" : "#FFFFFF"}
-            />
-            <Text className="text-white text-3xl font-black">Practice Mode</Text>
-          </View>
+        <View className="flex-1 px-5 flex-row justify-center items-center">
+          <Image
+            source={require("../../assets/icons/target.png")}
+            style={{ width: 24, height: 24 }}
+            tintColor="#FFFFFF"
+          />
+          <Text className="text-white text-2xl font-black tracking-tight ml-2">Practice Mode</Text>
         </View>
       </LinearGradient>
 
-      <ScrollView className="flex-1 bg-gray-50 dark:bg-dark-bg" showsVerticalScrollIndicator={false}>
+      <ScrollView className="flex-1 bg-background dark:bg-dark-bg" showsVerticalScrollIndicator={false}>
         <View className="px-6 py-8">
 
           {/* Time Selection Section */}
           <View className="mb-8">
             <View className="items-center mb-4">
-              <View className="w-20 h-20 rounded-full bg-orange-500 items-center justify-center">
+              <View className="w-20 h-20 rounded-full bg-primary items-center justify-center">
                 <Image
                   source={require("../../assets/icons/clock.png")}
                   style={{ width: 40, height: 40 }}
@@ -471,7 +469,7 @@ export default function PracticeTimeLevelSelection() {
 
             <View className="items-center mb-4">
               <LinearGradient
-                colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+                colors={isDark ? ["#F0441F", "#FF6A00"] : ["#F05A2A", "#E04010"]}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0 }}
                 style={{ overflow: "hidden", borderRadius: 999 }}
@@ -485,9 +483,9 @@ export default function PracticeTimeLevelSelection() {
 
             <TouchableOpacity
               onPress={() => setShowDurationModal(true)}
-              className="bg-light-orange dark:bg-gray-800 border-2 border-orange-500 dark:border-orange-600 rounded-2xl px-6 py-4 flex-row items-center justify-between"
+              className="bg-light-orange dark:bg-dark-elevated border-2 border-orange-500 dark:border-primary/40 rounded-2xl px-6 py-4 flex-row items-center justify-between"
             >
-              <Text className="text-custom-purple dark:text-purple-300 text-xl font-bold flex-1">
+              <Text className="text-text-primary dark:text-dark-text-primary text-xl font-bold flex-1">
                 {selectedDurationObj?.label || `${selectedDuration} Min`}
               </Text>
               <Text className="text-gray-400 text-xl">▼</Text>
@@ -499,7 +497,7 @@ export default function PracticeTimeLevelSelection() {
             <Image
               source={require("../../assets/icons/levels.png")}
               style={{ width: 60, height: 60 }}
-              tintColor="#F97316"
+              tintColor="#F0441F"
             />
           </View>
 
@@ -507,7 +505,7 @@ export default function PracticeTimeLevelSelection() {
           <View className="mb-8">
             <View className="items-center mb-4">
               <LinearGradient
-                colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+                colors={isDark ? ["#F0441F", "#FF6A00"] : ["#F05A2A", "#E04010"]}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0 }}
                 style={{ overflow: "hidden", borderRadius: 999 }}
@@ -521,16 +519,16 @@ export default function PracticeTimeLevelSelection() {
 
             <TouchableOpacity
               onPress={() => setShowLevelModal(true)}
-              className="bg-light-orange dark:bg-gray-800 border-2 border-orange-500 dark:border-orange-600 rounded-2xl px-6 py-4 flex-row items-center justify-between"
+              className="bg-light-orange dark:bg-dark-elevated border-2 border-orange-500 dark:border-primary/40 rounded-2xl px-6 py-4 flex-row items-center justify-between"
             >
-              <Text className="text-custom-purple dark:text-purple-300 text-xl font-bold flex-1">
+              <Text className="text-text-primary dark:text-dark-text-primary text-xl font-bold flex-1">
                 Level {selectedLevel}
               </Text>
               <Text className="text-gray-400 text-xl">▼</Text>
             </TouchableOpacity>
 
-            <View className="mt-4 bg-blue-50 dark:bg-blue-900/30 border border-blue-200 dark:border-blue-700 rounded-xl px-4 py-3">
-              <Text className="text-center text-blue-900 dark:text-blue-200 text-sm font-semibold">
+            <View className="mt-4 bg-surface-warm dark:bg-primary/10 border border-primary rounded-xl px-4 py-3">
+              <Text className="text-center text-text-primary dark:text-dark-text-primary text-sm font-semibold">
                 {completedLevels.length} of {maxAvailableLevels} Levels Completed
               </Text>
             </View>
@@ -539,18 +537,20 @@ export default function PracticeTimeLevelSelection() {
           {/* Continue Button */}
           <TouchableOpacity
             onPress={handleContinue}
-            className="rounded-2xl overflow-hidden mt-4"
+            activeOpacity={0.85}
+            style={{ marginTop: 16, shadowColor: isDark ? "#FF6A00" : "#32153F", shadowOpacity: isDark ? 0.12 : 0.10, shadowRadius: isDark ? 5 : 4, shadowOffset: { width: 0, height: 2 }, elevation: 3 }}
           >
             <LinearGradient
-              colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+              colors={["#FF5A1F", "#FF6A00"]}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 0 }}
-              style={{ overflow: "hidden" }}
-              className="px-8 py-4"
+              style={{ borderRadius: 14, overflow: "hidden", height: 52 }}
             >
-              <Text className="text-white text-lg font-bold text-center">
-                Continue
-              </Text>
+              <View className="flex-1 items-center justify-center">
+                <Text className="text-white text-lg font-bold">
+                  Continue
+                </Text>
+              </View>
             </LinearGradient>
           </TouchableOpacity>
 

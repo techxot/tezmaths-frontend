@@ -1,4 +1,4 @@
-﻿// app/user/home.tsx
+// app/user/home.tsx
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useFocusEffect } from "@react-navigation/native";
@@ -34,10 +34,10 @@ import { useTheme } from "../../contexts/ThemeContext";
 import { useGuestMode } from "../../utils/GuestModeContext";
 import RegistrationPromptModal from "../../components/RegistrationPromptModal";
 
-// ─── Constants ────────────────────────────────────────────────────────────────
+// --- Constants ----------------------------------------------------------------
 const FETCH_THROTTLE_MS = 5 * 60 * 1000;
 
-// ─── Exam banner storage key ─────────────────────────────────────────────
+// --- Exam banner storage key ---------------------------------------------
 const EXAM_STORAGE_KEY = "examCountdownData";
 
 const USER_FIELDS: Array<string> = [
@@ -53,7 +53,7 @@ const USER_FIELDS: Array<string> = [
   "highestCompletedLevelCompleted",
 ];
 
-// ─── Interfaces ───────────────────────────────────────────────────────────────
+// --- Interfaces ---------------------------------------------------------------
 
 interface Quiz {
   id: string;
@@ -86,7 +86,7 @@ interface AppData {
   lastUpdated?: number;
 }
 
-// ─── Exam data interface ──────────────────────────────────────────────────
+// --- Exam data interface --------------------------------------------------
 interface ExamData {
   examName: string;
   examDate: string; // stored as YYYY-MM-DD
@@ -99,7 +99,7 @@ interface TimeLeft {
   isComplete: boolean;
 }
 
-// ─── Helpers ──────────────────────────────────────────────────────────────
+// --- Helpers --------------------------------------------------------------
 
 const calculateTimeLeft = (examDateISO: string): TimeLeft => {
   const now = new Date();
@@ -117,7 +117,7 @@ const calculateTimeLeft = (examDateISO: string): TimeLeft => {
   return { days, hours, minutes, isComplete: false };
 };
 
-// Parses DD/MM/YYYY → YYYY-MM-DD. Returns null if invalid.
+// Parses DD/MM/YYYY ? YYYY-MM-DD. Returns null if invalid.
 const parseDateInput = (input: string): string | null => {
   const parts = input.trim().split('/');
   if (parts.length !== 3) return null;
@@ -148,13 +148,13 @@ const parseDateInput = (input: string): string | null => {
   return dateStr;
 };
 
-// Formats YYYY-MM-DD → DD/MM/YYYY for input display
+// Formats YYYY-MM-DD ? DD/MM/YYYY for input display
 const formatDateForInput = (isoDate: string): string => {
   const [yyyy, mm, dd] = isoDate.split("-");
   return `${dd}/${mm}/${yyyy}`;
 };
 
-// ─── Component ────────────────────────────────────────────────────────────────
+// --- Component ----------------------------------------------------------------
 
 export default function HomeScreen() {
   const { isDark } = useTheme();
@@ -175,7 +175,7 @@ export default function HomeScreen() {
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [isRefreshLoading, setIsRefreshLoading] = useState(false);
 
-  // ─── Minimum 3-second splash on very first open ───────────────────────
+  // --- Minimum 3-second splash on very first open -----------------------
   const [splashMinTimeElapsed, setSplashMinTimeElapsed] = useState(false);
 
   useEffect(() => {
@@ -192,7 +192,7 @@ export default function HomeScreen() {
       pendingHomeTimeouts.current.clear();
     };
   }, []);
-  // ─────────────────────────────────────────────────────────────────────────
+  // -------------------------------------------------------------------------
 
   const lastFetchTimeRef = useRef<number>(0);
 
@@ -223,7 +223,7 @@ export default function HomeScreen() {
   const [completedLevels, setCompletedLevels] = useState<number[]>([]);
   const [showExitDialog, setShowExitDialog] = useState(false);
 
-  // ─── Exam Banner State ────────────────────────────────────────────────
+  // --- Exam Banner State ------------------------------------------------
   const [examData, setExamData] = useState<ExamData | null>(null);
   const [examTimeLeft, setExamTimeLeft] = useState<TimeLeft | null>(null);
   const [showExamModal, setShowExamModal] = useState(false);
@@ -249,7 +249,7 @@ export default function HomeScreen() {
     } catch (_) { }
   }, []);
 
-  // ─── Save exam data to AsyncStorage ───────────────────────────────────
+  // --- Save exam data to AsyncStorage -----------------------------------
   const saveExamData = async (data: ExamData) => {
     try {
       await AsyncStorage.setItem(EXAM_STORAGE_KEY, JSON.stringify(data));
@@ -258,7 +258,7 @@ export default function HomeScreen() {
     } catch (_) { }
   };
 
-  // ─── Clear exam data ─────────────────────────────────────────────────
+  // --- Clear exam data -------------------------------------------------
   const clearExamData = async () => {
     try {
       await AsyncStorage.removeItem(EXAM_STORAGE_KEY);
@@ -267,7 +267,7 @@ export default function HomeScreen() {
     } catch (_) { }
   };
 
-  // ─── Handle save from modal ──────────────────────────────────────────
+  // --- Handle save from modal ------------------------------------------
   const handleSaveExam = () => {
     const trimmedName = examNameInput.trim();
     if (!trimmedName) {
@@ -305,7 +305,7 @@ export default function HomeScreen() {
     setShowExamModal(false);
   };
 
-  // ─── Open modal — pre-fill if exam already set ───────────────────────
+  // --- Open modal � pre-fill if exam already set -----------------------
   const openExamModal = () => {
     if (examData) {
       setExamNameInput(examData.examName);
@@ -317,12 +317,12 @@ export default function HomeScreen() {
     setShowExamModal(true);
   };
 
-  // ─── Load exam on mount ───────────────────────────────────────────────
+  // --- Load exam on mount -----------------------------------------------
   useEffect(() => {
     loadExamData();
   }, []);
 
-  // ─── Update countdown every minute ───────────────────────────────────
+  // --- Update countdown every minute -----------------------------------
   useEffect(() => {
     if (!examData) return;
     const interval = setInterval(() => {
@@ -331,10 +331,10 @@ export default function HomeScreen() {
     return () => clearInterval(interval);
   }, [examData]);
 
-  // ─── Countdown display helper ────────────────────────────────────────
+  // --- Countdown display helper ----------------------------------------
   const getTimerDisplay = (): { value: string; unit: string } | null => {
     if (!examTimeLeft) return null;
-    if (examTimeLeft.isComplete) return { value: "✓", unit: "COMPLETED" };
+    if (examTimeLeft.isComplete) return { value: "?", unit: "COMPLETED" };
     if (examTimeLeft.days > 0)
       return {
         value: examTimeLeft.days.toString(),
@@ -347,10 +347,10 @@ export default function HomeScreen() {
       };
     if (examTimeLeft.minutes > 0)
       return { value: examTimeLeft.minutes.toString(), unit: "MINS LEFT" };
-    return { value: "🎯", unit: "TODAY!" };
+    return { value: "??", unit: "TODAY!" };
   };
 
-  // ─── Cache: load ─────────────────────────────────────────────────────────────
+  // --- Cache: load -------------------------------------------------------------
 
   const loadCachedData = async (): Promise<boolean> => {
     try {
@@ -372,7 +372,7 @@ export default function HomeScreen() {
     }
   };
 
-  // ─── Firebase fetchers ────────────────────────────────────────────────────────
+  // --- Firebase fetchers --------------------------------------------------------
 
   const fetchUserData = async (userId: string): Promise<Record<string, any>> => {
     try {
@@ -385,7 +385,7 @@ export default function HomeScreen() {
       if (cachedUserData && Object.keys(cachedUserData).length > 0) {
         return cachedUserData;
       }
-      // First-load fallback: listener hasn't fired yet — fetch all three subnodes
+      // First-load fallback: listener hasn't fired yet � fetch all three subnodes
       const [profileSnap, statsSnap, progressSnap] = await Promise.all([
         get(ref(database, `users/${userId}/profile`)),
         get(ref(database, `users/${userId}/stats`)),
@@ -416,7 +416,7 @@ export default function HomeScreen() {
   };
 
 
-  // ─── Utilities ────────────────────────────────────────────────────────────────
+  // --- Utilities ----------------------------------------------------------------
 
   const processHighScore = (value: any): number => {
     if (value === null || value === undefined || isNaN(Number(value))) return 0;
@@ -425,7 +425,7 @@ export default function HomeScreen() {
     return numValue % 1 !== 0 ? Math.round(numValue * 10) / 10 : numValue;
   };
 
-  // ─── Data processing ──────────────────────────────────────────────────────────
+  // --- Data processing ----------------------------------------------------------
 
   const processAndUpdateData = async (
     userData: any,
@@ -484,7 +484,7 @@ export default function HomeScreen() {
     return appData;
   };
 
-  // ─── State updaters ───────────────────────────────────────────────────────────
+  // --- State updaters -----------------------------------------------------------
 
   const updateUserState = (userData: UserData) => {
     setUserName(userData.fullName || userData.username);
@@ -504,7 +504,7 @@ export default function HomeScreen() {
     setCompletedLevels(appData.completedLevels || []);
   };
 
-  // ─── Cache: write ─────────────────────────────────────────────────────────────
+  // --- Cache: write -------------------------------------------------------------
 
   const cacheAllData = async (userData: any, freshAppData?: AppData) => {
     try {
@@ -539,7 +539,7 @@ export default function HomeScreen() {
     } catch (error) { }
   };
 
-  // ─── Main loader ──────────────────────────────────────────────────────────────
+  // --- Main loader --------------------------------------------------------------
 
   const loadAllData = useCallback(
     async (forceRefresh = false, isFromNavigation = false) => {
@@ -604,13 +604,13 @@ export default function HomeScreen() {
     [hasLoadedOnce, isRefreshLoading]
   );
 
-  // ─── Exit handlers ────────────────────────────────────────────────────────────
+  // --- Exit handlers ------------------------------------------------------------
 
   const showExitConfirmation = () => setShowExitDialog(true);
   const handleExitApp = () => { setShowExitDialog(false); BackHandler.exitApp(); };
   const handleResumeApp = () => setShowExitDialog(false);
 
-  // ─── Back handler ─────────────────────────────────────────────────────────────
+  // --- Back handler -------------------------------------------------------------
 
   useFocusEffect(
     useCallback(() => {
@@ -624,7 +624,7 @@ export default function HomeScreen() {
     }, [showExitDialog])
   );
 
-  // ─── Blocked rooms cleanup ───────────────────────────────────────────────────
+  // --- Blocked rooms cleanup ---------------------------------------------------
 
   useEffect(() => {
     const checkBlockedRoomsOnAppStart = async () => {
@@ -643,7 +643,7 @@ export default function HomeScreen() {
     checkBlockedRoomsOnAppStart();
   }, []);
 
-  // ─── AppState handler ─────────────────────────────────────────────────────────
+  // --- AppState handler ---------------------------------------------------------
 
   useEffect(() => {
     const handleAppStateChange = (nextAppState: AppStateStatus) => {
@@ -671,7 +671,7 @@ export default function HomeScreen() {
     return () => subscription.remove();
   }, [loadAllData]);
 
-  // ─── Real-time user listener (via centralized UserListenerService) ────────────
+  // --- Real-time user listener (via centralized UserListenerService) ------------
 
   useEffect(() => {
     SoundManager.unloadAll();
@@ -697,13 +697,13 @@ export default function HomeScreen() {
         AsyncStorage.setItem(
           "userData",
           JSON.stringify(processedUserData)
-        ).catch(() => {});
+        ).catch(() => { });
       }, 0);
     });
     return unsubscribe;
   }, []);
 
-  // ─── Streak logic ─────────────────────────────────────────────────────────────
+  // --- Streak logic -------------------------------------------------------------
 
   const params = useLocalSearchParams();
 
@@ -713,13 +713,13 @@ export default function HomeScreen() {
     try {
       const showStreakPopupFlag = await AsyncStorage.getItem("showStreakPopup");
       if (showStreakPopupFlag) {
-        // ← FIX: read the saved streak value directly from AsyncStorage
+        // ? FIX: read the saved streak value directly from AsyncStorage
         //   (streakManager writes it there after updating Firebase)
         const savedStreak = await AsyncStorage.getItem("streak");
         const freshStreak = savedStreak ? parseInt(savedStreak, 10) : 0;
 
         setUserStreak(freshStreak);
-        setStreakPopupMessage(`Day ${freshStreak} completed! 🔥`);
+        setStreakPopupMessage(`Day ${freshStreak} completed! ??`);
         setStreakPopupType("completion");
         setShowStreakPopup(true);
         await AsyncStorage.removeItem("showStreakPopup");
@@ -733,7 +733,7 @@ export default function HomeScreen() {
         if (decayResult.decayed) {
           setUserStreak(0);
         } else {
-          // Read streak from the in-memory cache — UserListenerService already
+          // Read streak from the in-memory cache � UserListenerService already
           // streams users/{uid}/stats so a separate one-shot get() is redundant.
           const cached = UserListenerService.getInstance().getLastData();
           if (cached?.streak !== undefined) {
@@ -756,7 +756,7 @@ export default function HomeScreen() {
     setShowStreakPopup(true);
   };
 
-  // ─── Focus effect ─────────────────────────────────────────────────────────────
+  // --- Focus effect -------------------------------------------------------------
 
   useFocusEffect(
     useCallback(() => {
@@ -772,7 +772,7 @@ export default function HomeScreen() {
     }, [loadAllData, checkStreakDecayOnFocus, checkAndUpdateStreak, hasLoadedOnce])
   );
 
-  // ─── Pull-to-refresh ──────────────────────────────────────────────────────────
+  // --- Pull-to-refresh ----------------------------------------------------------
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -782,7 +782,7 @@ export default function HomeScreen() {
     setIsRefreshLoading(false);
   }, [loadAllData]);
 
-  // ─── Animations ───────────────────────────────────────────────────────────────
+  // --- Animations ---------------------------------------------------------------
 
   useEffect(() => {
     const startZoomAnimation = () => {
@@ -823,7 +823,7 @@ export default function HomeScreen() {
     }
   }, [params.quizCompleted, checkAndUpdateStreak]);
 
-  // ─── Loading / splash screen ──────────────────────────────────────────────────
+  // --- Loading / splash screen --------------------------------------------------
   // Show splash on very first open until BOTH data is ready AND 3 seconds have passed.
   // On all subsequent visits (hasLoadedOnce already true when focus fires) skip entirely.
 
@@ -849,31 +849,31 @@ export default function HomeScreen() {
     );
   }
 
-  // ─── Derived exam display values ──────────────────────────────────────────────
+  // --- Derived exam display values ----------------------------------------------
 
   const timerDisplay = getTimerDisplay();
   const examIsComplete = examTimeLeft?.isComplete === true;
 
-  // ─── Main render ──────────────────────────────────────────────────────────────
+  // --- Main render --------------------------------------------------------------
 
   return (
-    <View className="flex-1 bg-white dark:bg-dark-bg">
+    <View className="flex-1 bg-background dark:bg-dark-bg">
       {/* HEADER */}
       <LinearGradient
-        colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+        colors={isDark ? ["#F0441F", "#FF6A00"] : ["#FF4B1F", "#FF7A00"]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 0 }}
-        style={{ overflow: "hidden", marginTop: 20 }}
+        style={{ overflow: "hidden", marginHorizontal: 4, marginTop: 12, borderRadius: 17, height: 72 }}
       >
-        <View className="px-4 py-4">
+        <View className="px-4 flex-1 justify-center">
           <View className="flex-row justify-between items-center">
-            <Text className="text-white text-3xl font-black">TezMaths</Text>
+            <Text className="text-2xl text-white font-black">TezMaths</Text>
             <View className="flex-row items-center gap-4">
               <TouchableOpacity className="items-center" onPress={handleStreakIconPress}>
-                <View className="flex-row items-center bg-primary p-1 pl-4 rounded-full">
-                  <Text className="text-white text-sm font-black">Day {userStreak}</Text>
-                  <View className="w-8 h-8 rounded-full bg-white ml-2 flex items-center justify-center">
-                    <Text className="text-white text-lg">🔥</Text>
+                <View className="flex-row items-center bg-white/20 p-1 pl-3 rounded-full">
+                  <Text style={{ fontSize: 12 }} className="text-white font-black">Day {userStreak}</Text>
+                  <View className="w-6 h-6 rounded-full bg-white/30 ml-2 flex items-center justify-center">
+                    <Text style={{ fontSize: 12 }}>🔥</Text>
                   </View>
                 </View>
               </TouchableOpacity>
@@ -881,7 +881,7 @@ export default function HomeScreen() {
                 <Image
                   source={require("../../assets/icons/ribbon-badge.png")}
                   style={{ width: 28, height: 28 }}
-                  tintColor={isDark ? "#F05A2A" : "#FFFFFF"}
+                  tintColor="#FFFFFF"
                 />
               </TouchableOpacity>
             </View>
@@ -890,11 +890,11 @@ export default function HomeScreen() {
       </LinearGradient>
 
       <ScrollView
-        className="flex-1 bg-white dark:bg-dark-bg"
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#F97316" colors={["#F97316"]} progressBackgroundColor={isDark ? "#25253A" : "#ffffff"} />}
+        className="flex-1"
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#F97316" colors={["#F97316"]} progressBackgroundColor={isDark ? "#111820" : "#ffffff"} />}
       >
 
-        {/* ─── Guest Mode Banner ───────────────────────────────────────── */}
+        {/* --- Guest Mode Banner ----------------------------------------- */}
         {isGuest && !guestBannerDismissed && (
           <View
             style={{
@@ -910,19 +910,19 @@ export default function HomeScreen() {
             }}
           >
             <Text style={{ color: "#fff", fontWeight: "700", fontSize: 13, flex: 1 }}>
-              🎓 Sign up to unlock all features
+              ?? Sign up to unlock all features
             </Text>
             <TouchableOpacity onPress={() => setGuestBannerDismissed(true)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-              <Text style={{ color: "#fff", fontSize: 18, fontWeight: "900", marginLeft: 8 }}>×</Text>
+              <Text style={{ color: "#fff", fontSize: 18, fontWeight: "900", marginLeft: 8 }}>�</Text>
             </TouchableOpacity>
           </View>
         )}
-        {/* ─────────────────────────────────────────────────────────────── */}
+        {/* --------------------------------------------------------------- */}
 
-        {/* ─── Exam Countdown Banner ───────────────────────────────────── */}
+        {/* --- Exam Countdown Banner ------------------------------------- */}
         <View className="px-4 pt-4">
           {examData && timerDisplay ? (
-            // ── Exam is set ──────────────────────────────────────────────────
+            // -- Exam is set --------------------------------------------------
             <LinearGradient
               colors={
                 examIsComplete
@@ -945,7 +945,7 @@ export default function HomeScreen() {
                 {/* Left: icon + exam name */}
                 <View style={{ flexDirection: "row", alignItems: "center", flex: 1, gap: 10 }}>
                   {examIsComplete ? (
-                    <Text style={{ fontSize: 26 }}>🎓</Text>
+                    <Text style={{ fontSize: 26 }}>??</Text>
                   ) : (
                     <Image
                       source={require("../../assets/icons/sand-clock.png")}
@@ -968,7 +968,7 @@ export default function HomeScreen() {
                     {examIsComplete ? (
                       <TouchableOpacity onPress={openExamModal}>
                         <Text style={{ color: "#ffffffcc", fontSize: 11, fontWeight: "700" }}>
-                          Set new exam →
+                          Set new exam ?
                         </Text>
                       </TouchableOpacity>
                     ) : (
@@ -1023,13 +1023,10 @@ export default function HomeScreen() {
               </View>
             </LinearGradient>
           ) : (
-            // ── No exam set — prompt ─────────────────────────────────────────
+            // -- No exam set � prompt -----------------------------------------
             <TouchableOpacity onPress={openExamModal} activeOpacity={0.85}>
-              <LinearGradient
-                colors={["#1F2937", "#374151"]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={{ borderRadius: 14, overflow: "hidden" }}
+              <View
+                className="bg-surface dark:bg-dark-surface rounded-2xl border border-border-warm dark:border-dark-border"
               >
                 <View
                   style={{
@@ -1041,183 +1038,253 @@ export default function HomeScreen() {
                   }}
                 >
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                    <Text style={{ fontSize: 22 }}>🎯</Text>
+                    <Image
+                      source={require("../../assets/icons/target.png")}
+                      style={{ width: 32, height: 32, tintColor: isDark ? "#FF6A00" : "#FF5A1F" }}
+                    />
                     <View>
-                      <Text style={{ color: "#fff", fontWeight: "800", fontSize: 13 }}>
+                      <Text className="text-text-primary dark:text-dark-text-primary font-bold text-xl">
                         Set your exam goal
                       </Text>
-                      <Text style={{ color: "#ffffff88", fontSize: 11 }}>
+                      <Text className="text-text-muted dark:text-dark-text-muted text-sm">
                         Tap to add exam name & date
                       </Text>
+
                     </View>
                   </View>
-                  <Text style={{ color: "#F97316", fontSize: 20, fontWeight: "900" }}>+</Text>
+                  <Text style={{ color: "#FF5A1F", fontSize: 22, fontWeight: "900" }}>+</Text>
                 </View>
-              </LinearGradient>
+              </View>
             </TouchableOpacity>
           )}
         </View>
-        {/* ─────────────────────────────────────────────────────────────────── */}
+        {/* ------------------------------------------------------------------- */}
 
         {/* Welcome Section */}
-        <View className="px-4 py-4">
+        <View className="px-4 pt-4">
           <View className="flex-row justify-center items-center">
-            <Text className="text-custom-purple dark:text-gray-50 text-3xl mt-4 font-black">
-              Let's Practice Today!
+            <Text className="text-custom-purple text-3xl dark:text-dark-text-primary font-black">
+              Let's Practice{" "}
+            </Text>
+            <Text className="text-3xl text-primary font-black">
+              Today!
             </Text>
           </View>
         </View>
 
         <View className="px-4 py-6 flex flex-col gap-4">
           {/* Quiz Time Card */}
-          <View className="border border-black dark:border-dark-border rounded-2xl overflow-hidden dark:bg-dark-surface">
-            <View className=" w-full h-8 bg-primary"></View>
-            <View className=" w-full p-4 flex flex-col items-center gap-4">
-              <Image
-                source={require("../../assets/icons/quiz.png")}
-                style={{ width: 48, height: 48 }}
-                tintColor="#FF6B35"
-              />
-              <View className="flex flex-col items-center gap-1">
-                <Text className="text-2xl text-custom-purple dark:text-gray-50 font-black">Daily Speed Challenge</Text>
-                <Text className="text-sm text-center text-custom-purple dark:text-gray-300">
+          <View
+            className="bg-surface dark:bg-dark-surface rounded-2xl border border-border-warm dark:border-dark-border overflow-hidden"
+            style={{ shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: isDark ? 0.3 : 0.08, shadowRadius: 6, elevation: 3 }}
+          >
+            <View className="p-4 flex-row">
+              {/* Icon */}
+              <View className="w-[48px] h-[48px] rounded-xl bg-[#F4F4F5] dark:bg-[#151D27] items-center justify-center mr-3">
+                <Image
+                  source={require("../../assets/icons/quiz.png")}
+                  style={{ width: 30, height: 30 }}
+                  tintColor={"#FF5A1F"}
+                />
+              </View>
+              {/* Content */}
+              <View className="flex-1">
+                <Text className="text-xl font-semibold text-text-primary dark:text-dark-text-primary">
+                  Daily Speed Challenge
+                </Text>
+                <Text className="text-sm text-text-secondary dark:text-dark-text-secondary mt-0.5 leading-[16px]">
                   Test your maths skills with our new interactive quizzes every time you play!
                 </Text>
               </View>
-              <TouchableOpacity onPress={() => router.push("/user/level-select")} disabled={loading} activeOpacity={0.7}>
-                <LinearGradient
-                  colors={isDark ? ["#2D1B00", "#1A1200"] : ["#F05A2A", "#E04010"]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                  style={{ borderRadius: 8, overflow: "hidden" }}
-                >
-                  <View className="py-3">
-                    <Text className="text-white font-bold text-xl w-72 text-center">Start Quiz</Text>
-                  </View>
-                </LinearGradient>
-              </TouchableOpacity>
             </View>
+            {/* Button */}
+            <TouchableOpacity onPress={() => router.push("/user/level-select")} disabled={loading} activeOpacity={0.7} className="mx-4 mb-4" style={{ shadowColor: isDark ? "#FF6A00" : "#32153F", shadowOpacity: isDark ? 0.12 : 0.10, shadowRadius: isDark ? 5 : 4, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}>
+              <LinearGradient
+                colors={["#FF5A1F", "#FF6A00"]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={{ borderRadius: 14, overflow: "hidden", height: 48 }}
+              >
+                <View className="flex-1 px-5 flex-row items-center justify-between">
+                  <View className="flex-1" />
+                  <Text className="text-base text-white font-bold">Start Quiz</Text>
+                  <View className="flex-1 items-end">
+                    <View className="w-6 h-6 rounded-full bg-surface items-center justify-center">
+                      <Ionicons name="arrow-forward" size={15} color="#FF7A00" />
+                    </View>
+                  </View>
+                </View>
+              </LinearGradient>
+            </TouchableOpacity>
           </View>
 
           {/* Battle with Friends Card */}
-          <View className="border border-black dark:border-dark-border rounded-2xl overflow-hidden dark:bg-dark-surface">
-            <View className=" w-full h-8 bg-primary"></View>
-            <View className=" w-full p-4 flex flex-col items-center gap-4">
-              <Image
-                source={require("../../assets/icons/swords.png")}
-                style={{ width: 48, height: 48 }}
-                tintColor="#FF6B35"
-              />
-              <View className="flex flex-col items-center gap-1">
-                <Text className="text-2xl text-custom-purple dark:text-gray-50 font-black">Battle With Friends</Text>
-                <Text className="text-sm text-center text-custom-purple dark:text-gray-300">
+          <View
+            className="bg-surface dark:bg-dark-surface rounded-2xl border border-border-warm dark:border-dark-border overflow-hidden"
+            style={{ shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: isDark ? 0.3 : 0.08, shadowRadius: 6, elevation: 3 }}
+          >
+            <View className="p-4 flex-row">
+              {/* Icon */}
+              <View className="w-[48px] h-[48px] rounded-xl bg-[#F4F4F5] dark:bg-[#151D27] items-center justify-center mr-3">
+                <Image
+                  source={require("../../assets/icons/swords.png")}
+                  style={{ width: 30, height: 30 }}
+                  tintColor={"#FF5A1F"}
+                  // tintColor={isDark ? "#D8B4FE" : "#4B155F"}
+                />
+              </View>
+              {/* Content */}
+              <View className="flex-1">
+                <Text className="text-xl font-semibold text-text-primary dark:text-dark-text-primary">
+                  Battle With Friends
+                </Text>
+                <Text className="text-sm text-text-secondary dark:text-dark-text-secondary mt-0.5 leading-[16px]">
                   Challenge friends to real-time maths battles!
                 </Text>
               </View>
-              <TouchableOpacity
-                onPress={() => {
-                  if (isGuest) {
-                    setGuestPromptReason("Register to battle with friends");
-                    setGuestPromptVisible(true);
-                  } else {
-                    router.push("/user/multiplayer-mode-selection");
-                  }
-                }}
-                disabled={loading}
-                activeOpacity={0.7}
+            </View>
+            {/* Button */}
+            <TouchableOpacity
+              onPress={() => {
+                if (isGuest) {
+                  setGuestPromptReason("Register to battle with friends");
+                  setGuestPromptVisible(true);
+                } else {
+                  router.push("/user/multiplayer-mode-selection");
+                }
+              }}
+              disabled={loading}
+              activeOpacity={0.7}
+              className="mx-4 mb-4"
+              style={{ shadowColor: isDark ? "#FF6A00" : "#32153F", shadowOpacity: isDark ? 0.12 : 0.10, shadowRadius: isDark ? 5 : 4, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
+            >
+              <LinearGradient
+                colors={["#FF5A1F", "#FF6A00"]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={{ borderRadius: 14, overflow: "hidden", height: 48 }}
               >
-                <LinearGradient
-                  colors={isDark ? ["#2D1B00", "#1A1200"] : ["#F05A2A", "#E04010"]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                  style={{ borderRadius: 8, overflow: "hidden" }}
-                >
-                  <View className="py-3 items-center justify-center w-72" style={{ position: "relative" }}>
-                    <Text className="text-white font-bold text-xl text-center">Start Battle</Text>
-                    {isGuest && (
-                      <Ionicons name="lock-closed" size={22} color="#ffffff" style={{ position: "absolute", right: 12 }} />
+                <View className="flex-1 px-5 flex-row items-center justify-between">
+                  <View className="flex-1" />
+                  <Text className="text-base text-white font-bold">Start Battle</Text>
+                  <View className="flex-1 items-end">
+                    {isGuest ? (
+                      <View className="w-6 h-6 rounded-full bg-white/20 items-center justify-center">
+                        <Ionicons name="lock-closed" size={11} color="#FFFFFF" />
+                      </View>
+                    ) : (
+                      <View className="w-6 h-6 rounded-full bg-surface items-center justify-center">
+                        <Ionicons name="arrow-forward" size={15} color="#FF7A00" />
+                      </View>
                     )}
                   </View>
-                </LinearGradient>
-              </TouchableOpacity>
-            </View>
+                </View>
+              </LinearGradient>
+            </TouchableOpacity>
           </View>
 
           {/* Practice Mode Card */}
-          <View className="border border-black dark:border-dark-border rounded-2xl overflow-hidden dark:bg-dark-surface">
-            <View className=" w-full h-8 bg-primary"></View>
-            <View className=" w-full p-4 flex flex-col items-center gap-4">
-              <Image
-                source={require("../../assets/icons/target.png")}
-                style={{ width: 48, height: 48 }}
-                tintColor="#FF6B35"
-              />
-              <View className="flex flex-col items-center gap-1">
-                <Text className="text-2xl text-custom-purple dark:text-gray-50 font-black">Practice Mode</Text>
-                <Text className="text-sm text-center text-custom-purple dark:text-gray-300">
+          <View
+            className="bg-surface dark:bg-dark-surface rounded-2xl border border-border-warm dark:border-dark-border"
+            style={{ shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: isDark ? 0.3 : 0.08, shadowRadius: 6, elevation: 3 }}
+          >
+            <View className="p-4 flex-row" >
+              {/* Icon */}
+              <View className="w-[48px] h-[48px] rounded-xl bg-[#F4F4F5] dark:bg-[#151D27] items-center justify-center mr-3">
+                <Image
+                  source={require("../../assets/icons/target.png")}
+                  style={{ width: 30, height: 30 }}
+                  tintColor={"#FF5A1F"}
+                />
+              </View>
+              {/* Content */}
+              <View className="flex-1">
+                <Text className="text-xl font-bold text-text-primary dark:text-dark-text-primary">
+                  Practice Mode
+                </Text>
+                <Text className="text-sm text-text-secondary dark:text-dark-text-secondary mt-0.5 leading-[16px]">
                   Practice and boost your calculation speed
                 </Text>
               </View>
-              <TouchableOpacity
-                onPress={() => {
-                  if (isGuest) {
-                    setGuestPromptReason("Register to access practice mode");
-                    setGuestPromptVisible(true);
-                  } else {
-                    router.push("/user/practice-mode-selection");
-                  }
-                }}
-                disabled={loading}
-                activeOpacity={0.7}
+            </View>
+            {/* Button */}
+            <TouchableOpacity
+              onPress={() => {
+                if (isGuest) {
+                  setGuestPromptReason("Register to access practice mode");
+                  setGuestPromptVisible(true);
+                } else {
+                  router.push("/user/practice-mode-selection");
+                }
+              }}
+              disabled={loading}
+              activeOpacity={0.7}
+              className="mx-4 mb-4"
+              style={{
+                shadowColor: "#000",
+                shadowOpacity: isDark ? 0.25 : 0.10,
+                shadowRadius: isDark ? 5 : 4,
+                shadowOffset: { width: 0, height: 2 },
+                elevation: 2,
+              }}
+            // style={{ shadowColor: isDark ? "#FF6A00" : "#32153F", shadowOpacity: isDark ? 0.12 : 0.10, shadowRadius: isDark ? 5 : 4, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
+            >
+              <LinearGradient
+                colors={["#FF5A1F", "#FF6A00"]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={{ borderRadius: 14, overflow: "hidden", height: 48 }}
               >
-                <LinearGradient
-                  colors={isDark ? ["#2D1B00", "#1A1200"] : ["#F05A2A", "#E04010"]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                  style={{ borderRadius: 8, overflow: "hidden" }}
-                >
-                  <View className="py-3 items-center justify-center w-72" style={{ position: "relative" }}>
-                    <Text className="text-white font-bold text-xl text-center">Start Practice</Text>
-                    {isGuest && (
-                      <Ionicons name="lock-closed" size={22} color="#ffffff" style={{ position: "absolute", right: 12 }} />
+                <View className="flex-1 px-5 flex-row items-center justify-between">
+                  <View className="flex-1" />
+                  <Text className="text-base text-white font-bold">Start Practice</Text>
+                  <View className="flex-1 items-end">
+                    {isGuest ? (
+                      <View className="w-6 h-6 rounded-full bg-white/20 items-center justify-center">
+                        <Ionicons name="lock-closed" size={15} color="#FFFFFF" />
+                      </View>
+                    ) : (
+                      <View className="w-6 h-6 rounded-full bg-surface items-center justify-center">
+                        <Ionicons name="arrow-forward" size={15} color="#FF6A00" />
+                      </View>
                     )}
                   </View>
-                </LinearGradient>
-              </TouchableOpacity>
-            </View>
+                </View>
+              </LinearGradient>
+            </TouchableOpacity>
           </View>
         </View>
 
         {/* Stats Section */}
         <View className="px-4 pb-4 flex-row justify-around">
           <TouchableOpacity className="items-center" onPress={handleStreakIconPress}>
-            <View className="bg-custom-gray dark:bg-dark-surface rounded-full w-16 h-16 flex justify-center items-center mb-2">
-              <Text className="text-2xl">🔥</Text>
+            <View className="bg-custom-gray dark:bg-dark-surface rounded-full w-11 h-11 flex justify-center items-center mb-2">
+              <Text style={{ fontSize: 18 }}>🔥</Text>
             </View>
-            <Text className="text-sm dark:text-gray-300">Streak</Text>
-            <Text className="text-primary text-lg font-bold">{userStreak}</Text>
+            <Text style={{ fontSize: 11 }} className="text-text-secondary dark:text-dark-text-secondary">Streak</Text>
+            <Text style={{ fontSize: 13 }} className="text-primary font-bold">{userStreak}</Text>
           </TouchableOpacity>
 
           <View className="items-center">
-            <View className="bg-custom-gray dark:bg-dark-surface rounded-full w-16 h-16 flex justify-center items-center mb-2">
-              <Text className="text-2xl">💎</Text>
+            <View className="bg-custom-gray dark:bg-dark-surface rounded-full w-11 h-11 flex justify-center items-center mb-2">
+              <Text style={{ fontSize: 18 }}>🏆</Text>
             </View>
-            <Text className="text-sm dark:text-gray-300">High Score</Text>
-            <Text className="text-primary text-lg font-bold">{userPoints}</Text>
+            <Text style={{ fontSize: 11 }} className="text-text-secondary dark:text-dark-text-secondary">High Score</Text>
+            <Text style={{ fontSize: 13 }} className="text-primary font-bold">{userPoints}</Text>
           </View>
 
           <View className="items-center">
-            <View className="bg-custom-gray dark:bg-dark-surface rounded-full w-16 h-16 flex justify-center items-center mb-2">
-              <Text className="text-2xl">👥</Text>
+            <View className="bg-custom-gray dark:bg-dark-surface rounded-full w-11 h-11 flex justify-center items-center mb-2">
+              <Text style={{ fontSize: 18 }}>👥</Text>
             </View>
-            <Text className="text-sm dark:text-gray-300">Referrals</Text>
-            <Text className="text-primary text-lg font-bold">{referrals}</Text>
+            <Text style={{ fontSize: 11 }} className="text-text-secondary dark:text-dark-text-secondary">Referrals</Text>
+            <Text style={{ fontSize: 13 }} className="text-primary font-bold">{referrals}</Text>
           </View>
         </View>
 
         {/* Banner Ad */}
         {showAds && (
-          <View className="items-center pb-4">
+          <View style={{ alignItems: "center", overflow: "hidden", width: "100%" }} className="pb-4">
             <BannerAd
               unitId={BANNER_AD_UNIT_ID!}
               size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
@@ -1229,17 +1296,17 @@ export default function HomeScreen() {
         {/* Exit App Confirmation Modal */}
         <Modal visible={showExitDialog} transparent animationType="fade">
           <View className="flex-1 justify-center items-center bg-black/60">
-            <View className="bg-white dark:bg-dark-surface rounded-2xl p-6 mx-8 items-center">
-              <Text className="text-2xl font-bold text-center mb-4 text-gray-900 dark:text-gray-50">Exit App</Text>
-              <Text className="text-gray-600 dark:text-gray-300 text-center mb-6">
+            <View className="bg-white dark:bg-dark-surface rounded-2xl p-6 mx-8 items-center border border-border-warm dark:border-dark-border">
+              <Text className="text-2xl font-bold text-center mb-4 text-text-primary dark:text-dark-text-primary">Exit App</Text>
+              <Text className="text-text-secondary dark:text-dark-text-secondary text-center mb-6">
                 Are you sure you want to quit TezMaths?
               </Text>
               <View className="flex-row gap-4">
                 <TouchableOpacity
-                  className="bg-gray-200 dark:bg-gray-700 rounded-full px-6 py-3 flex-1"
+                  className="bg-surface-alt dark:bg-dark-elevated rounded-full px-6 py-3 flex-1"
                   onPress={handleResumeApp}
                 >
-                  <Text className="text-gray-900 dark:text-gray-50 font-bold text-center">Resume</Text>
+                  <Text className="text-text-primary dark:text-dark-text-primary font-bold text-center">Resume</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   className="bg-red-500 rounded-full px-6 py-3 flex-1"
@@ -1255,46 +1322,46 @@ export default function HomeScreen() {
         {/* Streak Popup Modal */}
         <Modal visible={showStreakPopup} transparent animationType="fade">
           <View className="flex-1 justify-center items-center bg-black/60">
-            <View className="bg-white dark:bg-dark-surface rounded-2xl p-6 mx-8 items-center">
+            <View className="bg-white dark:bg-dark-surface rounded-2xl p-6 mx-8 items-center border border-border-warm dark:border-dark-border">
               {streakPopupType === "completion" && streakPopupMessage ? (
                 <>
-                  <Text className="text-4xl mb-4">🔥</Text>
-                  <Text className="text-2xl font-bold text-center mb-2 text-gray-900 dark:text-gray-50">
+                  <Text className="text-4xl mb-4">??</Text>
+                  <Text className="text-2xl font-bold text-center mb-2 text-text-primary dark:text-dark-text-primary">
                     {streakPopupMessage}
                   </Text>
-                  <Text className="text-gray-600 dark:text-gray-300 text-center mb-4">
+                  <Text className="text-text-secondary dark:text-dark-text-secondary text-center mb-4">
                     Keep it up! Come back tomorrow to maintain your streak.
                   </Text>
                   <TouchableOpacity
-                    className="bg-gray-900 dark:bg-gray-50 rounded-full px-6 py-3"
+                    className="bg-primary rounded-full px-6 py-3"
                     onPress={() => { setShowStreakPopup(false); setStreakPopupMessage(""); }}
                   >
-                    <Text className="text-white dark:text-gray-900 font-bold">Awesome!</Text>
+                    <Text className="text-white font-bold">Awesome!</Text>
                   </TouchableOpacity>
                 </>
               ) : (
                 <>
                   <Text className="text-4xl mb-4">🔥</Text>
-                  <Text className="text-2xl font-bold text-center mb-2 text-gray-900 dark:text-gray-50">
+                  <Text className="text-2xl font-bold text-center mb-2 text-text-primary dark:text-dark-text-primary">
                     Current Streak: Day {userStreak}
                   </Text>
                   {userStreak === 0 ? (
-                    <Text className="text-gray-600 dark:text-gray-300 text-center mb-4">
+                    <Text className="text-text-secondary dark:text-dark-text-secondary text-center mb-4">
                       Complete a quiz today to start your streak!
                     </Text>
                   ) : (
-                    <Text className="text-gray-600 dark:text-gray-300 text-center mb-4">
+                    <Text className="text-text-secondary dark:text-dark-text-secondary text-center mb-4">
                       Great job! Keep playing daily to maintain your streak.
                     </Text>
                   )}
-                  <Text className="text-sm text-gray-500 dark:text-gray-400 text-center mb-6">
-                    💡 Tip: If you don't play for two consecutive days, your streak will reset to 0.
+                  <Text className="text-sm text-text-muted dark:text-dark-text-muted text-center mb-6">
+                    ?? Tip: If you don't play for two consecutive days, your streak will reset to 0.
                   </Text>
                   <TouchableOpacity
-                    className="bg-gray-900 dark:bg-gray-50 rounded-full px-6 py-3"
+                    className="bg-primary rounded-full px-6 py-3"
                     onPress={() => setShowStreakPopup(false)}
                   >
-                    <Text className="text-white dark:text-gray-900 font-bold">Got it!</Text>
+                    <Text className="text-white font-bold">Got it!</Text>
                   </TouchableOpacity>
                 </>
               )}
@@ -1304,7 +1371,7 @@ export default function HomeScreen() {
 
       </ScrollView>
 
-      {/* ─── Exam Edit Modal ──────────────────────────────────────────────── */}
+      {/* --- Exam Edit Modal ------------------------------------------------ */}
       <Modal visible={showExamModal} transparent animationType="slide">
         <View
           style={{
@@ -1315,7 +1382,7 @@ export default function HomeScreen() {
         >
           <View
             style={{
-              backgroundColor: isDark ? "#25253A" : "#fff",
+              backgroundColor: isDark ? "#111820" : "#fff",
               borderTopLeftRadius: 24,
               borderTopRightRadius: 24,
               padding: 24,
@@ -1324,16 +1391,16 @@ export default function HomeScreen() {
           >
             {/* Modal Header */}
             <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
-              <Text style={{ fontSize: 20, fontWeight: "900", color: isDark ? "#F9FAFB" : "#1F2937" }}>
+              <Text style={{ fontSize: 20, fontWeight: "900", color: isDark ? "#FFFFFF" : "#1F2937" }}>
                 {examData ? "Edit Exam Goal" : "Set Exam Goal"}
               </Text>
               <TouchableOpacity onPress={() => setShowExamModal(false)}>
-                <Text style={{ fontSize: 22, color: isDark ? "#9CA3AF" : "#6B7280" }}>✕</Text>
+                <Text style={{ fontSize: 20, fontWeight: "bold", color: isDark ? "#FFFFFF" : "#374151" }}>✕</Text>
               </TouchableOpacity>
             </View>
 
             {/* Exam Name Input */}
-            <Text style={{ fontSize: 13, fontWeight: "700", color: isDark ? "#D1D5DB" : "#374151", marginBottom: 6 }}>
+            <Text style={{ fontSize: 13, fontWeight: "700", color: isDark ? "#C9CDD3" : "#374151", marginBottom: 6 }}>
               Exam Name
             </Text>
             <TextInput
@@ -1343,19 +1410,19 @@ export default function HomeScreen() {
               placeholderTextColor={isDark ? "#9CA3AF" : "#6B7280"}
               style={{
                 borderWidth: 1.5,
-                borderColor: isDark ? "#374151" : "#E5E7EB",
+                borderColor: isDark ? "#29313B" : "#E5E7EB",
                 borderRadius: 12,
                 paddingHorizontal: 14,
                 paddingVertical: 12,
                 fontSize: 15,
-                color: isDark ? "#F9FAFB" : "#111827",
+                color: isDark ? "#FFFFFF" : "#111827",
                 marginBottom: 16,
-                backgroundColor: isDark ? "#1A1A2E" : "#F9FAFB",
+                backgroundColor: isDark ? "#151D27" : "#F9FAFB",
               }}
             />
 
             {/* Exam Date Input */}
-            <Text style={{ fontSize: 13, fontWeight: "700", color: isDark ? "#D1D5DB" : "#374151", marginBottom: 6 }}>
+            <Text style={{ fontSize: 13, fontWeight: "700", color: isDark ? "#C9CDD3" : "#374151", marginBottom: 6 }}>
               Exam Date
             </Text>
             <TextInput
@@ -1380,14 +1447,14 @@ export default function HomeScreen() {
               maxLength={10}
               style={{
                 borderWidth: 1.5,
-                borderColor: isDark ? "#374151" : "#E5E7EB",
+                borderColor: isDark ? "#29313B" : "#E5E7EB",
                 borderRadius: 12,
                 paddingHorizontal: 14,
                 paddingVertical: 12,
                 fontSize: 15,
-                color: isDark ? "#F9FAFB" : "#111827",
+                color: isDark ? "#FFFFFF" : "#111827",
                 marginBottom: 6,
-                backgroundColor: isDark ? "#1A1A2E" : "#F9FAFB",
+                backgroundColor: isDark ? "#151D27" : "#F9FAFB",
               }}
             />
             {/* Hint + live validation feedback */}
@@ -1404,7 +1471,7 @@ export default function HomeScreen() {
                 else if (year < 2024) msg = 'Year must be 2024 or later';
                 return (
                   <Text style={{ fontSize: 11, color: '#EF4444', marginBottom: 24 }}>
-                    ⚠ {msg}
+                    ? {msg}
                   </Text>
                 );
               })()
@@ -1417,20 +1484,26 @@ export default function HomeScreen() {
             {/* Save Button */}
             <TouchableOpacity
               onPress={handleSaveExam}
-              style={{
-                backgroundColor: "#F97316",
-                borderRadius: 14,
-                paddingVertical: 14,
-                alignItems: "center",
-                marginBottom: 12,
-              }}
+              activeOpacity={0.85}
+              style={{ marginBottom: 12 }}
             >
-              <Text style={{ color: "#fff", fontWeight: "900", fontSize: 16 }}>
-                Save Exam Goal
-              </Text>
+              <LinearGradient
+                colors={["#FF5A1F", "#FF6A00"]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={{
+                  borderRadius: 14,
+                  paddingVertical: 14,
+                  alignItems: "center",
+                }}
+              >
+                <Text className="text-base font-bold" style={{ color: "#fff" }}>
+                  Save Exam Goal
+                </Text>
+              </LinearGradient>
             </TouchableOpacity>
 
-            {/* Clear button — only shown when exam is already set */}
+            {/* Clear button � only shown when exam is already set */}
             {examData && (
               <TouchableOpacity
                 onPress={() => {
@@ -1466,7 +1539,7 @@ export default function HomeScreen() {
           </View>
         </View>
       </Modal>
-      {/* ──────────────────────────────────────────────────────────────────────── */}
+      {/* ------------------------------------------------------------------------ */}
 
       {/* Guest Registration Prompt Modal */}
       <RegistrationPromptModal

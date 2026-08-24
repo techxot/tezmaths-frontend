@@ -1,4 +1,4 @@
-import { FontAwesome } from "@expo/vector-icons";
+import { FontAwesome, Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -17,16 +17,14 @@ import {
   View,
 } from "react-native";
 import { BannerAd, BannerAdSize } from "react-native-google-mobile-ads";
+import { useTheme } from "../../contexts/ThemeContext";
 import { auth } from "../../firebase/firebaseConfig";
+import { useAds } from "../../utils/adContext";
 import { BANNER_AD_UNIT_ID } from "../../utils/adService";
 import { battleManager } from "../../utils/battleManager";
 import {
-  canPlayBattle,
-  getBattleStats,
-  incrementBattleCount
+  getBattleStats
 } from "../../utils/dailyLimitsUtils";
-import { useAds } from "../../utils/adContext";
-import { useTheme } from "../../contexts/ThemeContext";
 
 // ─── Subscription flag ────────────────────────────────────────────────────────
 // Set to true for subscribers to skip ads. Wire up real logic later.
@@ -123,7 +121,7 @@ export default function MultiplayerModeSelection() {
         if (cachedLock) {
           lockConfig = JSON.parse(cachedLock);
         }
-      } catch {}
+      } catch { }
 
       if (!lockConfig) {
         // Fetch from REST API (served from server memory cache — 0 Firebase reads)
@@ -133,7 +131,7 @@ export default function MultiplayerModeSelection() {
           if (appConfig?.featureLocks?.battle) {
             lockConfig = appConfig.featureLocks.battle;
           }
-        } catch {}
+        } catch { }
 
         // If API also fails, use safe defaults
         if (!lockConfig) {
@@ -141,7 +139,7 @@ export default function MultiplayerModeSelection() {
         }
 
         // Persist indefinitely — updated on demand via admin action
-        AsyncStorage.setItem(LOCK_CACHE_KEY, JSON.stringify(lockConfig)).catch(() => {});
+        AsyncStorage.setItem(LOCK_CACHE_KEY, JSON.stringify(lockConfig)).catch(() => { });
       }
 
       const lockType = lockConfig.lockType || "limit";
@@ -530,27 +528,29 @@ export default function MultiplayerModeSelection() {
   }, []);
 
   return (
-    <View className="flex-1 bg-white dark:bg-dark-bg">
+    <View className="flex-1 bg-background dark:bg-dark-bg">
+      {/* Header Gradient */}
       <LinearGradient
-        colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+        colors={isDark ? ["#F0441F", "#FF6A00"] : ["#FF4B1F", "#FF7A00"]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 0 }}
-        style={{ overflow: "hidden", marginTop: 20 }}
+        style={{ marginHorizontal: 4, marginTop: 12, borderRadius: 17, overflow: "hidden" }}
+        className="h-[72px]"
       >
-        <View className="px-4 py-4">
-          <View className="flex-row justify-center items-center gap-2">
+        <View className="flex-1 flex-row items-center px-5">
+          <View className="w-[42px] h-[42px] rounded-full bg-white/15 border border-white/30 items-center justify-center mr-3">
             <Image
               source={require("../../assets/icons/swords.png")}
-              style={{ width: 24, height: 24 }}
-              tintColor={isDark ? "#F05A2A" : "#FFFFFF"}
+              style={{ width: 22, height: 22 }}
+              tintColor="#FFFFFF"
             />
-            <Text className="text-white text-3xl font-black">Battle Mode</Text>
           </View>
+          <Text className="text-white text-2xl font-bold tracking-tight">Battle Mode</Text>
         </View>
       </LinearGradient>
 
       <ScrollView
-        className="bg-white dark:bg-dark-bg"
+        className="flex-1"
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
           flexGrow: 1,
@@ -558,307 +558,304 @@ export default function MultiplayerModeSelection() {
         }}
         showsVerticalScrollIndicator={false}
       >
-        <View className="px-5 py-6">
-          <View className="flex-col justify-center items-center mb-0">
-            <Text className="text-custom-purple dark:text-purple-300 text-3xl font-black text-center">
-              Choose Your Battle Mode!
+        {/* Title Section */}
+        <View className="px-5 pt-5 pb-3">
+          <View className="flex-row justify-center items-center">
+            <Text className="text-text-primary dark:text-dark-text-primary text-3xl font-black text-center">
+              Choose Your{" "}
+              <Text className="text-primary">Battle Mode!</Text>
             </Text>
-            <Text className="text-custom-purple dark:text-purple-300 text-center text-base mt-3 italic leading-6">
-              Experience competitive math battles with players worldwide.
-              Challenge yourself and climb the leaderboard!
-            </Text>
+
           </View>
+          <Text className="text-text-secondary dark:text-dark-text-secondary text-center text-sm mt-2 leading-[18px]">
+            Experience competitive math battles with players worldwide.
+            Challenge yourself and climb the leaderboard!
+          </Text>
         </View>
 
-        <View className="px-5 flex flex-col gap-6">
-          {/* Random Player Mode */}
-          <View className="bg-white dark:bg-dark-surface rounded-2xl border border-black dark:border-dark-border overflow-hidden">
-            <View className="w-full h-8 bg-primary"></View>
-            <View className="p-6 py-4 flex flex-col items-center gap-5">
-              <View className="flex flex-col items-center gap-2">
-                <Text className="text-2xl text-custom-purple dark:text-purple-300 font-black">
+        <View className="px-4 flex flex-col gap-4">
+
+          {/* ─── RANDOM PLAYER CARD ─────────────────────────────────────── */}
+          <View
+            className="bg-surface dark:bg-dark-surface rounded-2xl border border-border-warm dark:border-dark-border overflow-hidden"
+            style={{ shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: isDark ? 0.3 : 0.08, shadowRadius: 6, elevation: 3 }}
+          >
+            <View className="p-4 flex-row">
+              {/* Icon — neutral circle with user */}
+              <View className="w-[48px] h-[48px] rounded-xl bg-[#F4F4F5] dark:bg-[#151D27] items-center justify-center mr-3">
+                <FontAwesome name="user" size={30}
+                  color="#FF5A1F" />
+              </View>
+              {/* Content */}
+              <View className="flex-1">
+                <Text className="text-xl font-semibold text-text-primary dark:text-dark-text-primary">
                   Random Player
                 </Text>
-                <Text className="text-sm text-center text-custom-purple dark:text-purple-300 leading-5">
-                  Get matched with a random opponent for an exciting battle!
-                  Quick and competitive.
+                <Text className="text-sm text-text-secondary dark:text-dark-text-secondary mt-0.5 leading-[16px]">
+                  Get matched with a random opponent for an exciting battle! Quick and competitive.
                 </Text>
               </View>
+            </View>
 
-              {/* BATTLE LIMIT INDICATOR */}
-              {!battleStats.isPremium && battleStats.remainingCount >= 0 && (
-                <View className={`w-full px-4 py-3 rounded-xl ${battleStats.remainingCount === 0 ? 'bg-red-50 border-2 border-red-300' : 'bg-light-orange border-2 border-orange-300'
+            {/* Battle Limit — full width pill */}
+            {!battleStats.isPremium && battleStats.remainingCount >= 0 && (
+              <View className={`mx-4 mb-3 px-4 py-2.5 rounded-xl flex-row items-center justify-center ${battleStats.remainingCount === 0
+                ? "bg-error/10 dark:bg-error/20"
+                : "bg-primary/10 dark:bg-primary/15"
+                }`}>
+                <FontAwesome
+                  name={battleStats.remainingCount === 0 ? "lock" : "bolt"}
+                  size={13}
+                  color={battleStats.remainingCount === 0 ? "#EF4444" : "#FF6A00"}
+                />
+                <Text className={`ml-2 text-[12px] font-bold ${battleStats.remainingCount === 0 ? "text-error" : "text-primary"
                   }`}>
-                  <View className="flex-row items-center justify-center gap-2">
-                    <FontAwesome
-                      name={battleStats.remainingCount === 0 ? "lock" : "bolt"}
-                      size={16}
-                      color={battleStats.remainingCount === 0 ? "#DC2626" : "#F97316"}
-                    />
-                    <Text className={`font-bold text-sm ${battleStats.remainingCount === 0 ? 'text-red-600' : 'text-orange-600'
-                      }`}>
-                      {battleStats.remainingCount === 0
-                        ? "Daily Limit Reached!"
-                        : `Free Battles Today: ${battleStats.remainingCount}/${battleStats.limit}`
-                      }
-                    </Text>
-                  </View>
-                  {battleStats.remainingCount === 0 && (
-                    <TouchableOpacity
-                      className="mt-2 py-2 bg-orange-500 rounded-lg"
-                      onPress={() => router.push("/user/subscription")}
-                    >
-                      <Text className="text-white text-center font-bold text-xs">
-                        Subscribe for Unlimited Battles
-                      </Text>
-                    </TouchableOpacity>
-                  )}
-                </View>
-              )}
+                  {battleStats.remainingCount === 0
+                    ? "Daily Limit Reached!"
+                    : `Free Battles Today: ${battleStats.remainingCount}/${battleStats.limit}`}
+                </Text>
+              </View>
+            )}
 
-              {battleStats.isPremium && (
-                <View className="w-full px-4 py-3 rounded-xl bg-purple-50 border-2 border-purple-300">
-                  <View className="flex-row items-center justify-center gap-2">
-                    <FontAwesome name="star" size={16} color="#9333EA" />
-                    <Text className="font-bold text-sm text-custom-purple dark:text-purple-300">
-                      Premium: Unlimited Battles
-                    </Text>
-                  </View>
-                </View>
-              )}
+            {battleStats.isPremium && (
+              <View className="mx-4 mb-3 px-4 py-2.5 rounded-full bg-accent-purple/10 dark:bg-accent-purple/20 flex-row items-center justify-center">
+                <FontAwesome name="star" size={13} color="#A21CAF" />
+                <Text className="ml-2 text-[12px] font-bold text-accent-premium">
+                  Premium: Unlimited Battles
+                </Text>
+              </View>
+            )}
 
-              {!randomMode.searching ? (
-                <TouchableOpacity
-                  onPress={handleRandomMatch}
-                  disabled={isLoading || !battleStats.isOpen}
-                  className="w-full"
+            {/* Button */}
+            {!randomMode.searching ? (
+              <TouchableOpacity
+                onPress={handleRandomMatch}
+                disabled={isLoading || !battleStats.isOpen}
+                className="mx-4 mb-4"
+                style={{ shadowColor: isDark ? "#FF6A00" : "#32153F", shadowOpacity: isDark ? 0.12 : 0.10, shadowRadius: isDark ? 5 : 4, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
+              >
+                <LinearGradient
+                  colors={["#FF5A1F", "#FF6A00"]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={{ borderRadius: 14, overflow: "hidden", height: 48, opacity: (isLoading || !battleStats.isOpen) ? 0.5 : 1 }}
                 >
-                  <LinearGradient
-                    colors={isDark ? ["#2D1B00", "#1A1200"] : ["#F05A2A", "#E04010"]}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 0 }}
-                    style={{
-                      borderRadius: 12,
-                      overflow: "hidden",
-                      opacity: (isLoading || !battleStats.isOpen) ? 0.5 : 1,
-                    }}
-                  >
-                    <View className="py-4 px-8">
-                      <Text className="text-white font-bold text-lg text-center">
-                        {!battleStats.isOpen ? "Locked" : "Find Random Battle"}
-                      </Text>
+                  <View className="flex-1 px-5 flex-row items-center justify-between">
+                    <View className="flex-1" />
+                    <Text className="text-white font-bold text-base">
+                      {!battleStats.isOpen ? "Locked" : "Find Random Battle"}
+                    </Text>
+                    <View className="flex-1 items-end">
+                      {battleStats.isOpen && (
+                        <View className="w-6 h-6 rounded-full bg-surface items-center justify-center">
+                          <Ionicons name="arrow-forward" size={15} color="#FF7A00" />
+
+                        </View>
+                      )}
                     </View>
-                  </LinearGradient>
+                  </View>
+                </LinearGradient>
+              </TouchableOpacity>
+            ) : (
+              <View className="mx-4 mb-4 items-center gap-3">
+                <ActivityIndicator size="large" color={isDark ? "#FF6A00" : "#FF5A1F"} />
+                <Text className="text-primary font-bold text-sm">Connecting...</Text>
+                <TouchableOpacity
+                  className="px-5 py-2 bg-surface-alt dark:bg-dark-elevated rounded-lg"
+                  onPress={handleCancelRandomSearch}
+                  disabled={isLoading}
+                >
+                  <Text className="text-text-secondary dark:text-dark-text-secondary font-bold text-[12px]">Cancel</Text>
                 </TouchableOpacity>
-              ) : (
-                <View className="flex flex-col items-center gap-4">
-                  <ActivityIndicator size="large" color={isDark ? "#B84C8A" : "#76184F"} />
-                  <Text className="text-custom-purple dark:text-purple-300 font-bold text-lg">Connecting...</Text>
-                  <TouchableOpacity
-                    className="px-6 py-3 bg-custom-gray dark:bg-gray-700 rounded-lg"
-                    onPress={handleCancelRandomSearch}
-                    disabled={isLoading}
+              </View>
+            )}
+          </View>
+
+          {/* ─── QUIZ CODE CARD ─────────────────────────────────────────── */}
+          <View
+            className="bg-surface dark:bg-dark-surface rounded-2xl border border-border-warm dark:border-dark-border overflow-hidden"
+            style={{ shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: isDark ? 0.3 : 0.08, shadowRadius: 6, elevation: 3 }}
+          >
+            <View className="p-4 flex-row">
+              {/* Icon — neutral rounded square with 123 */}
+              <View className="w-[48px] h-[48px] rounded-xl bg-[#F4F4F5] dark:bg-[#151D27] items-center justify-center mr-3">
+                <Text className="text-[#FF5A1F] text-xl font-black">123</Text>
+              </View>
+              <View className="flex-1">
+                <Text className="text-xl font-semibold text-text-primary dark:text-dark-text-primary">Quiz Code</Text>
+                <Text className="text-sm text-text-secondary dark:text-dark-text-secondary mt-0.5 leading-[16px]">
+                  Join a specific battle using a quiz code from your friend! Perfect for private matches.
+                </Text>
+              </View>
+            </View>
+
+            {!quizCodeMode.visible ? (
+              <TouchableOpacity onPress={showQuizCodeMode} disabled={isLoading} className="mx-4 mb-4"
+                style={{ shadowColor: isDark ? "#FF6A00" : "#32153F", shadowOpacity: isDark ? 0.12 : 0.10, shadowRadius: isDark ? 5 : 4, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
+              >
+                <LinearGradient
+                  colors={["#FF5A1F", "#FF6A00"]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={{ borderRadius: 14, overflow: "hidden", height: 48, opacity: isLoading ? 0.7 : 1 }}
+                >
+                  <View className="flex-1 px-5 flex-row items-center justify-between">
+                    <View className="flex-1" />
+                    <Text className="text-white font-bold text-base">Enter Quiz Code</Text>
+                    <View className="flex-1 items-end">
+                      <View className="w-6 h-6 rounded-full bg-surface items-center justify-center">
+                        <Ionicons name="arrow-forward" size={15} color="#FF7A00" />
+                      </View>
+                    </View>
+                  </View>
+                </LinearGradient>
+              </TouchableOpacity>
+            ) : (
+              <View className="mx-4 mb-4 gap-3">
+                <TextInput
+                  className="border border-border-warm dark:border-dark-border rounded-xl px-4 py-3 text-center text-[15px] font-bold text-text-primary dark:text-dark-text-primary bg-surface-alt dark:bg-dark-elevated"
+                  placeholder="Enter Quiz Code"
+                  placeholderTextColor={isDark ? "#858C96" : "#92929A"}
+                  value={quizCodeMode.code}
+                  onChangeText={handleQuizCodeInput}
+                  maxLength={8}
+                  autoCapitalize="characters"
+                  autoFocus={true}
+                  returnKeyType="done"
+                  onSubmitEditing={handleJoinQuizCode}
+                  blurOnSubmit={true}
+                  editable={!quizCodeMode.joining}
+                />
+                <View className="flex-row gap-2">
+                  <TouchableOpacity className="flex-1" onPress={handleJoinQuizCode} disabled={quizCodeMode.joining}
+                    style={{ shadowColor: isDark ? "#FF6A00" : "#32153F", shadowOpacity: isDark ? 0.12 : 0.10, shadowRadius: isDark ? 5 : 4, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
                   >
-                    <Text className="text-custom-purple dark:text-purple-300 font-bold">Cancel</Text>
+                    <LinearGradient
+                      colors={["#FF5A1F", "#FF6A00"]}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 0 }}
+                      style={{ borderRadius: 14, overflow: "hidden", height: 48, opacity: quizCodeMode.joining ? 0.7 : 1 }}
+                    >
+                      <View className="flex-1 flex-row justify-center items-center gap-2">
+                        {quizCodeMode.joining && <ActivityIndicator size="small" color="white" />}
+                        <Text className="text-white font-bold text-base">
+                          {quizCodeMode.joining ? "Joining..." : "Join Battle"}
+                        </Text>
+                      </View>
+                    </LinearGradient>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    className="px-4 py-3 bg-surface-alt dark:bg-dark-elevated rounded-xl"
+                    onPress={cancelMode}
+                    disabled={quizCodeMode.joining}
+                  >
+                    <Text className="text-text-secondary dark:text-dark-text-secondary font-bold text-base">Cancel</Text>
                   </TouchableOpacity>
                 </View>
-              )}
-            </View>
+              </View>
+            )}
           </View>
 
-          {/* Quiz Code Mode */}
-          <View className="bg-white dark:bg-dark-surface rounded-2xl border border-black dark:border-dark-border overflow-hidden">
-            <View className="w-full h-8 bg-primary"></View>
-            <View className="p-6 py-4 flex flex-col items-center gap-5">
-              <View className="flex-col items-center gap-2">
-                <Text className="text-2xl text-custom-purple dark:text-purple-300 font-black">
-                  Quiz Code
-                </Text>
-                <Text className="text-sm text-center text-custom-purple dark:text-purple-300 leading-5">
-                  Join a specific battle using a quiz code from your friend!
-                  Perfect for private matches.
+          {/* ─── CREATE ROOM CARD ───────────────────────────────────────── */}
+          <View
+            className="bg-surface dark:bg-dark-surface rounded-2xl border border-border-warm dark:border-dark-border overflow-hidden"
+            style={{ shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: isDark ? 0.3 : 0.08, shadowRadius: 6, elevation: 3 }}
+          >
+            <View className="p-4 flex-row">
+              {/* Icon — neutral rounded square with house */}
+              <View className="w-[48px] h-[48px] rounded-xl bg-[#F4F4F5] dark:bg-[#151D27] items-center justify-center mr-3">
+                <FontAwesome name="home" size={30}
+                  color="#FF5A1F"/>
+              </View>
+              <View className="flex-1">
+                <Text className="text-xl font-semibold text-text-primary dark:text-dark-text-primary">Create Room</Text>
+                <Text className="text-sm text-text-secondary dark:text-dark-text-secondary mt-0.5 leading-[16px]">
+                  Create your own battle room and invite friends to join! Be the host and control the game.
                 </Text>
               </View>
-
-              {!quizCodeMode.visible ? (
-                <TouchableOpacity
-                  onPress={showQuizCodeMode}
-                  disabled={isLoading}
-                  className="w-full"
-                >
-                  <LinearGradient
-                    colors={isDark ? ["#2D1B00", "#1A1200"] : ["#F05A2A", "#E04010"]}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 0 }}
-                    style={{
-                      borderRadius: 12,
-                      overflow: "hidden",
-                      opacity: isLoading ? 0.7 : 1,
-                    }}
-                  >
-                    <View className="py-4 px-8">
-                      <Text className="text-white font-bold text-lg text-center">
-                        Enter Quiz Code
-                      </Text>
-                    </View>
-                  </LinearGradient>
-                </TouchableOpacity>
-              ) : (
-                <View className="w-full flex flex-col gap-4">
-                  <TextInput
-                    className="border-2 border-custom-purple rounded-xl px-4 py-4 text-center text-lg font-bold text-black dark:text-gray-50 bg-light-orange dark:bg-gray-800"
-                    placeholder="Enter Quiz Code"
-                    placeholderTextColor={isDark ? "#9CA3AF" : "#000"}
-                    value={quizCodeMode.code}
-                    onChangeText={handleQuizCodeInput}
-                    maxLength={8}
-                    autoCapitalize="characters"
-                    autoFocus={true}
-                    returnKeyType="done"
-                    onSubmitEditing={handleJoinQuizCode}
-                    blurOnSubmit={true}
-                    editable={!quizCodeMode.joining}
-                  />
-                  <View className="flex-row gap-3">
-                    <TouchableOpacity
-                      className="flex-1"
-                      onPress={handleJoinQuizCode}
-                      disabled={quizCodeMode.joining}
-                    >
-                      <LinearGradient
-                        colors={isDark ? ["#2D1B00", "#1A1200"] : ["#F05A2A", "#E04010"]}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 0 }}
-                        style={{
-                          borderRadius: 12,
-                          overflow: "hidden",
-                          opacity: quizCodeMode.joining ? 0.7 : 1,
-                        }}
-                      >
-                        <View className="py-4 flex-row justify-center items-center gap-2">
-                          {quizCodeMode.joining && (
-                            <ActivityIndicator size="small" color="white" />
-                          )}
-                          <Text className="text-white font-bold text-base">
-                            {quizCodeMode.joining
-                              ? "Joining..."
-                              : "Join Battle"}
-                          </Text>
-                        </View>
-                      </LinearGradient>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      className="px-6 py-4 bg-custom-gray dark:bg-gray-700 rounded-xl"
-                      onPress={cancelMode}
-                      disabled={quizCodeMode.joining}
-                    >
-                      <Text className="text-custom-purple dark:text-purple-300 font-bold">
-                        Cancel
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              )}
             </View>
-          </View>
 
-          {/* Create Room Mode */}
-          <View className="bg-white dark:bg-dark-surface rounded-2xl border border-black dark:border-dark-border overflow-hidden">
-            <View className="w-full h-8 bg-primary"></View>
-            <View className="p-6 py-4 flex flex-col items-center gap-5">
-              <View className="flex flex-col items-center gap-2">
-                <Text className="text-2xl text-custom-purple dark:text-purple-300 font-black">
-                  🏠 Create Room
-                </Text>
-                <Text className="text-sm text-center text-custom-purple dark:text-purple-300 leading-5">
-                  Create your own battle room and invite friends to join! Be the
-                  host and control the game.
-                </Text>
+            {!createRoomMode.visible ? (
+              <TouchableOpacity onPress={showCreateRoomMode} disabled={isLoading} className="mx-4 mb-4"
+                style={{ shadowColor: isDark ? "#FF6A00" : "#32153F", shadowOpacity: isDark ? 0.12 : 0.10, shadowRadius: isDark ? 5 : 4, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
+              >
+                <LinearGradient
+                  colors={["#FF5A1F", "#FF6A00"]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={{ borderRadius: 14, overflow: "hidden", height: 48, opacity: isLoading ? 0.7 : 1 }}
+                >
+                  <View className="flex-1 px-5 flex-row items-center justify-between">
+                    <View className="flex-1" />
+                    <Text className="text-white font-bold text-base">Create New Room</Text>
+                    <View className="flex-1 items-end">
+                      <View className="w-6 h-6 rounded-full bg-surface items-center justify-center">
+                        <Ionicons name="arrow-forward" size={15} color="#FF7A00" />
+                      </View>
+                    </View>
+                  </View>
+                </LinearGradient>
+              </TouchableOpacity>
+            ) : (
+              <View className="mx-4 mb-4 gap-3">
+                <TextInput
+                  className="border border-border-warm dark:border-dark-border rounded-xl px-4 py-3 text-center text-[15px] text-text-primary dark:text-dark-text-primary bg-surface-alt dark:bg-dark-elevated"
+                  placeholder="Enter Room Name (Optional)"
+                  placeholderTextColor={isDark ? "#858C96" : "#92929A"}
+                  value={createRoomMode.name}
+                  onChangeText={(text) => setCreateRoomMode((prev) => ({ ...prev, name: text }))}
+                  maxLength={20}
+                  returnKeyType="done"
+                  onSubmitEditing={handleCreateRoom}
+                  blurOnSubmit={true}
+                  editable={!createRoomMode.creating}
+                />
+                <View className="flex-row gap-2">
+                  <TouchableOpacity className="flex-1" onPress={handleCreateRoom} disabled={createRoomMode.creating}
+                    style={{ shadowColor: isDark ? "#FF6A00" : "#32153F", shadowOpacity: isDark ? 0.12 : 0.10, shadowRadius: isDark ? 5 : 4, shadowOffset: { width: 0, height: 2 }, elevation: 2 }}
+                  >
+                    <LinearGradient
+                      colors={["#FF5A1F", "#FF7200"]}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 0 }}
+                      style={{ borderRadius: 14, overflow: "hidden", height: 48, opacity: createRoomMode.creating ? 0.7 : 1 }}
+                    >
+                      <View className="flex-1 flex-row justify-center items-center gap-2">
+                        {createRoomMode.creating && <ActivityIndicator size="small" color="white" />}
+                        <Text className="text-white font-bold text-base ">
+                          {createRoomMode.creating ? "Creating..." : "Create Room"}
+                        </Text>
+                      </View>
+                    </LinearGradient>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    className="px-4 py-3 bg-surface-alt dark:bg-dark-elevated rounded-xl"
+                    onPress={cancelMode}
+                    disabled={createRoomMode.creating}
+                  >
+                    <Text className="text-text-secondary dark:text-dark-text-secondary font-bold text-base">Cancel</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
-
-              {!createRoomMode.visible ? (
-                <TouchableOpacity
-                  onPress={showCreateRoomMode}
-                  disabled={isLoading}
-                  className="w-full"
-                >
-                  <LinearGradient
-                    colors={isDark ? ["#2D1B00", "#1A1200"] : ["#F05A2A", "#E04010"]}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 0 }}
-                    style={{
-                      borderRadius: 12,
-                      overflow: "hidden",
-                      opacity: isLoading ? 0.7 : 1,
-                    }}
-                  >
-                    <View className="py-4 px-8">
-                      <Text className="text-white font-bold text-lg text-center">
-                        Create New Room
-                      </Text>
-                    </View>
-                  </LinearGradient>
-                </TouchableOpacity>
-              ) : (
-                <View className="w-full flex flex-col gap-4">
-                  <TextInput
-                    className="border-2 border-custom-purple rounded-xl px-4 py-4 text-center text-lg text-black dark:text-gray-50 bg-light-orange dark:bg-gray-800"
-                    placeholder="Enter Room Name (Optional)"
-                    placeholderTextColor={isDark ? "#9CA3AF" : "#000"}
-                    value={createRoomMode.name}
-                    onChangeText={(text) =>
-                      setCreateRoomMode((prev) => ({ ...prev, name: text }))
-                    }
-                    maxLength={20}
-                    returnKeyType="done"
-                    onSubmitEditing={handleCreateRoom}
-                    blurOnSubmit={true}
-                    editable={!createRoomMode.creating}
-                  />
-
-                  {/* Single create button — navigates straight to battle-room on success */}
-                  <View className="flex-row gap-3">
-                    <TouchableOpacity
-                      className="flex-1"
-                      onPress={handleCreateRoom}
-                      disabled={createRoomMode.creating}
-                    >
-                      <LinearGradient
-                        colors={isDark ? ["#2D1B00", "#1A1200"] : ["#F05A2A", "#E04010"]}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 0 }}
-                        style={{
-                          borderRadius: 12,
-                          overflow: "hidden",
-                          opacity: createRoomMode.creating ? 0.7 : 1,
-                        }}
-                      >
-                        <View className="py-4 flex-row justify-center items-center gap-2">
-                          {createRoomMode.creating && (
-                            <ActivityIndicator size="small" color="white" />
-                          )}
-                          <Text className="text-white font-bold text-base">
-                            {createRoomMode.creating ? "Creating..." : "Create Room"}
-                          </Text>
-                        </View>
-                      </LinearGradient>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      className="px-6 py-4 bg-custom-gray dark:bg-gray-700 rounded-xl"
-                      onPress={cancelMode}
-                      disabled={createRoomMode.creating}
-                    >
-                      <Text className="text-custom-purple dark:text-purple-300 font-bold">Cancel</Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              )}
-            </View>
+            )}
           </View>
 
-          {/* Banner Ad — hidden for subscribers */}
+          {/* Motivational footer */}
+          <View className="flex-row items-center justify-center py-3 px-4 bg-surface-warm dark:bg-dark-elevated rounded-2xl">
+            <Image
+              source={require("../../assets/icons/ribbon-badge.png")}
+              style={{ width: 22, height: 22 }}
+              tintColor={isDark ? "#FF6A00" : "#FF5A1F"}
+            />
+            <Text className="text-[12px] text-text-secondary dark:text-dark-text-secondary ml-2">
+              Win battles, <Text className="text-primary font-bold">earn points</Text> and climb the leaderboard!
+            </Text>
+            <Text className="ml-1 text-[14px]">📈</Text>
+          </View>
+
+          {/* Banner Ad */}
           {showAds && (
-            <View className="items-center pb-4">
+            <View style={{ alignItems: "center", overflow: "hidden", width: "100%" }} className="pb-4">
               <BannerAd
                 unitId={BANNER_AD_UNIT_ID!}
                 size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
@@ -868,7 +865,7 @@ export default function MultiplayerModeSelection() {
           )}
 
         </View>
-      </ScrollView >
-    </View >
+      </ScrollView>
+    </View>
   );
 }

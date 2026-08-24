@@ -1375,8 +1375,8 @@ export default function QuizScreen() {
       isQuizActive && !showExplanation && isScreenFocused && !showNumberPad;
 
     return (
-      <View className="bg-white dark:bg-dark-surface overflow-hidden rounded-2xl border border-black dark:border-dark-border">
-        <Text className="text-2xl font-black bg-light-orange dark:bg-dark-surface px-2 py-6 text-custom-purple dark:text-[#B84C8A] text-center">
+      <View className="bg-surface dark:bg-dark-surface overflow-hidden rounded-2xl border border-border-warm dark:border-dark-border">
+        <Text className="text-2xl font-black bg-surface-warm dark:bg-dark-elevated px-2 py-6 text-text-primary dark:text-dark-text-primary text-center">
           {question.questionText}
         </Text>
         <View className="p-5">
@@ -1418,14 +1418,14 @@ export default function QuizScreen() {
     const question = questions[currentQuestionIndex];
 
     return (
-      <View className="bg-white dark:bg-dark-surface border border-black dark:border-dark-border p-0 rounded-2xl mt-3 overflow-hidden">
-        <View className="flex-row items-center mb-2 p-4 border-b bg-light-orange">
-          <Text className="text-red-600 font-bold text-lg text-center w-full">
+      <View className="bg-white dark:bg-dark-surface border border-border-warm dark:border-dark-border p-0 rounded-2xl mt-3 overflow-hidden">
+        <View className="flex-row items-center mb-2 p-4 border-b border-border-warm dark:border-dark-border bg-light-orange dark:bg-dark-elevated">
+          <Text className="text-red-600 dark:text-red-400 font-bold text-lg text-center w-full">
             {isTimeOut ? "Time's Up!" : "Incorrect"}
           </Text>
         </View>
         <View className="flex flex-col items-center gap-2 p-4">
-          <Text className="text-custom-purple dark:text-[#B84C8A] text-2xl font-black mb-2">
+          <Text className="text-text-primary dark:text-dark-text-primary text-2xl font-black mb-2">
             Explanation
           </Text>
           {question.explanation && (
@@ -1438,10 +1438,10 @@ export default function QuizScreen() {
                 contentContainerStyle={{
                   paddingVertical: 10,
                   paddingRight: 15,
-                  backgroundColor: isDark ? "#25253A" : "#fafafa",
+                  backgroundColor: isDark ? "#111820" : "#fafafa",
                 }}
               >
-                <Text className="text-primary text-base font-medium mb-4 text-center p-2">
+                <Text className="text-text-primary dark:text-dark-text-secondary text-base font-medium mb-4 text-center p-2">
                   {question.explanation}
                 </Text>
               </ScrollView>
@@ -1451,7 +1451,7 @@ export default function QuizScreen() {
             className="bg-primary px-6 py-3 rounded-xl"
             onPress={handleViewResultsClick}
           >
-            <Text className="text-white font-bold text-lg">View Results</Text>
+            <Text className="text-white font-bold text-base">View Results</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -1498,18 +1498,18 @@ export default function QuizScreen() {
     <>
       {/* HEADER */}
       <LinearGradient
-        colors={isDark ? ["#1A1A2E", "#25253A"] : ["#F05A2A", "#E04010"]}
+        colors={isDark ? ["#F0441F", "#FF6A00"] : ["#FF4B1F", "#FF7A00"]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 0 }}
-        style={{ overflow: "hidden", marginTop: 20 }}
+        style={{ overflow: "hidden", marginHorizontal: 4, marginTop: 12, borderRadius: 17, height: 72 }}
       >
-        <View className="px-4 py-4">
+        <View className="px-5 flex-1 justify-center">
           <View className="flex-row justify-between items-center">
-            <Text className="text-white text-3xl font-black">
+            <Text className="text-white text-2xl font-black tracking-tight">
               Level {currentLevel}
             </Text>
-            <View className="flex-row items-center gap-4">
-              <View className="flex-row items-center bg-primary px-3 py-1 rounded-full">
+            <View className="flex-row items-center gap-3">
+              <View className="flex-row items-center bg-white/20 px-3 py-1 rounded-full">
                 <Text className="text-white text-sm font-black">
                   {accumulatedScore + quizScore} pts
                 </Text>
@@ -1526,7 +1526,7 @@ export default function QuizScreen() {
 
       {/* MAIN CONTENT */}
       <ScrollView
-        className="flex-1 bg-white dark:bg-dark-bg"
+        className="flex-1 bg-background dark:bg-dark-bg"
         ref={scrollViewRef}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ flexGrow: 1 }}
@@ -1535,7 +1535,7 @@ export default function QuizScreen() {
       >
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : "height"}
-          className="flex-1 bg-white dark:bg-dark-bg p-4"
+          className="flex-1 bg-background dark:bg-dark-bg p-4"
         >
           <View className="flex-row justify-between items-center mb-3">
             <View className="items-center">
@@ -1600,8 +1600,8 @@ export default function QuizScreen() {
                         <TouchableOpacity
                           key={`${currentQuestionIndex}-${index}`}
                           className={`flex-1 min-w-[45%] ${isWrong
-                            ? "bg-red-200 border-red-500"
-                            : "bg-light-orange border-orange-500"
+                            ? "bg-red-200 dark:bg-red-900/30 border-red-500"
+                            : "bg-light-orange dark:bg-dark-elevated border-orange-500 dark:border-primary/40"
                             } h-20 rounded-2xl items-center justify-center border-2`}
                           onPress={() => handleNumberPadSelect(option)}
                           activeOpacity={0.7}
@@ -1609,7 +1609,7 @@ export default function QuizScreen() {
                           disabled={isProcessing}
                         >
                           <Text
-                            className={`text-2xl font-black ${isWrong ? "text-red-900" : "text-gray-800"
+                            className={`text-2xl font-black ${isWrong ? "text-red-900 dark:text-red-400" : "text-gray-800 dark:text-dark-text-primary"
                               }`}
                           >
                             {option}

@@ -2,7 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { off, onValue, ref } from "firebase/database";
+import { onValue, ref } from "firebase/database";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     ActivityIndicator,
@@ -233,6 +233,7 @@ export default function BattleScreen() {
     // Call the hook unconditionally (rules of hooks) but only use its output when isBotBattle
     const hostUsername = (userData as any)?.username || (userData as any)?.name || '';
     const localBattleConfig = useMemo(() => ({
+        roomId: roomId as string,
         hostPlayer: {
             name: hostUsername || 'Player',
             username: hostUsername || 'Player',
@@ -241,7 +242,7 @@ export default function BattleScreen() {
             connected: true,
             isHost: true,
         },
-    }), [userId, userData, hostUsername]);
+    }), [roomId, userId, userData, hostUsername]);
 
     const localBattle = useLocalBattle(
         isBotBattle && !!userId && !!hostUsername
@@ -531,6 +532,8 @@ export default function BattleScreen() {
     useEffect(() => {
         if (roomId !== currentRoomId.current) {
             currentRoomId.current = roomId;
+            battleInitialized.current = false;
+            questionsLoadedRef.current = false;
             // Make this non-blocking
             clearBattleState().catch(console.error);
         }
@@ -716,11 +719,6 @@ export default function BattleScreen() {
         checkBlockedAndExit().then((isBlocked) => {
             if (isBlocked) return;
 
-            // ─── BANDWIDTH OPTIMIZATION: Split room listener ─────────────────
-            // Instead of onValue on the entire rooms/{roomId} (~600 bytes per fire),
-            // we listen to sub-paths separately. Firebase only re-downloads the
-            // changed sub-path, reducing per-event bandwidth by ~60%.
-            const roomPath = `rooms/${roomId}`;
             const unsubscribes: (() => void)[] = [];
             const roomDataRef = { current: null as any };
 
@@ -804,42 +802,17 @@ export default function BattleScreen() {
                 }
             };
 
-            // Initial full load (one-shot) then switch to sub-path listeners
+            // Single listener approach — one subscription per battle, regardless of type.
+            // The previous split-listener approach for bot battles (9 separate onValue calls)
+            // did NOT reduce bandwidth in RTDB (RTDB has no field-level delta delivery on client),
+            // and multiplied reconnect spikes by 9×. A single onValue is simpler and cheaper.
             if (isBotBattle) {
-                // Bot battles: use RTDB listeners (existing approach)
+                // Bot battles: single RTDB listener on the full room path
                 const roomRef = ref(database, `rooms/${roomId}`);
-                let initialLoadDone = false;
 
-                const initialUnsub = onValue(roomRef, (snapshot) => {
+                const roomUnsub = onValue(roomRef, (snapshot) => {
                     const data = snapshot.val();
-                    if (!initialLoadDone) {
-                        initialLoadDone = true;
-                        mergeAndUpdate("", data);
-
-                        // Detach full listener, attach lightweight sub-path listeners
-                        setTimeout(() => {
-                            off(roomRef, "value");
-
-                            // Players — most frequent changes (scores, answers)
-                            const playersRef = ref(database, `${roomPath}/players`);
-                            const playersUnsub = onValue(playersRef, (snap) => {
-                                mergeAndUpdate("players", snap.val());
-                            });
-                            unsubscribes.push(playersUnsub);
-
-                            // Game state fields — change each question round
-                            const stateFields = ["status", "currentQuestion", "questionTransition",
-                                "nextQuestionStartTime", "currentWinner", "currentLevel",
-                                "gameEndReason", "results"];
-                            for (const field of stateFields) {
-                                const fieldRef = ref(database, `${roomPath}/${field}`);
-                                const fieldUnsub = onValue(fieldRef, (snap) => {
-                                    mergeAndUpdate(field, snap.val());
-                                });
-                                unsubscribes.push(fieldUnsub);
-                            }
-                        }, 0);
-                    }
+                    mergeAndUpdate("", data);
                 }, (error) => {
                     console.error("Database listener error:", error);
                     setNetworkError(true);
@@ -851,7 +824,7 @@ export default function BattleScreen() {
                         }, 2000);
                     }
                 });
-                unsubscribes.push(initialUnsub);
+                unsubscribes.push(roomUnsub);
             } else {
                 // Human battles: use Firestore onSnapshot (delivers delta updates)
                 const firestoreUnsub = subscribeToRoom(

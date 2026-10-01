@@ -147,14 +147,15 @@ export default function PracticeSession() {
   const [isProcessing, setIsProcessing] = useState(false);
   const [isQuizActive, setIsQuizActive] = useState(false);
   const [wrongSelection, setWrongSelection] = useState<number | null>(null);
-  const [maxAvailableLevels, setMaxAvailableLevels] = useState(10);
-  const maxAvailableLevelsRef = useRef(10);
+  const [maxAvailableLevels, setMaxAvailableLevels] = useState(20);
+  const maxAvailableLevelsRef = useRef(20);
 
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const questionStartTimeRef = useRef<number>(Date.now());
   const timerAnimationRef = useRef(new Animated.Value(1));
   const [timerKey, setTimerKey] = useState(0);
   const [showGameOverModal, setShowGameOverModal] = useState(false);
+  const [isSessionCompleted, setIsSessionCompleted] = useState(false);
   const [pendingResultParams, setPendingResultParams] = useState<Record<string, string> | null>(null);
 
   const [reviveCount, setReviveCount] = useState(0);
@@ -408,17 +409,22 @@ export default function PracticeSession() {
     } catch (_) { }
   };
 
-  const loadMaxLevels = async () => {
+  const loadMaxLevels = async (): Promise<number> => {
     try {
       const cacheKey = "practiceLevelSettings";
-      const cachedLevels = await AsyncStorage.getItem(cacheKey);
+      const cachedLevels = (await AsyncStorage.getItem("practiceLevelSettingsCache")) || (await AsyncStorage.getItem(cacheKey));
       const cachedTime = await AsyncStorage.getItem(cacheKey + "_time");
 
       if (cachedLevels && cachedTime) {
         const age = Date.now() - parseInt(cachedTime);
-        if (age < QUESTIONS_CACHE_DURATION) {
-          setMaxAvailableLevels(parseInt(cachedLevels));
-          return;
+        // 5-minute cache TTL so admin-added levels appear promptly without waiting 24 hours
+        if (age < 5 * 60 * 1000) {
+          const parsed = parseInt(cachedLevels);
+          if (parsed > 0) {
+            setMaxAvailableLevels(parsed);
+            maxAvailableLevelsRef.current = parsed;
+            return parsed;
+          }
         }
       }
 
@@ -428,6 +434,12 @@ export default function PracticeSession() {
       const data = config?.practiceLevelSettings;
 
       if (data) {
+        const fullSettings = Object.values(data).map((s: any) => ({
+          level: s.level,
+          questionsPerLevel: s.questionsPerLevel || 0,
+        }));
+        await AsyncStorage.setItem("practiceLevelSettings_full", JSON.stringify(fullSettings)).catch(() => {});
+
         const enabledLevels = Object.values(data)
           .filter((setting: any) => setting.enabled !== false)
           .map((setting: any) => setting.level);
@@ -435,19 +447,17 @@ export default function PracticeSession() {
         if (enabledLevels.length > 0) {
           const maxLevel = Math.max(...enabledLevels);
           setMaxAvailableLevels(maxLevel);
+          maxAvailableLevelsRef.current = maxLevel;
           await AsyncStorage.setItem(cacheKey, maxLevel.toString());
+          await AsyncStorage.setItem("practiceLevelSettingsCache", maxLevel.toString());
           await AsyncStorage.setItem(cacheKey + "_time", Date.now().toString());
+          return maxLevel;
         }
-
-        const fullSettings = Object.values(data).map((s: any) => ({
-          level: s.level,
-          questionsPerLevel: s.questionsPerLevel || 20,
-        }));
-        await AsyncStorage.setItem("practiceLevelSettings_full", JSON.stringify(fullSettings));
       }
     } catch (error) {
       console.error("Error loading max levels:", error);
     }
+    return maxAvailableLevelsRef.current || 20;
   };
 
   // Non-blocking — fetches bestScore/stats without holding up question display
@@ -469,14 +479,24 @@ export default function PracticeSession() {
       const user = auth.currentUser;
       if (!user) return;
 
-      // ── Determine questionsPerLevel from cached level settings ───────────────
+      const maxLevels = maxAvailableLevelsRef.current || 20;
+      if (currentLevel > maxLevels) {
+        Alert.alert("Completed", `All ${maxLevels} levels for this topic have been completed!`);
+        router.replace({
+          pathname: '/user/practice-time-level-selection',
+          params: { topicId, topicName, topicSymbol },
+        });
+        return;
+      }
+
+      // ── Determine questionsPerLevel from cached level settings (optional override) ───────
       const levelSettingsCached = await AsyncStorage.getItem("practiceLevelSettings_full");
-      let questionsPerLevel = 20;
+      let configuredQuestionsPerLevel: number | null = null;
       if (levelSettingsCached) {
         try {
           const allLevels = JSON.parse(levelSettingsCached);
           const setting = allLevels.find((s: any) => s.level === currentLevel);
-          if (setting?.questionsPerLevel > 0) questionsPerLevel = setting.questionsPerLevel;
+          if (setting?.questionsPerLevel > 0) configuredQuestionsPerLevel = setting.questionsPerLevel;
         } catch { /* use fallback */ }
       }
 
@@ -486,7 +506,10 @@ export default function PracticeSession() {
       const memCached = DataManager.getPracticeQuestions(`${topicId}-level${currentLevel}`);
       if (memCached && memCached.length > 0) {
         setLoading(false);
-        setQuestions(shuffleArray(memCached).slice(0, questionsPerLevel));
+        const finalPool = (configuredQuestionsPerLevel && configuredQuestionsPerLevel < memCached.length)
+          ? shuffleArray(memCached).slice(0, configuredQuestionsPerLevel)
+          : shuffleArray(memCached);
+        setQuestions(finalPool);
         questionStartTimeRef.current = Date.now();
         loadUserProgress(user.uid); // background — non-blocking
         return;
@@ -505,7 +528,10 @@ export default function PracticeSession() {
           if (Array.isArray(parsed) && parsed.length > 0) {
             // Warm L1 with full pool, then fresh shuffle for this session
             DataManager.setPracticeQuestions(`${topicId}-level${currentLevel}`, parsed);
-            setQuestions(shuffleArray(parsed).slice(0, questionsPerLevel));
+            const finalPool = (configuredQuestionsPerLevel && configuredQuestionsPerLevel < parsed.length)
+              ? shuffleArray(parsed).slice(0, configuredQuestionsPerLevel)
+              : shuffleArray(parsed);
+            setQuestions(finalPool);
             questionStartTimeRef.current = Date.now();
             setLoading(false);
             loadUserProgress(user.uid); // background — non-blocking
@@ -551,31 +577,36 @@ export default function PracticeSession() {
               id,
               question: (questionData as any).question,
               answer: Number((questionData as any).answer),
-            }))
-            .slice(0, questionsPerLevel);
+            }));
         }
       } catch {
         // API failed — fall through to generated questions
       }
 
-      // Fill to questionsPerLevel with generated questions
-      const seenQuestions = new Set(loadedQuestions.map((q) => q.question));
-      let maxAttempts = 300;
-      while (loadedQuestions.length < questionsPerLevel && maxAttempts > 0) {
-        const generated = generateRandomQuestion(topicSymbol, currentLevel);
-        if (!seenQuestions.has(generated.question)) {
-          seenQuestions.add(generated.question);
-          loadedQuestions.push({
-            id: `gen_${loadedQuestions.length}`,
-            question: generated.question,
-            answer: generated.answer,
-          });
+      // If no questions uploaded by admin for this level, fill with generated questions (default 20)
+      if (loadedQuestions.length === 0) {
+        const targetCount = configuredQuestionsPerLevel || 20;
+        const seenQuestions = new Set<string>();
+        let maxAttempts = 300;
+        while (loadedQuestions.length < targetCount && maxAttempts > 0) {
+          const generated = generateRandomQuestion(topicSymbol, currentLevel);
+          if (!seenQuestions.has(generated.question)) {
+            seenQuestions.add(generated.question);
+            loadedQuestions.push({
+              id: `gen_${loadedQuestions.length}`,
+              question: generated.question,
+              answer: generated.answer,
+            });
+          }
+          maxAttempts--;
         }
-        maxAttempts--;
       }
 
       // ── Set questions FIRST — never block the UI on cache writes ─────────────
-      setQuestions(shuffleArray(loadedQuestions).slice(0, questionsPerLevel));
+      const finalQuestions = (configuredQuestionsPerLevel && configuredQuestionsPerLevel < loadedQuestions.length)
+        ? shuffleArray(loadedQuestions).slice(0, configuredQuestionsPerLevel)
+        : shuffleArray(loadedQuestions);
+      setQuestions(finalQuestions);
       questionStartTimeRef.current = Date.now();
 
       // Warm L1 with full pool
@@ -790,6 +821,9 @@ export default function PracticeSession() {
       completedLevels = rawParam ? JSON.parse(rawParam) : [];
     } catch { completedLevels = []; }
 
+    const maxLevels = maxAvailableLevelsRef.current || 20;
+    const isLastLevel = currentLevel >= maxLevels;
+
     try {
       const user = auth.currentUser;
       if (!user) { finishSession(finalScore, finalCorrectAnswers); return; }
@@ -811,9 +845,37 @@ export default function PracticeSession() {
         mergedSet.add(currentLevel);
         completedLevels = Array.from(mergedSet).sort((a, b) => a - b);
 
+        if (isLastLevel) {
+          // All levels up to maxLevels completed! Do NOT advance to Level 21!
+          await update(progressRef, {
+            completedLevels,
+            level: maxLevels,
+          });
+
+          // Bust AsyncStorage cache so level-selection reads fresh data
+          const user_uid = user.uid;
+          AsyncStorage.removeItem(`userProgress_cache_${user_uid}_${topicId}`).catch(() => {});
+          AsyncStorage.removeItem(`userProgress_cacheTime_${user_uid}_${topicId}`).catch(() => {});
+
+          // Refresh UserListenerService in-memory cache so L1 reads are fresh
+          try {
+            const { default: UserListenerService } = await import("../../utils/UserListenerService");
+            UserListenerService.getInstance().refresh().catch(() => {});
+          } catch {}
+
+          // Stop sounds and play victory sound effect for completing all levels!
+          SoundManager.stopAllSounds().catch(console.error);
+          SoundManager.playSound("victorySoundEffect").catch(console.error);
+
+          // Finish session cleanly — marks as completed!
+          finishSession(finalScore, finalCorrectAnswers, true);
+          return;
+        }
+
+        const nextLevel = currentLevel + 1;
         await update(progressRef, {
           completedLevels,
-          level: currentLevel + 1,
+          level: nextLevel,
         });
 
         // Bust AsyncStorage cache so level-selection reads fresh data
@@ -843,15 +905,15 @@ export default function PracticeSession() {
                 params: {
                   topicId, topicName, topicSymbol,
                   duration: duration.toString(),
-                  level: (currentLevel + 1).toString(),
-                reload: Date.now().toString(),
-                completedLevels: JSON.stringify(completedLevels),
-                remainingTime: remainingTimeRef.current.toString(),
-                // Pass cumulative session questions count to next level
-                sessionQuestionsAttempted: (
-                  sessionQuestionsAttemptedRef.current + (currentQuestionIndexRef.current + 1)
-                ).toString(),
-              },
+                  level: nextLevel.toString(),
+                  reload: Date.now().toString(),
+                  completedLevels: JSON.stringify(completedLevels),
+                  remainingTime: remainingTimeRef.current.toString(),
+                  // Pass cumulative session questions count to next level
+                  sessionQuestionsAttempted: (
+                    sessionQuestionsAttemptedRef.current + (currentQuestionIndexRef.current + 1)
+                  ).toString(),
+                },
               });
             });
           }, 300);
@@ -864,7 +926,8 @@ export default function PracticeSession() {
       }
     } catch (error) {
       console.error('Error checking level progression:', error);
-      if (AUTO_ADVANCE_LEVELS) {
+      if (AUTO_ADVANCE_LEVELS && !isLastLevel) {
+        const nextLevel = currentLevel + 1;
         isFinishingRef.current = true;
         setIsQuizActive(false);
         isQuizActiveRef.current = false;
@@ -875,11 +938,10 @@ export default function PracticeSession() {
               params: {
                 topicId, topicName, topicSymbol,
                 duration: duration.toString(),
-                level: (currentLevel + 1).toString(),
+                level: nextLevel.toString(),
                 reload: Date.now().toString(),
                 completedLevels: JSON.stringify(completedLevels),
                 remainingTime: remainingTimeRef.current.toString(),
-                // Pass cumulative session questions count to next level
                 sessionQuestionsAttempted: (
                   sessionQuestionsAttemptedRef.current + (currentQuestionIndexRef.current + 1)
                 ).toString(),
@@ -893,7 +955,11 @@ export default function PracticeSession() {
     }
   };
 
-  const finishSession = async (overrideScore?: number, overrideCorrectAnswers?: number) => {
+  const finishSession = async (
+    overrideScore?: number,
+    overrideCorrectAnswers?: number,
+    isCompleted: boolean = false
+  ) => {
 
     if (isFinishingRef.current) return;
     isFinishingRef.current = true;
@@ -902,6 +968,10 @@ export default function PracticeSession() {
       if (timerRef.current) clearInterval(timerRef.current);
       setIsQuizActive(false);
       isQuizActiveRef.current = false;
+
+      if (isCompleted) {
+        setIsSessionCompleted(true);
+      }
 
       const user = auth.currentUser;
       if (!user) return;
@@ -929,6 +999,7 @@ export default function PracticeSession() {
         questionsAttempted: totalSessionQuestions.toString(),
         totalQuestions: questions.length.toString(),
         level: currentLevel.toString(),
+        isCompleted: isCompleted ? "true" : "false",
       };
 
 
@@ -1226,8 +1297,12 @@ export default function PracticeSession() {
         onSeeScorecard={handleSeeScorecard}
         canRevive={false}
         hideRevive={true}
-        hideScore={true}
+        hideScore={false}
         score={parseInt(pendingResultParams?.score ?? '0')}
+        title={isSessionCompleted ? "All Levels Completed! 🎉" : "Game Over!"}
+        subtitle={isSessionCompleted ? "Congratulations! You have completed all levels for this topic!" : "What would you like to do?"}
+        icon={isSessionCompleted ? "trophy" : "gamepad"}
+        iconColor={isSessionCompleted ? "#F59E0B" : "#FF5A1F"}
       />
     </>
   );

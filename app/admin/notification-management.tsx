@@ -97,19 +97,24 @@ export default function NotificationManagement() {
     try {
       setLoading(true);
 
-      // OPTIMIZED: Count tokens without downloading all values
+      // OPTIMIZED: Use RTDB REST shallow fetch to get only keys (not values).
+      // shallow=true returns {"key1":true,"key2":true,...} — no token values downloaded.
+      // This is ~100 bytes vs potentially 20MB for the full /fcmTokens node.
       try {
-        const { database: db } = await import("../../firebase/firebaseConfig");
-        const tokensSnap = await get(ref(db, "fcmTokens"));
-        if (tokensSnap.exists()) {
-          let count = 0;
-          tokensSnap.forEach(() => { count++; return false; });
-          setTokenCount(count);
+        const { auth: fbAuth, app: fbApp } = await import("../../firebase/firebaseConfig");
+        const databaseURL = (fbApp.options as any).databaseURL as string;
+        const idToken = await fbAuth.currentUser?.getIdToken();
+        const url = `${databaseURL}/fcmTokens.json?shallow=true${idToken ? `&auth=${idToken}` : ""}`;
+        const res = await fetch(url);
+        if (res.ok) {
+          const data = await res.json();
+          setTokenCount(data ? Object.keys(data).length : 0);
         } else {
           setTokenCount(0);
         }
       } catch (tokenErr) {
         console.warn("Failed to load token count:", tokenErr);
+        setTokenCount(0);
       }
 
       const notifsRef = ref(database, "notifications");

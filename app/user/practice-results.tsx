@@ -57,6 +57,7 @@ export default function PracticeResults() {
     questionsAttempted,
     totalQuestions,
     level,
+    isCompleted,
   } = params as {
     topicId: string;
     topicName: string;
@@ -68,6 +69,7 @@ export default function PracticeResults() {
     questionsAttempted: string;
     totalQuestions: string;
     level: string;
+    isCompleted?: string;
   };
 
   const scoreValue = parseInt(score);
@@ -309,6 +311,13 @@ ${shareConfig.hashtags}`;
                 <Text className="text-4xl text-center mt-4 font-black uppercase text-primary">
                   {fullName}
                 </Text>
+                {isCompleted === "true" && (
+                  <View className="bg-yellow-500/20 border border-yellow-500 px-4 py-1.5 rounded-full mt-2">
+                    <Text className="text-yellow-600 dark:text-yellow-400 font-black text-sm">
+                      🏆 All Levels Completed! 🎉
+                    </Text>
+                  </View>
+                )}
               </View>
 
               <Text className="text-2xl font-bold text-center text-black dark:text-gray-50 mb-4">

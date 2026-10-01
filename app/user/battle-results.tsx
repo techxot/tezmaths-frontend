@@ -183,6 +183,12 @@ export default function BattleResultsScreen() {
     const setupRoomListener = useCallback(() => {
         try {
             if (!roomId || !currentUserId || roomListener.current) return;
+
+            // Skip listener for bot/computer battles — no rematch room to detect,
+            // and battle-screen's RTDB listener may still be cleaning up.
+            // Random battles also don't use room-based rematch (they start fresh matchmaking).
+            const modeStr = Array.isArray(battleMode) ? battleMode[0] : (battleMode || '');
+            if (modeStr === 'computer' || modeStr === 'random') return;
             const roomIdStr = normalizeRoomId(roomId);
             const userIdStr = normalizeRoomId(currentUserId);
             const unsubscribe = battleManager.listenToRoom(roomIdStr, (roomData: any) => {
@@ -244,7 +250,7 @@ export default function BattleResultsScreen() {
         } catch (error) {
             console.error("[setupRoomListener] Error:", error);
         }
-    }, [roomId, currentUserId]);
+    }, [roomId, currentUserId, battleMode]);
 
     const removePlayerFromRoom = useCallback(async () => {
         try {

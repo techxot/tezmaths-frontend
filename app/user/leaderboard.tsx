@@ -3,6 +3,7 @@ import { DataManager } from "@/utils/DataManager";
 import { API_URL } from "@/utils/apiConfig";
 import { FontAwesome } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
+import { useFocusEffect } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -12,9 +13,21 @@ import {
   Text,
   View,
 } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import UserListenerService from "../../utils/UserListenerService";
 import { useTheme } from "../../contexts/ThemeContext";
-import { auth } from "../../firebase/firebaseConfig";
+import { auth, database } from "../../firebase/firebaseConfig";
+import { get, ref, update } from "firebase/database";
 import { useGuestMode } from "../../utils/GuestModeContext";
+
+const avatarOptions = [
+  { id: 0, source: require("../../assets/avatars/avatar1.jpg") },
+  { id: 1, source: require("../../assets/avatars/avatar2.jpg") },
+  { id: 2, source: require("../../assets/avatars/avatar3.jpg") },
+  { id: 3, source: require("../../assets/avatars/avatar4.jpg") },
+  { id: 4, source: require("../../assets/avatars/avatar5.jpg") },
+  { id: 5, source: require("../../assets/avatars/avatar6.jpg") },
+];
 
 interface LeaderboardUser {
   id: string;
@@ -126,6 +139,36 @@ export default function LeaderboardScreen() {
   }, []);
 
   const [feedbacks] = useState<Feedback[]>(generateFeedbacks());
+  const [userProfile, setUserProfile] = useState<{
+    fullName?: string;
+    username?: string;
+    avatar?: number;
+  }>({});
+
+  useEffect(() => {
+    // Load local user profile so current user name and avatar are always available
+    const cached = UserListenerService.getInstance().getLastData() || DataManager.getUserData();
+    if (cached) {
+      setUserProfile({
+        fullName: cached.fullName || auth.currentUser?.displayName || undefined,
+        username: cached.username || undefined,
+        avatar: typeof cached.avatar === "number" ? cached.avatar : 0,
+      });
+    } else {
+      AsyncStorage.getItem("userData").then((stored) => {
+        if (stored) {
+          try {
+            const parsed = JSON.parse(stored);
+            setUserProfile({
+              fullName: parsed.fullName || auth.currentUser?.displayName || undefined,
+              username: parsed.username || undefined,
+              avatar: typeof parsed.avatar === "number" ? parsed.avatar : 0,
+            });
+          } catch {}
+        }
+      });
+    }
+  }, [currentUserId]);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -133,24 +176,40 @@ export default function LeaderboardScreen() {
     }, 10000);
     return () => clearInterval(interval);
   }, [feedbacks.length]);
-
-  // Initial load only
   useEffect(() => {
-    if (currentUserId) {
-      fetchLeaderboard();
-    }
+    if (!currentUserId) return;
+    const unsubscribe = UserListenerService.getInstance().subscribe((data) => {
+      if (!data || typeof data.highScore !== 'number') return;
+      // When a new or first-time high score is detected, bust cache and immediately refresh & re-rank
+      setLastFetchTime(0);
+      fetchLeaderboard(true);
+    });
+    return () => unsubscribe();
   }, [currentUserId]);
+
+  // Automatically refresh when user navigates/switches to the Leaderboard tab
+  useFocusEffect(
+    useCallback(() => {
+      if (currentUserId) {
+        fetchLeaderboard();
+      }
+    }, [currentUserId])
+  );
 
   const fetchLeaderboard = async (forceRefresh: boolean = false) => {
     try {
       const now = Date.now();
-      if (!forceRefresh && cachedData && now - lastFetchTime < CACHE_DURATION) {
+      const localCachedScore = UserListenerService.getInstance().getLastData()?.highScore;
+      const userInCache = cachedData?.find((u) => u.id === currentUserId || u.id === auth.currentUser?.uid);
+      const isNewHighScore = typeof localCachedScore === 'number' && localCachedScore > 0 && (!userInCache || userInCache.highScore !== localCachedScore);
+
+      if (!forceRefresh && !isNewHighScore && cachedData && now - lastFetchTime < CACHE_DURATION) {
         setQuizMasters(cachedData);
         setLoading(false);
         return;
       }
 
-      // Show cached data immediately while refreshing in background
+      // Show cached data immediately while refreshing in background so user sees zero flicker
       if (cachedData && cachedData.length > 0) {
         setQuizMasters(cachedData);
         setLoading(false);
@@ -177,27 +236,155 @@ export default function LeaderboardScreen() {
       const data: LeaderboardResponse = await response.json();
 
       // Map response to LeaderboardUser format for display
-      const topUsers: LeaderboardUser[] = data.leaderboard.map((entry) => ({
-        id: entry.userId,
-        username: entry.username,
-        highScore: entry.highScore,
-        highScoreTime: entry.highScoreTime,
-        fullName: entry.fullName,
-        rank: entry.rank,
-      }));
+      const localCachedData = UserListenerService.getInstance().getLastData() || DataManager.getUserData();
+      const topUsers: LeaderboardUser[] = data.leaderboard.map((entry) => {
+        const isCurrent = entry.userId === currentUserId || (auth.currentUser?.uid && entry.userId === auth.currentUser.uid);
+        if (isCurrent) {
+          const realScore = typeof localCachedData?.highScore === "number" && localCachedData.highScore > 0
+            ? localCachedData.highScore
+            : entry.highScore;
+          return {
+            id: entry.userId,
+            username: entry.username,
+            highScore: realScore,
+            highScoreTime: entry.highScoreTime,
+            fullName: entry.fullName,
+            rank: entry.rank,
+          };
+        }
+        return {
+          id: entry.userId,
+          username: entry.username,
+          highScore: entry.highScore,
+          highScoreTime: entry.highScoreTime,
+          fullName: entry.fullName,
+          rank: entry.rank,
+        };
+      });
 
-      let finalLeaderboard = [...topUsers];
+      const currentUserUid = data.currentUser?.userId || currentUserId || auth.currentUser?.uid;
+      let finalLeaderboard: LeaderboardUser[] = [...topUsers];
 
-      // Append current user if they are outside top 10 (skip for guests)
-      if (data.currentUser && !isGuest) {
-        finalLeaderboard.push({
-          id: data.currentUser.userId,
-          username: data.currentUser.username,
-          highScore: data.currentUser.highScore,
-          highScoreTime: data.currentUser.highScoreTime,
-          fullName: data.currentUser.fullName,
-          rank: data.currentUser.rank,
-        });
+      // Append or merge current user with their true rank
+      if (currentUserUid && !isGuest) {
+        const localCached = UserListenerService.getInstance().getLastData() || DataManager.getUserData();
+        const fallbackName = localCached?.fullName || userProfile.fullName || auth.currentUser?.displayName || "You";
+        const fallbackUsername = localCached?.username || userProfile.username || "You";
+
+        const resolvedFullName = (data.currentUser?.fullName && data.currentUser.fullName !== "Unknown")
+          ? data.currentUser.fullName
+          : fallbackName;
+        const resolvedUsername = (data.currentUser?.username && data.currentUser.username !== "Unknown")
+          ? data.currentUser.username
+          : fallbackUsername;
+
+        // Ensure real highScore is always used from user stats (ground truth)
+        let resolvedScore = 0;
+        let resolvedTime = 0;
+
+        // 1. Check local cache from UserListenerService
+        if (typeof localCached?.highScore === "number" && localCached.highScore > 0) {
+          resolvedScore = localCached.highScore;
+          resolvedTime = typeof localCached?.highScoreTime === "number" ? localCached.highScoreTime : 0;
+        }
+
+        // 2. Ground truth: fetch directly from Firebase Realtime Database users/{uid}/stats
+        if (currentUserUid) {
+          try {
+            const statsSnap = await get(ref(database, `users/${currentUserUid}/stats`));
+            if (statsSnap.exists()) {
+              const val = statsSnap.val();
+              if (typeof val?.highScore === "number" && val.highScore > 0) {
+                resolvedScore = val.highScore;
+              }
+              if (typeof val?.highScoreTime === "number" && val.highScoreTime > 0) {
+                resolvedTime = val.highScoreTime;
+              }
+            }
+          } catch {}
+        }
+
+        // 3. If still 0, check AsyncStorage userData
+        if (resolvedScore === 0) {
+          try {
+            const rawStored = await AsyncStorage.getItem("userData");
+            if (rawStored) {
+              const parsed = JSON.parse(rawStored);
+              if (typeof parsed?.highScore === "number" && parsed.highScore > 0) {
+                resolvedScore = parsed.highScore;
+              }
+              if (typeof parsed?.highScoreTime === "number" && parsed.highScoreTime > 0 && resolvedTime === 0) {
+                resolvedTime = parsed.highScoreTime;
+              }
+            }
+          } catch {}
+        }
+
+        // 4. Last resort: server currentUser response
+        if (resolvedScore === 0 && typeof data.currentUser?.highScore === "number" && data.currentUser.highScore > 0) {
+          resolvedScore = data.currentUser.highScore;
+          resolvedTime = typeof data.currentUser?.highScoreTime === "number" ? data.currentUser.highScoreTime : 0;
+        }
+
+        // Sync to Firebase /leaderboard node so database and future backend queries recognize this user's true score
+        if (resolvedScore > 0 && currentUserUid) {
+          update(ref(database, `leaderboard/${currentUserUid}`), {
+            username: resolvedUsername,
+            fullName: resolvedFullName,
+            highScore: resolvedScore,
+            highScoreTime: resolvedTime,
+          }).catch(() => {});
+        }
+
+        // Dynamically compute true rank against topUsers
+        if (resolvedScore > 0) {
+          // Combine topUsers (excluding current user) with current user
+          const otherUsers = topUsers.filter((u) => u.id !== currentUserUid);
+          const combined = [
+            ...otherUsers,
+            {
+              id: currentUserUid,
+              username: resolvedUsername,
+              highScore: resolvedScore,
+              highScoreTime: resolvedTime,
+              fullName: resolvedFullName,
+              rank: 0,
+            },
+          ];
+
+          // Sort descending by score, ascending by time
+          combined.sort((a, b) => {
+            if (b.highScore !== a.highScore) return b.highScore - a.highScore;
+            if (a.highScoreTime > 0 && b.highScoreTime > 0) return a.highScoreTime - b.highScoreTime;
+            return 0;
+          });
+
+          // Re-calculate ranks
+          const rankedCombined = combined.map((item, idx) => ({ ...item, rank: idx + 1 }));
+          const currentUserEntry = rankedCombined.find((u) => u.id === currentUserUid);
+
+          if (currentUserEntry && currentUserEntry.rank <= 10) {
+            // User rightfully ranks within Top 10!
+            finalLeaderboard = rankedCombined.slice(0, 10);
+          } else {
+            // User is outside Top 10
+            const top10 = rankedCombined.filter((u) => u.id !== currentUserUid).slice(0, 10).map((u, i) => ({ ...u, rank: i + 1 }));
+            const displayRank = (data.currentUser?.rank && data.currentUser.rank > 10)
+              ? data.currentUser.rank
+              : (currentUserEntry?.rank || 11);
+            finalLeaderboard = [
+              ...top10,
+              {
+                id: currentUserUid,
+                username: resolvedUsername,
+                highScore: resolvedScore,
+                highScoreTime: resolvedTime,
+                fullName: resolvedFullName,
+                rank: displayRank,
+              },
+            ];
+          }
+        }
       }
 
       setQuizMasters(finalLeaderboard);
@@ -306,12 +493,19 @@ export default function LeaderboardScreen() {
             <Text className={`text-xl font-bold ${isCurrentUser ? "text-white" : "text-[#4B155F] dark:text-[#D8B4FE]"}`}>{item.rank}</Text>
           </View>
 
-          <View className="w-[38px] h-[38px] rounded-full bg-surface-alt dark:bg-dark-elevated justify-center items-center mr-[12px]">
-            <FontAwesome
-              name="user"
-              size={18}
-              color={isDark ? "#F0F2F4" : "#7A818C"}
-            />
+          <View className="w-[38px] h-[38px] rounded-full bg-surface-alt dark:bg-dark-elevated justify-center items-center mr-[12px] overflow-hidden">
+            {isCurrentUser && userProfile.avatar !== undefined && avatarOptions[userProfile.avatar] ? (
+              <Image
+                source={avatarOptions[userProfile.avatar].source}
+                style={{ width: 38, height: 38, borderRadius: 19 }}
+              />
+            ) : (
+              <FontAwesome
+                name="user"
+                size={18}
+                color={isDark ? "#F0F2F4" : "#7A818C"}
+              />
+            )}
           </View>
 
           <View className="flex-1 min-w-0">
@@ -323,7 +517,17 @@ export default function LeaderboardScreen() {
                   : "text-text-primary dark:text-dark-text-primary"
               }`}
             >
-              {isCurrentUser ? `${item.fullName} (You)` : item.fullName}
+              {(() => {
+                if (isCurrentUser) {
+                  const name = (item.fullName && item.fullName !== "Unknown")
+                    ? item.fullName
+                    : (userProfile.fullName || auth.currentUser?.displayName || "You");
+                  return name.toLowerCase() === "you" ? "You" : `${name} (You)`;
+                }
+                return (!item.fullName || item.fullName === "Unknown")
+                  ? (item.username && item.username !== "Unknown" ? item.username : "Quiz Master")
+                  : item.fullName;
+              })()}
             </Text>
 
             <View className="flex-row items-center mt-0.5">
@@ -332,7 +536,7 @@ export default function LeaderboardScreen() {
                 {item.highScore % 1 !== 0
                   ? Math.round(item.highScore * 10) / 10
                   : item.highScore || 0}{" "}
-                pts
+                HS
               </Text>
             </View>
 

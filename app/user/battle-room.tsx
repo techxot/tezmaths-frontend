@@ -110,6 +110,7 @@ export default function BattleRoom() {
 
   useEffect(() => {
     if (!isSearchingMode) return;
+    setSearchProgress(0);
     const startTime = Date.now();
     searchProgressRef.current = setInterval(() => {
       const elapsed = Date.now() - startTime;
@@ -122,7 +123,7 @@ export default function BattleRoom() {
     return () => {
       if (searchProgressRef.current) clearInterval(searchProgressRef.current);
     };
-  }, [isSearchingMode]);
+  }, [isSearchingMode, rematchKey]);
 
   const performCleanup = useCallback(async () => {
     if (cleanupRef.current) return;
@@ -280,7 +281,10 @@ export default function BattleRoom() {
   }, [roomId]);
 
   useEffect(() => {
-    if (!roomId || !isMounted) return;
+    // Skip validateAndListen in searching mode — useBattleStartListener is the
+    // single listener in that flow. Running both creates two simultaneous onValue
+    // subscriptions on the same room once a roomId is found during matchmaking.
+    if (!roomId || !isMounted || isSearchingMode) return;
 
     const validateAndListen = async () => {
       try {
@@ -381,7 +385,7 @@ export default function BattleRoom() {
         validateListenerRef.current = null;
       }
     };
-  }, [roomId, isMounted, userId, isHost]);
+  }, [roomId, isMounted, userId, isHost, isSearchingMode]);
 
   // ─── Random mode matchmaking effect — untouched ───────────────────────────
   useEffect(() => {
@@ -393,6 +397,10 @@ export default function BattleRoom() {
     computerTimerStarted.current = false;
     navigationInProgress.current = false;
     matchmakingRoomRef.current = null;
+    setOpponentFound(false);
+    setBattleStarting(false);
+    setError(null);
+    setRoom(null);
 
     const user = auth.currentUser;
     if (!user?.uid) {

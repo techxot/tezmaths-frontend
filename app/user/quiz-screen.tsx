@@ -886,9 +886,14 @@ export default function QuizScreen() {
 
         const nextLevel = currentLevel + 1;
 
-        const snapshot = await get(userRef);
-        const userData = snapshot.val() || {};
-        const currentTotalPoints = userData.totalPoints || 0;
+        // Use cached UserListenerService data to avoid unnecessary network read on every level completion
+        const cachedUserData = UserListenerService.getInstance().getLastData();
+        let userData = cachedUserData;
+        if (!userData || typeof userData.totalPoints !== "number") {
+          const snapshot = await get(userRef);
+          userData = snapshot.val() || {};
+        }
+        const currentTotalPoints = userData?.totalPoints || 0;
         const newTotalPoints = currentTotalPoints + levelScore;
 
         // Await preload to guarantee DataManager is populated before checking.

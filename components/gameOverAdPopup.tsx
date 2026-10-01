@@ -24,6 +24,10 @@ interface GameOverAdPopupProps {
   score: number;
   hideRevive?: boolean;
   hideScore?: boolean;
+  title?: string;
+  subtitle?: string;
+  icon?: any;
+  iconColor?: string;
 }
 
 const DEFAULT_AD_SETTINGS: AdSettings = {
@@ -42,6 +46,10 @@ export default function GameOverAdPopup({
   score,
   hideRevive = false,
   hideScore = false,
+  title = "Game Over!",
+  subtitle = "What would you like to do?",
+  icon = "gamepad",
+  iconColor = "#FF5A1F",
 }: GameOverAdPopupProps) {
   const [adSettings, setAdSettings] = useState<AdSettings | null>(null);
   const [loading, setLoading] = useState(true);
@@ -176,8 +184,10 @@ export default function GameOverAdPopup({
 
           {/* Header */}
           <View className="items-center mb-4">
-            <FontAwesome name="gamepad" size={48} color="#FF5A1F" />
-            <Text className="text-3xl font-black text-gray-800 dark:text-gray-50 mt-3">Game Over!</Text>
+            <FontAwesome name={icon} size={48} color={iconColor} />
+            <Text className="text-3xl font-black text-gray-800 dark:text-gray-50 mt-3 text-center">
+              {title}
+            </Text>
             {!hideScore && (
               <Text className="text-xl font-bold text-orange-600 mt-2">
                 Score: {score}
@@ -187,7 +197,7 @@ export default function GameOverAdPopup({
 
           <View className="border-t border-gray-200 dark:border-dark-border pt-4 mb-4">
             <Text className="text-gray-600 dark:text-gray-300 text-center text-base">
-              What would you like to do?
+              {subtitle}
             </Text>
           </View>
 

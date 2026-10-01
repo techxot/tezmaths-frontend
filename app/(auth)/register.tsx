@@ -460,15 +460,25 @@ export default function RegisterScreen() {
           [{
             text: "Continue",
             onPress: async () => {
-              clearGuestMode(); // Immediately clear guest state before navigating
+              clearGuestMode();
               await AsyncStorage.removeItem("guestQuizCount").catch(() => {});
+              // Bust UserListenerService cache so profile/home show updated data instantly
+              try {
+                const ULS = (await import("../../utils/UserListenerService")).default;
+                await ULS.getInstance().refresh();
+              } catch (_) {}
               router.replace("/user/home");
             }
           }]
         );
       } else {
-        clearGuestMode(); // Immediately clear guest state before navigating
+        clearGuestMode();
         await AsyncStorage.removeItem("guestQuizCount").catch(() => {});
+        // Bust UserListenerService cache so profile/home show updated data instantly
+        try {
+          const ULS = (await import("../../utils/UserListenerService")).default;
+          await ULS.getInstance().refresh();
+        } catch (_) {}
         router.replace("/user/home");
       }
     } catch (error) {

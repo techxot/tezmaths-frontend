@@ -2059,8 +2059,8 @@ export class BattleManager {
             FB.updateLeaderboardEntry(userId, {
                 username: userData?.username || "Unknown",
                 fullName: userData?.fullName || "Unknown",
-                highScore: Math.max(newTotalPoints, userData?.highScore || 0),
-                highScoreTime: Date.now(),
+                highScore: userData?.highScore || 0,
+                highScoreTime: userData?.highScoreTime || Date.now(),
             }).catch(() => {});
 
             if (!streakResult.alreadyPlayedToday) {
@@ -2773,6 +2773,20 @@ export class BattleManager {
             this.questionCache.clear();
             this.usedQuestionSignatures.clear();
         }
+    }
+
+    /**
+     * Clean up all active listeners, timeouts, and state.
+     */
+    cleanup() {
+        if (this.questionTimeouts) {
+            this.questionTimeouts.forEach((timeout) => clearTimeout(timeout));
+            this.questionTimeouts.clear();
+        }
+        if (this.computerScheduledQuestions) this.computerScheduledQuestions.clear();
+        if (this.questionStartTimes) this.questionStartTimes.clear();
+        if (this.activeRooms) this.activeRooms.clear();
+        if (this.listeners) this.listeners.clear();
     }
 }
 

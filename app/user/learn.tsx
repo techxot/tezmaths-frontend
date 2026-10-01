@@ -92,7 +92,6 @@ export default function LearnScreen() {
   const [showAnswers, setShowAnswers] = useState<Record<string, boolean>>({});
   const [showAllAnswers, setShowAllAnswers] = useState(false);
   const [loadingStudy, setLoadingStudy] = useState(false);
-  const [modalVisible, setModalVisible] = useState(false);
 
   // Cache State
   const [videosCache, setVideosCache] = useState<Video[] | null>(null);
@@ -323,13 +322,26 @@ export default function LearnScreen() {
         const cachedData = await AsyncStorage.getItem(CONTENT_KEY);
         if (cachedData) {
           const contentsList: StudyContent[] = JSON.parse(cachedData);
-          if (contentsList.length > 0) {
+          // Validate cached data before using — corrupt/old format can crash renderer
+          const isValid = Array.isArray(contentsList) &&
+            contentsList.every(c =>
+              c && typeof c === 'object' &&
+              typeof c.id === 'string' &&
+              (!c.data || Array.isArray(c.data))
+            );
+          if (isValid && contentsList.length > 0) {
             setStudyContents(contentsList);
             setStudyContentsCache((prev) => ({ ...prev, [topicId]: contentsList }));
             return;
+          } else {
+            // Invalid/old cache — remove it and fetch fresh
+            await AsyncStorage.removeItem(CONTENT_KEY);
           }
         }
-      } catch {}
+      } catch {
+        // Corrupt cache — remove and continue to fetch
+        await AsyncStorage.removeItem(`studyContent_${topicId}`).catch(() => {});
+      }
 
       setLoadingStudy(true);
 
@@ -337,25 +349,51 @@ export default function LearnScreen() {
       try {
         const { contentApi } = await import("../../utils/contentApi");
         const contentData = await contentApi.getStudyContent(topicId);
-        if (contentData) {
+        if (contentData && typeof contentData === 'object') {
+          const safeParseRow = (row: any): any[] => {
+            if (!row) return [];
+            if (Array.isArray(row)) return row;
+            if (typeof row === 'object') return Object.values(row);
+            return [String(row)];
+          };
+
+          const safeParseData = (data: any): any[][] | undefined => {
+            if (!data) return undefined;
+            try {
+              if (Array.isArray(data)) {
+                return data.map(safeParseRow);
+              }
+              if (typeof data === 'object') {
+                return Object.values(data).map(safeParseRow);
+              }
+            } catch { }
+            return undefined;
+          };
+
           const contentsList: StudyContent[] = Object.entries(contentData)
-            .map(([id, c]: [string, any]) => ({
-              id,
-              topicId,
-              type: c.type,
-              title: c.title,
-              data: c.data ? (Array.isArray(c.data) ? c.data : Object.values(c.data).map((row: any) => Array.isArray(row) ? row : Object.values(row))) : undefined,
-              videoId: c.videoId,
-              timestamp: c.timestamp,
-            }))
-            .sort((a, b) => a.timestamp - b.timestamp);
+            .map(([id, c]: [string, any]) => {
+              if (!c || typeof c !== 'object') return null;
+              return {
+                id,
+                topicId,
+                type: c.type || 'excel',
+                title: c.title || '',
+                data: safeParseData(c.data),
+                videoId: c.videoId,
+                timestamp: typeof c.timestamp === 'number' ? c.timestamp : 0,
+              };
+            })
+            .filter(Boolean)
+            .sort((a: any, b: any) => a.timestamp - b.timestamp) as StudyContent[];
 
           setStudyContents(contentsList);
           setStudyContentsCache((prev) => ({ ...prev, [topicId]: contentsList }));
           AsyncStorage.setItem(CONTENT_KEY, JSON.stringify(contentsList)).catch(() => {});
           return;
         }
-      } catch {}
+      } catch (fetchError) {
+        console.error("Error fetching study content:", fetchError);
+      }
 
       // If REST API also failed, show empty
       setStudyContents([]);
@@ -381,21 +419,24 @@ export default function LearnScreen() {
 
   // Open topic modal — with ad/subscription gate
   const openTopicModal = (topic: StudyTopic) => {
-    setSelectedTopic(topic.id);
-    setSelectedTopicData(topic);
-    setShowAnswers({});
-    setShowAllAnswers(topic.showAnswers);
+    // If same or different topic — first reset to null so React unmounts Modal,
+    // then on next tick set new topic so Modal remounts fresh (scroll at top).
+    setSelectedTopic(null);
+    setStudyContents([]);
 
-    // Load cached content immediately if available, otherwise fetch
-    const cachedContent = studyContentsCache[topic.id];
-    if (cachedContent) {
-      setStudyContents([...cachedContent]);
-    } else {
-      setStudyContents([]);
-      fetchStudyContents(topic.id);
-    }
+    setTimeout(() => {
+      setSelectedTopic(topic.id);
+      setSelectedTopicData(topic);
+      setShowAnswers({});
+      setShowAllAnswers(topic.showAnswers);
 
-    setModalVisible(true);
+      const cachedContent = studyContentsCache[topic.id];
+      if (cachedContent) {
+        setStudyContents([...cachedContent]);
+      } else {
+        fetchStudyContents(topic.id);
+      }
+    }, 50);
   };
 
   const handleTopicSelect = (topic: StudyTopic) => {
@@ -494,8 +535,10 @@ export default function LearnScreen() {
   };
 
   const handleCloseModal = () => {
-    setModalVisible(false);
+    setSelectedTopic(null);
     setSelectedTopicData(null);
+    setStudyContents([]);
+    setShowAnswers({});
   };
 
   const toggleAllAnswers = () => {
@@ -797,11 +840,15 @@ export default function LearnScreen() {
 
     if (item.type === "excel" && item.data) {
       const isAnswerVisible = showAnswers[item.id] ?? showAllAnswers;
+      const tableData = item.data;
       return (
         <View className="bg-white dark:bg-dark-surface rounded-2xl p-4 mx-4 mb-4 shadow-sm border border-gray-100 dark:border-dark-border">
           <Text className="text-lg font-bold text-gray-800 dark:text-gray-50 mb-3">{item.title}</Text>
           <View style={{ borderWidth: 1, borderColor: isDark ? '#374151' : '#D1D5DB', borderRadius: 8, overflow: 'hidden' }}>
-            {item.data.map((row, rowIndex) => (
+            {tableData.map((row, rowIndex) => {
+              // Guard: skip malformed rows
+              if (!Array.isArray(row)) return null;
+              return (
               <View key={rowIndex} style={{ flexDirection: "row" }}>
                 {row.map((cell, cellIndex) => {
                   const isAnswer = cellIndex === 1;
@@ -817,7 +864,7 @@ export default function LearnScreen() {
                           ? (isDark ? "#151D27" : "#FFF3E8")
                           : (isDark ? "#111820" : "#FFFFFF"),
                         borderRightWidth: cellIndex < row.length - 1 ? 1 : 0,
-                        borderBottomWidth: rowIndex < item.data.length - 1 ? 1 : 0,
+                        borderBottomWidth: rowIndex < tableData.length - 1 ? 1 : 0,
                         borderColor: isDark ? "#374151" : "#D1D5DB",
                       }}
                     >
@@ -839,7 +886,8 @@ export default function LearnScreen() {
                   );
                 })}
               </View>
-            ))}
+              );
+            })}
           </View>
         </View>
       );
@@ -1034,81 +1082,83 @@ export default function LearnScreen() {
           />
         ))}
 
-      {/* Notes Full-Screen Modal */}
-      <Modal
-        visible={modalVisible}
-        animationType="slide"
-        presentationStyle="fullScreen"
-        onRequestClose={handleCloseModal}
-      >
-        <View className="flex-1 bg-background dark:bg-dark-bg" style={{ paddingTop: Platform.OS === "ios" ? 50 : 28 }}>
+      {/* Notes Full-Screen Modal — rendered only when a topic is selected.
+          Conditional rendering (not visible prop) guarantees full unmount on close,
+          so FlatList scroll position resets completely on every open. */}
+      {selectedTopic !== null && (
+        <Modal
+          visible={true}
+          animationType="slide"
+          presentationStyle="fullScreen"
+          onRequestClose={handleCloseModal}
+        >
+          <View className="flex-1 bg-background dark:bg-dark-bg" style={{ paddingTop: Platform.OS === "ios" ? 50 : 28 }}>
 
-          {/* Modal Header */}
-          <LinearGradient
-            colors={isDark ? ["#F0441F", "#FF6A00"] : ["#FF4B1F", "#FF7A00"]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0 }}
-            style={{ overflow: "hidden", marginHorizontal: 4, marginTop: 4, borderRadius: 17, height: 72 }}
-          >
-            <View className="px-4 flex-1 flex-row items-center">
-              <TouchableOpacity
-                onPress={handleCloseModal}
-                className="w-10 h-10 items-center justify-center rounded-full bg-white/20"
-              >
-                <FontAwesome name="arrow-left" size={18} color="white" />
-              </TouchableOpacity>
-
-              <View className="flex-1 mx-3">
-                <Text
-                  className="text-white text-xl font-black tracking-tight text-center"
-                  numberOfLines={1}
-                >
-                  {selectedTopicData?.icon}{"  "}{selectedTopicData?.name}
-                </Text>
-              </View>
-
-              {selectedTopicData ? (
+            {/* Modal Header */}
+            <LinearGradient
+              colors={isDark ? ["#F0441F", "#FF6A00"] : ["#FF4B1F", "#FF7A00"]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={{ overflow: "hidden", marginHorizontal: 4, marginTop: 4, borderRadius: 17, height: 72 }}
+            >
+              <View className="px-4 flex-1 flex-row items-center">
                 <TouchableOpacity
-                  onPress={toggleAllAnswers}
+                  onPress={handleCloseModal}
                   className="w-10 h-10 items-center justify-center rounded-full bg-white/20"
                 >
-                  <FontAwesome
-                    name={showAllAnswers ? "eye" : "eye-slash"}
-                    size={18}
-                    style={{ color: '#FFFFFF' }}
-                  />
+                  <FontAwesome name="arrow-left" size={18} color="white" />
                 </TouchableOpacity>
-              ) : (
-                <View style={{ width: 40 }} />
-              )}
-            </View>
-          </LinearGradient>
 
-          {/* Modal Content */}
-          {loadingStudy ? (
-            <View className="flex-1 justify-center items-center">
-              <ActivityIndicator size="large" color="#F05A2A" />
-              <Text className="text-gray-500 dark:text-gray-400 mt-3 text-base">Opening study materials...</Text>
-            </View>
-          ) : studyContents.length === 0 ? (
-            renderEmptyStudy()
-          ) : (
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={{
-                paddingTop: 16,
-                paddingBottom: 48,
-              }}
-            >
-              {studyContents.map((item) => (
-                <View key={item.id}>
-                  {renderStudyContentItem({ item })}
+                <View className="flex-1 mx-3">
+                  <Text
+                    className="text-white text-xl font-black tracking-tight text-center"
+                    numberOfLines={1}
+                  >
+                    {selectedTopicData?.icon}{"  "}{selectedTopicData?.name}
+                  </Text>
                 </View>
-              ))}
-            </ScrollView>
-          )}
-        </View>
-      </Modal>
+
+                {selectedTopicData ? (
+                  <TouchableOpacity
+                    onPress={toggleAllAnswers}
+                    className="w-10 h-10 items-center justify-center rounded-full bg-white/20"
+                  >
+                    <FontAwesome
+                      name={showAllAnswers ? "eye" : "eye-slash"}
+                      size={18}
+                      style={{ color: '#FFFFFF' }}
+                    />
+                  </TouchableOpacity>
+                ) : (
+                  <View style={{ width: 40 }} />
+                )}
+              </View>
+            </LinearGradient>
+
+            {/* Modal Content */}
+            {loadingStudy ? (
+              <View className="flex-1 justify-center items-center">
+                <ActivityIndicator size="large" color="#F05A2A" />
+                <Text className="text-gray-500 dark:text-gray-400 mt-3 text-base">Opening study materials...</Text>
+              </View>
+            ) : studyContents.length === 0 ? (
+              renderEmptyStudy()
+            ) : (
+              <FlatList
+                data={studyContents}
+                keyExtractor={(item) => item.id}
+                renderItem={({ item }) => renderStudyContentItem({ item })}
+                contentContainerStyle={{ paddingTop: 16, paddingBottom: 48 }}
+                showsVerticalScrollIndicator={false}
+                initialNumToRender={5}
+                maxToRenderPerBatch={5}
+                windowSize={3}
+                removeClippedSubviews={true}
+              />
+            )}
+          </View>
+        </Modal>
+      )}
     </View>
   );
 }

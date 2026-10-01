@@ -71,7 +71,7 @@ interface UserData {
   referrals: number;
   totalPoints: number;
   highScore: number;
-  streak: number;
+  streak?: number; // optional — updateUserState skips update if undefined
   currentLevel: number;
   highestCompletedLevelCompleted: number;
 }
@@ -195,6 +195,11 @@ export default function HomeScreen() {
   // -------------------------------------------------------------------------
 
   const lastFetchTimeRef = useRef<number>(0);
+  // Throttle streak checks to once per 5 minutes on tab focus.
+  // checkStreakDecay() has its own 1-hour cache, but AsyncStorage reads + popup
+  // logic still runs on every focus without this guard.
+  const lastStreakCheckRef = useRef<number>(0);
+  const STREAK_CHECK_THROTTLE_MS = 5 * 60 * 1000; // 5 minutes
 
   // Track pending timeouts for cleanup on unmount
   const pendingHomeTimeouts = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
@@ -207,6 +212,20 @@ export default function HomeScreen() {
   const [userStreak, setUserStreak] = useState(0);
   const [currentLevel, setCurrentLevel] = useState(1);
   const [streakPopupType, setStreakPopupType] = useState("manual");
+
+  // Hydrate streak from AsyncStorage immediately on mount — prevents flash of 0
+  // before UserListenerService or loadAllData fires.
+  useEffect(() => {
+    AsyncStorage.getItem("userData").then((raw) => {
+      if (!raw) return;
+      try {
+        const cached = JSON.parse(raw);
+        if (typeof cached.streak === 'number') {
+          setUserStreak(cached.streak);
+        }
+      } catch { }
+    }).catch(() => {});
+  }, []);
 
   // Quiz State
   const [availableLevels, setAvailableLevels] = useState<number[]>([]);
@@ -491,7 +510,11 @@ export default function HomeScreen() {
     setFullName(userData.fullName);
     setReferrals(userData.referrals || 0);
     setUserPoints(processHighScore(userData.highScore));
-    setUserStreak(userData.streak || 0);
+    // Only update streak if explicitly provided — prevents cached/partial data
+    // (where streak field may be missing) from resetting a valid displayed value.
+    if (typeof userData.streak === 'number') {
+      setUserStreak(userData.streak);
+    }
     setCurrentLevel(userData.currentLevel || 1);
   };
 
@@ -682,6 +705,10 @@ export default function HomeScreen() {
     const unsubscribe = service.subscribe((data) => {
       // Defer state update to next tick to avoid "Cannot update component while rendering another"
       setTimeout(() => {
+        // Guard: if data has no username it's a partial/empty payload — skip to avoid
+        // overwriting valid state (e.g. streak going 5 → 0 on tab switch).
+        if (!data || !data.username) return;
+
         const processedUserData: UserData = {
           username: data.username || "User",
           fullName: data.fullName || "Unavailable",
@@ -689,7 +716,9 @@ export default function HomeScreen() {
           referrals: data.referrals || 0,
           totalPoints: data.totalPoints || 0,
           highScore: processHighScore(data.highScore),
-          streak: data.streak || 0,
+          // Only use listener streak if it's a valid number — prevents partial
+          // data snapshots from resetting streak to 0 mid-session.
+          streak: typeof data.streak === 'number' ? data.streak : 0,
           currentLevel: data.currentLevel || 1,
           highestCompletedLevelCompleted: data.highestCompletedLevelCompleted || 0,
         };
@@ -713,13 +742,11 @@ export default function HomeScreen() {
     try {
       const showStreakPopupFlag = await AsyncStorage.getItem("showStreakPopup");
       if (showStreakPopupFlag) {
-        // ? FIX: read the saved streak value directly from AsyncStorage
-        //   (streakManager writes it there after updating Firebase)
         const savedStreak = await AsyncStorage.getItem("streak");
         const freshStreak = savedStreak ? parseInt(savedStreak, 10) : 0;
 
         setUserStreak(freshStreak);
-        setStreakPopupMessage(`Day ${freshStreak} completed! ??`);
+        setStreakPopupMessage(`Day ${freshStreak} completed! 🔥`);
         setStreakPopupType("completion");
         setShowStreakPopup(true);
         await AsyncStorage.removeItem("showStreakPopup");
@@ -733,8 +760,6 @@ export default function HomeScreen() {
         if (decayResult.decayed) {
           setUserStreak(0);
         } else {
-          // Read streak from the in-memory cache � UserListenerService already
-          // streams users/{uid}/stats so a separate one-shot get() is redundant.
           const cached = UserListenerService.getInstance().getLastData();
           if (cached?.streak !== undefined) {
             setUserStreak(cached.streak || 0);
@@ -744,11 +769,8 @@ export default function HomeScreen() {
     } catch (error) {
       console.error("Error checking streak:", error);
     }
-  }, [params.quizCompleted]);
+  }, []); // no deps needed — reads AsyncStorage/refs directly, no stale closure risk
 
-  const checkStreakDecayOnFocus = useCallback(async () => {
-    await checkStreakDecay();
-  }, []);
 
   const handleStreakIconPress = () => {
     setStreakPopupType("manual");
@@ -766,10 +788,30 @@ export default function HomeScreen() {
       immediateCleanup();
       const isFromNavigation = hasLoadedOnce;
       loadAllData(false, isFromNavigation);
-      checkStreakDecayOnFocus();
-      checkAndUpdateStreak();
+      // Throttle streak checks to STREAK_CHECK_THROTTLE_MS (5 min) on tab focus.
+      // Bypass throttle if:
+      //   1. showStreakPopup flag is in AsyncStorage (quiz/practice/battle set it)
+      //   2. 5 min window expired
+      // params.quizCompleted removed from here — checkAndUpdateStreak reads
+      // AsyncStorage directly so no stale closure risk.
+      const now = Date.now();
+      const timeSinceStreakCheck = now - lastStreakCheckRef.current;
+
+      if (timeSinceStreakCheck > STREAK_CHECK_THROTTLE_MS) {
+        // Normal path — throttle expired, run full check
+        lastStreakCheckRef.current = now;
+        checkAndUpdateStreak();
+      } else {
+        // Within throttle window — check if popup is pending before skipping
+        AsyncStorage.getItem("showStreakPopup").then((flag) => {
+          if (flag) {
+            lastStreakCheckRef.current = now;
+            checkAndUpdateStreak();
+          }
+        }).catch(() => {});
+      }
       return () => { SoundManager.nukeSounds().catch(console.error); };
-    }, [loadAllData, checkStreakDecayOnFocus, checkAndUpdateStreak, hasLoadedOnce])
+    }, [loadAllData, checkAndUpdateStreak, hasLoadedOnce])
   );
 
   // --- Pull-to-refresh ----------------------------------------------------------
@@ -910,10 +952,10 @@ export default function HomeScreen() {
             }}
           >
             <Text style={{ color: "#fff", fontWeight: "700", fontSize: 13, flex: 1 }}>
-              ?? Sign up to unlock all features
+              🔒 Sign up to unlock all features
             </Text>
             <TouchableOpacity onPress={() => setGuestBannerDismissed(true)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-              <Text style={{ color: "#fff", fontSize: 18, fontWeight: "900", marginLeft: 8 }}>�</Text>
+              <Text style={{ color: "#fff", fontSize: 18, fontWeight: "900", marginLeft: 8 }}>✕</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -1325,7 +1367,7 @@ export default function HomeScreen() {
             <View className="bg-white dark:bg-dark-surface rounded-2xl p-6 mx-8 items-center border border-border-warm dark:border-dark-border">
               {streakPopupType === "completion" && streakPopupMessage ? (
                 <>
-                  <Text className="text-4xl mb-4">??</Text>
+                  <Text className="text-4xl mb-4">🔥</Text>
                   <Text className="text-2xl font-bold text-center mb-2 text-text-primary dark:text-dark-text-primary">
                     {streakPopupMessage}
                   </Text>
@@ -1355,7 +1397,7 @@ export default function HomeScreen() {
                     </Text>
                   )}
                   <Text className="text-sm text-text-muted dark:text-dark-text-muted text-center mb-6">
-                    ?? Tip: If you don't play for two consecutive days, your streak will reset to 0.
+                    🔥 Tip: If you don't play for two consecutive days, your streak will reset to 0.
                   </Text>
                   <TouchableOpacity
                     className="bg-primary rounded-full px-6 py-3"

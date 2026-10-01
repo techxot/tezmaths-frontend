@@ -548,9 +548,12 @@ export const findAvailableMatch = async (
   excludeUserId: string
 ): Promise<{ roomId: string; data: MatchmakingDocument } | null> => {
   try {
+    // Limit to 10 waiting rooms to prevent downloading the entire collection
+    // and drastically reduce unnecessary Firestore reads
     const q = query(
       matchmakingCollection,
-      where('status', '==', 'waiting')
+      where('status', '==', 'waiting'),
+      limit(10)
     );
     const snapshot = await getDocs(q);
 
@@ -558,8 +561,11 @@ export const findAvailableMatch = async (
       return null;
     }
 
-    // Filter client-side: exclude rooms hosted by the requesting user
-    // and rooms that are already full
+    const now = Date.now();
+    const STALE_THRESHOLD_MS = 120 * 1000; // 2 minutes
+
+    // Filter client-side: exclude rooms hosted by the requesting user,
+    // rooms that are already full, or stale/abandoned entries
     for (const docSnap of snapshot.docs) {
       const matchData = docSnap.data() as MatchmakingDocument;
 
@@ -571,6 +577,15 @@ export const findAvailableMatch = async (
       // Skip rooms that are already full
       if (matchData.playerCount >= matchData.maxPlayers) {
         continue;
+      }
+
+      // Skip and asynchronously clean up stale rooms (inactive for > 2 mins)
+      if (matchData.lastActivity && typeof matchData.lastActivity.toMillis === 'function') {
+        const lastActTime = matchData.lastActivity.toMillis();
+        if (now - lastActTime > STALE_THRESHOLD_MS) {
+          deleteDoc(docSnap.ref).catch(() => {});
+          continue;
+        }
       }
 
       return {

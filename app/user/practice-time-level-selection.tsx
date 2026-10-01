@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { ref } from "firebase/database";
+import { ref, update } from "firebase/database";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator, Alert, BackHandler, Image, Modal, SafeAreaView, ScrollView, StatusBar, Text, TouchableOpacity, View
@@ -129,8 +129,8 @@ export default function PracticeTimeLevelSelection() {
         setDurations(timersList);
         if (timersList.length > 0) setSelectedDuration(timersList[0].value);
 
-        await AsyncStorage.setItem(DURATIONS_CACHE_KEY, JSON.stringify(timersList)).catch(() => {});
-        await AsyncStorage.setItem(DURATIONS_CACHE_TIME_KEY, Date.now().toString()).catch(() => {});
+        await AsyncStorage.setItem(DURATIONS_CACHE_KEY, JSON.stringify(timersList)).catch(() => { });
+        await AsyncStorage.setItem(DURATIONS_CACHE_TIME_KEY, Date.now().toString()).catch(() => { });
       }
     } catch (error) {
       // Silently handle — storage full is non-critical, data loads from network
@@ -140,13 +140,18 @@ export default function PracticeTimeLevelSelection() {
 
   // ─── Load max levels ─────────────────────────────────────────────────────────
 
-  const loadMaxLevels = async () => {
+  const loadMaxLevels = async (forceRefresh = false) => {
     try {
-      // L1: AsyncStorage cache (indefinite — rarely changes, updated on demand)
+      // L1: Fast initial display from AsyncStorage cache
       const cachedLevels = await AsyncStorage.getItem(LEVELS_CACHE_KEY);
-      if (cachedLevels) {
-        setMaxAvailableLevels(parseInt(cachedLevels));
-        return;
+      const cachedTime = await AsyncStorage.getItem(LEVELS_CACHE_KEY + "_time");
+      if (cachedLevels && !forceRefresh) {
+        const parsed = parseInt(cachedLevels);
+        if (parsed > 0) setMaxAvailableLevels(parsed);
+        // If cache is less than 5 minutes old, return early
+        if (cachedTime && Date.now() - parseInt(cachedTime) < 5 * 60 * 1000) {
+          return;
+        }
       }
 
       // L2: REST API (server-cached, zero Firebase bandwidth)
@@ -161,10 +166,11 @@ export default function PracticeTimeLevelSelection() {
           if (enabledLevels.length > 0) {
             const maxLevel = Math.max(...enabledLevels);
             setMaxAvailableLevels(maxLevel);
-            await AsyncStorage.setItem(LEVELS_CACHE_KEY, maxLevel.toString()).catch(() => {});
+            await AsyncStorage.setItem(LEVELS_CACHE_KEY, maxLevel.toString()).catch(() => { });
+            await AsyncStorage.setItem(LEVELS_CACHE_KEY + "_time", Date.now().toString()).catch(() => { });
           }
         }
-      } catch {}
+      } catch { }
     } catch (error) {
       console.warn("Max levels cache error (non-critical):", error?.message || error);
     }
@@ -187,7 +193,7 @@ export default function PracticeTimeLevelSelection() {
           const UserListenerService = (await import("../../utils/UserListenerService")).default;
           const service = UserListenerService.getInstance();
           let userData = service.getLastData();
-          
+
           // If cache is empty (first login on new device), wait briefly for the initial fetch
           if (!userData || Object.keys(userData).length === 0) {
             // Wait up to 2 seconds for UserListenerService to complete its initial fetch
@@ -207,19 +213,21 @@ export default function PracticeTimeLevelSelection() {
                 ? (Object.values(rawCompleted) as number[])
                 : [];
             if (completedLevelsArray.length > 0) {
-              setCompletedLevels(completedLevelsArray);
+              const validCompleted = completedLevelsArray.filter((l: number) => typeof l === "number" && l <= maxAvailableLevels);
+              setCompletedLevels(validCompleted);
               let nextLevel = 1;
               for (let level = 1; level <= maxAvailableLevels; level++) {
-                if (!completedLevelsArray.includes(level)) { nextLevel = level; break; }
+                if (!validCompleted.includes(level)) { nextLevel = level; break; }
               }
-              if (completedLevelsArray.length >= maxAvailableLevels) nextLevel = maxAvailableLevels;
+              if (validCompleted.length >= maxAvailableLevels) nextLevel = maxAvailableLevels;
+              nextLevel = Math.min(nextLevel, maxAvailableLevels);
               setCurrentLevel(nextLevel);
               setSelectedLevel(nextLevel);
               setLoading(false);
               return;
             }
           }
-        } catch {}
+        } catch { }
 
         // L2: AsyncStorage cache (indefinite — busted after practice completion)
         const cachedProgress = await AsyncStorage.getItem(cacheKey);
@@ -232,15 +240,17 @@ export default function PracticeTimeLevelSelection() {
               : rawCompleted && typeof rawCompleted === "object"
                 ? (Object.values(rawCompleted) as number[])
                 : [];
-            setCompletedLevels(completedLevelsArray);
+            const validCompleted = completedLevelsArray.filter((l: number) => typeof l === "number" && l <= maxAvailableLevels);
+            setCompletedLevels(validCompleted);
             let nextLevel = 1;
             for (let level = 1; level <= maxAvailableLevels; level++) {
-              if (!completedLevelsArray.includes(level)) {
+              if (!validCompleted.includes(level)) {
                 nextLevel = level;
                 break;
               }
             }
-            if (completedLevelsArray.length >= maxAvailableLevels) nextLevel = maxAvailableLevels;
+            if (validCompleted.length >= maxAvailableLevels) nextLevel = maxAvailableLevels;
+            nextLevel = Math.min(nextLevel, maxAvailableLevels);
             setCurrentLevel(nextLevel);
             setSelectedLevel(nextLevel);
             setLoading(false);
@@ -263,18 +273,26 @@ export default function PracticeTimeLevelSelection() {
           : rawCompleted && typeof rawCompleted === "object"
             ? (Object.values(rawCompleted) as number[])
             : [];
-        setCompletedLevels(completedLevelsArray);
+        const validCompleted = completedLevelsArray.filter((l: number) => typeof l === "number" && l <= maxAvailableLevels);
+        setCompletedLevels(validCompleted);
+
+        // Self-heal: If Firebase previously stored level > maxAvailableLevels (e.g. 21), reset it to maxAvailableLevels
+        if (progress.level && progress.level > maxAvailableLevels) {
+          update(progressRef, { level: maxAvailableLevels }).catch(() => { });
+          progress.level = maxAvailableLevels;
+        }
 
         AsyncStorage.setItem(cacheKey, JSON.stringify(progress)).catch(() => { });
         AsyncStorage.setItem(cacheTimeKey, Date.now().toString()).catch(() => { });
 
         let nextLevel = 1;
         for (let level = 1; level <= maxAvailableLevels; level++) {
-          if (!completedLevelsArray.includes(level)) { nextLevel = level; break; }
+          if (!validCompleted.includes(level)) { nextLevel = level; break; }
         }
-        if (completedLevelsArray.length === maxAvailableLevels) {
+        if (validCompleted.length >= maxAvailableLevels) {
           nextLevel = maxAvailableLevels;
         }
+        nextLevel = Math.min(nextLevel, maxAvailableLevels);
 
         setCurrentLevel(nextLevel);
         setSelectedLevel(nextLevel);
@@ -410,7 +428,8 @@ export default function PracticeTimeLevelSelection() {
 
   const generateAvailableLevels = () => {
     const levels = [];
-    for (let i = 1; i <= currentLevel; i++) levels.push(i);
+    const maxToDisplay = Math.min(currentLevel, maxAvailableLevels);
+    for (let i = 1; i <= maxToDisplay; i++) levels.push(i);
     return levels;
   };
 

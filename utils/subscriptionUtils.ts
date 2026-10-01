@@ -141,11 +141,14 @@ export const activateSubscription = async (
 ): Promise<boolean> => {
   try {
     const startDate = Date.now();
-    const monthsToAdd = duration === "monthly" ? 1 : 12;
 
-    // Calculate end date
-    const endDate = new Date();
-    endDate.setMonth(endDate.getMonth() + monthsToAdd);
+    // Calculate end date accurately
+    const endDate = new Date(startDate);
+    if (duration === "yearly") {
+      endDate.setFullYear(endDate.getFullYear() + 1);
+    } else {
+      endDate.setMonth(endDate.getMonth() + 1);
+    }
 
     const userRef = ref(database, `users/${userId}/profile`);
     await update(userRef, {

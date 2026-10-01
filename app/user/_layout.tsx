@@ -234,9 +234,9 @@ export default function TabsLayout() {
           initialRouteName="home"
         >
           {/* Hidden screens — tab bar hidden during active sessions */}
-          <Tabs.Screen name="battle-results" options={{ href: null, tabBarStyle: { display: 'none' } }} />
-          <Tabs.Screen name="battle-room" options={{ href: null, tabBarStyle: { display: 'none' } }} />
-          <Tabs.Screen name="battle-screen" options={{ href: null, tabBarStyle: { display: 'none' } }} />
+          <Tabs.Screen name="battle-results" options={{ href: null, tabBarStyle: { display: 'none' }, unmountOnBlur: true }} />
+          <Tabs.Screen name="battle-room" options={{ href: null, tabBarStyle: { display: 'none' }, unmountOnBlur: true }} />
+          <Tabs.Screen name="battle-screen" options={{ href: null, tabBarStyle: { display: 'none' }, unmountOnBlur: true }} />
           <Tabs.Screen name="multiplayer-mode-selection" options={{ href: null }} />
           <Tabs.Screen name="level-select" options={{ href: null }} />
           <Tabs.Screen name="results" options={{ href: null, tabBarStyle: { display: 'none' } }} />

@@ -229,7 +229,13 @@ export default function MultiplayerModeSelection() {
     setRandomMode({ searching: true, countdown: 0 });
     router.replace({
       pathname: '/user/battle-room',
-      params: { searching: 'true', isHost: 'true', isRandomRematch: 'false', forceComputer: 'true' },
+      params: {
+        searching: 'true',
+        isHost: 'true',
+        isRandomRematch: 'false',
+        forceComputer: 'true',
+        rematchKey: Date.now().toString(),
+      },
     });
     setTimeout(() => { operationRef.current = false; }, 500);
   }, [randomMode.searching, router, battleStats])
@@ -283,7 +289,13 @@ export default function MultiplayerModeSelection() {
     operationRef.current = true
     router.replace({
       pathname: '/user/battle-room',
-      params: { searching: 'true', isHost: 'false', isRandomRematch: 'true', forceComputer: 'true' },
+      params: {
+        searching: 'true',
+        isHost: 'false',
+        isRandomRematch: 'true',
+        forceComputer: 'true',
+        rematchKey: Date.now().toString(),
+      },
     })
     setTimeout(() => { operationRef.current = false }, 500)
   }, [router, battleStats])

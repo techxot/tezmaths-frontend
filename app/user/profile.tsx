@@ -3,14 +3,14 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { GoogleSignin } from "@react-native-google-signin/google-signin";
 import * as Clipboard from "expo-clipboard";
 import { LinearGradient } from "expo-linear-gradient";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { signOut } from "firebase/auth";
 import {
   get,
   ref,
   update,
 } from "firebase/database";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -110,68 +110,86 @@ export default function ProfileScreen() {
 
   // ─── Rank Fetch ────────────────────────────────────────────────────────────
 
-  const fetchUserRank = async () => {
+  const fetchUserRank = async (force: boolean = false) => {
     try {
       const now = Date.now();
-      if (rankCacheRef.current && now - lastRankFetchRef.current < RANK_CACHE_DURATION) {
+      const uid = currentUserId || auth.currentUser?.uid;
+      if (!uid) return;
+
+      // 1. Fast: If Leaderboard cache is already in memory, use it directly (0 network)
+      const cachedLb = DataManager.getLeaderboardData();
+      if (Array.isArray(cachedLb) && cachedLb.length > 0) {
+        const me = cachedLb.find((u: any) => u.id === uid || u.userId === uid);
+        if (me?.rank > 0) {
+          setUserRank(me.rank);
+          rankCacheRef.current = me.rank;
+          return;
+        }
+      }
+
+      if (!force && rankCacheRef.current && now - lastRankFetchRef.current < RANK_CACHE_DURATION) {
         setUserRank(rankCacheRef.current);
         return;
       }
 
+      // 2. Get user's actual highScore (checks memory, state, or phone storage)
+      let myScore = UserListenerService.getInstance().getLastData()?.highScore || userData.highScore || 0;
+      if (!myScore) {
+        const raw = await AsyncStorage.getItem("userData");
+        if (raw) myScore = JSON.parse(raw)?.highScore || 0;
+      }
+
+      // 3. Fetch top 10 from API
       const user = auth.currentUser;
-      if (!user) {
-        setUserRank(0);
-        return;
-      }
-
+      if (!user) return;
       const idToken = await user.getIdToken();
-
-      const response = await fetch(`${API_URL}/api/leaderboard`, {
-        method: "GET",
-        headers: {
-          Authorization: `Bearer ${idToken}`,
-        },
+      const res = await fetch(`${API_URL}/api/leaderboard`, {
+        headers: { Authorization: `Bearer ${idToken}` },
       });
+      if (!res.ok) return;
+      const data = await res.json();
 
-      if (!response.ok) {
-        console.error("[PROFILE] Leaderboard endpoint returned:", response.status);
-        setUserRank(0);
-        return;
-      }
+      const top10 = Array.isArray(data.leaderboard) ? data.leaderboard : [];
+      const effectiveScore = myScore > 0 ? myScore : (data.currentUser?.highScore || 0);
 
-      const data = await response.json();
+      // Compare user's score against other players in top 10
+      const otherTop10 = top10.filter((u: any) => u.userId !== uid && u.id !== uid);
+      const lastTopScore = otherTop10.length > 0 ? (otherTop10[otherTop10.length - 1]?.highScore || 0) : 0;
       let rank = 0;
 
-      // Check if user is in the top 10 leaderboard array
-      const inTop10 = data.leaderboard?.find(
-        (entry: any) => entry.userId === currentUserId
-      );
-
-      if (inTop10) {
-        rank = inTop10.rank;
-      } else if (data.currentUser) {
-        // User is outside top 10 — use the currentUser field
+      // User qualifies for Top 10 only if their score meets/beats the 10th player cutoff
+      if (effectiveScore > 0 && (otherTop10.length < 10 || effectiveScore >= lastTopScore)) {
+        const betterCount = otherTop10.filter((u: any) => (u.highScore || 0) > effectiveScore).length;
+        rank = betterCount < 10 ? betterCount + 1 : (data.currentUser?.rank || 11);
+      } else if (data.currentUser?.rank) {
+        // Outside Top 10 — accurately displays server-calculated global rank (e.g. #15, #42, etc.)
         rank = data.currentUser.rank;
       }
 
-      const finalRank = rank > 0 ? rank : 0;
-      setUserRank(finalRank);
-      rankCacheRef.current = finalRank;
-      lastRankFetchRef.current = now;
+      if (rank > 0) {
+        setUserRank(rank);
+        rankCacheRef.current = rank;
+        lastRankFetchRef.current = now;
+      }
+
+      if (myScore > 0 && myScore > userData.highScore) {
+        setUserData((prev) => ({ ...prev, highScore: myScore }));
+      }
     } catch (error) {
       console.error("[PROFILE] Failed to fetch user rank:", error);
-      setUserRank(0);
     }
   };
 
   // ─── Effects ───────────────────────────────────────────────────────────────
 
-  useEffect(() => {
-    if (currentUserId && userData.highScore !== undefined) {
-      const timeoutId = setTimeout(() => fetchUserRank(), 1000);
-      return () => clearTimeout(timeoutId);
-    }
-  }, [currentUserId, userData.highScore]);
+  // Automatically refresh rank when navigating to Profile tab (cached if < 5m)
+  useFocusEffect(
+    useCallback(() => {
+      if (currentUserId) {
+        fetchUserRank(false);
+      }
+    }, [currentUserId, userData.highScore])
+  );
 
   useEffect(() => {
     const cached = DataManager.getUserData();
@@ -196,6 +214,11 @@ export default function ProfileScreen() {
       setUserData(formattedData);
       setLoading(false);
       AsyncStorage.setItem("userData", JSON.stringify(formattedData));
+      // When highScore updates, automatically recalculate rank without restarting app
+      if (typeof data?.highScore === "number" && data.highScore > 0) {
+        rankCacheRef.current = null;
+        fetchUserRank(true);
+      }
     });
 
     return () => unsubscribe();
@@ -274,9 +297,10 @@ export default function ProfileScreen() {
   const handleRefresh = async () => {
     setRefreshing(true);
     setBannerLoaded(false);
+    rankCacheRef.current = null;
     try {
       await loadUserData();
-      await fetchUserRank();
+      await fetchUserRank(true);
     } catch (error) {
       console.error("[PROFILE] Error refreshing data:", error);
     } finally {

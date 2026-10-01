@@ -61,17 +61,12 @@ export async function persistResults(
   const battleId = generateBattleId();
 
   try {
-    // Use cached totalPoints from UserListenerService to avoid a Firebase read
+    // Use server-side increment — atomic, no read required
+    // This replaces the previous cache-read + write pattern.
+    await FB.updateUserScore(userId, score);
+
+    // Refresh cache so subsequent reads (profile, home) reflect the new total
     const { default: UserListenerService } = await import('./UserListenerService');
-    const cachedData = UserListenerService.getInstance().getLastData();
-    const currentTotalPoints = cachedData?.totalPoints || 0;
-    const newTotalPoints = currentTotalPoints + score;
-
-    await FB.updateUserData(userId, {
-      totalPoints: newTotalPoints,
-    });
-
-    // Refresh cache so subsequent reads are accurate
     UserListenerService.getInstance().refresh().catch(() => {});
 
     // Update the player's streak
@@ -108,17 +103,9 @@ export async function retryPendingWrites(): Promise<void> {
 
   for (const entry of pendingWrites) {
     try {
-      // Replicate the same Firebase write logic as persistResults
-      const { data: statsData } = await FB.safeGet(
-        FB.getUserStatsRef(entry.userId),
-        "ScoreWriter-retry"
-      );
-      const currentTotalPoints = statsData?.totalPoints || 0;
-      const newTotalPoints = currentTotalPoints + entry.scoreToAdd;
-
-      await FB.updateUserData(entry.userId, {
-        totalPoints: newTotalPoints,
-      });
+      // Use server-side increment — no read required, atomic operation
+      // This replaces the previous read-before-write pattern.
+      await FB.updateUserScore(entry.userId, entry.scoreToAdd);
 
       // Update streak on successful retry
       await updateUserStreak();

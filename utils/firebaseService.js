@@ -1,16 +1,38 @@
 import {
-    equalTo, get, limitToFirst, off, onDisconnect, onValue, orderByChild, push, query,
+    equalTo, get, increment, limitToFirst, off, onDisconnect, onValue, orderByChild, push, query,
     ref, remove, serverTimestamp, set, update
 } from "firebase/database";
 import { auth, database } from "../firebase/firebaseConfig";
 
-// DEV: Auto-dump Firebase stats every 60s
-if (__DEV__) {
-    setInterval(() => {
-        const { fbDumpStats } = require('./firebaseLogger');
-        fbDumpStats();
+// DEV: Auto-dump Firebase stats every 60s.
+// SAFETY: __DEV__ is unreliable in Expo EAS builds — it can be true in builds
+// distributed to real users via "development client". We guard with two extra
+// runtime checks that are always false in production bundles:
+//   1. process.env.NODE_ENV !== 'production'  — set by Metro/Babel for release builds
+//   2. process.env.EXPO_PUBLIC_ENV !== 'production' — set in .env.production
+// Both must be non-production for the interval to start.
+let _devStatsInterval = null;
+const _isDevEnvironment = (
+    typeof __DEV__ !== 'undefined' && __DEV__ === true &&
+    process.env.NODE_ENV !== 'production' &&
+    process.env.EXPO_PUBLIC_ENV !== 'production'
+);
+if (_isDevEnvironment) {
+    _devStatsInterval = setInterval(() => {
+        try {
+            const { fbDumpStats } = require('./firebaseLogger');
+            fbDumpStats();
+        } catch (_e) { /* firebaseLogger may not exist in all builds */ }
     }, 60000);
 }
+
+// Call this to stop the dev stats poller (e.g., on logout, or in test teardown)
+export const clearDevStatsInterval = () => {
+    if (_devStatsInterval !== null) {
+        clearInterval(_devStatsInterval);
+        _devStatsInterval = null;
+    }
+};
 
 // ==================== FIREBASE REFERENCES ====================
 
@@ -223,12 +245,9 @@ export const updateUserScore = async (userId, scoreToAdd) => {
     try {
         if (scoreToAdd <= 0) return { success: false };
 
-        const { data: statsData } = await safeGet(getUserStatsRef(userId));
-        const currentTotalPoints = statsData?.totalPoints || 0;
-        const newTotalPoints = currentTotalPoints + scoreToAdd;
-
+        // Use server-side increment — no read needed, atomic operation
         return await safeUpdate(getUserStatsRef(userId), {
-            totalPoints: newTotalPoints
+            totalPoints: increment(scoreToAdd)
         }, false);
     } catch (error) {
         console.error("Update user score error:", error);

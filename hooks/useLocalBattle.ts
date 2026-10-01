@@ -33,6 +33,7 @@ export interface UseLocalBattleReturn {
 export interface UseLocalBattleConfig {
   hostPlayer: PlayerData;
   enabled?: boolean;
+  roomId?: string;
 }
 
 // ─── Hook Implementation ──────────────────────────────────────────────────────
@@ -56,7 +57,7 @@ export interface UseLocalBattleConfig {
  *  - Cleanup engine and scheduler (clear all timeouts)
  */
 export function useLocalBattle(config: UseLocalBattleConfig): UseLocalBattleReturn {
-  const { hostPlayer, enabled = true } = config;
+  const { hostPlayer, enabled = true, roomId } = config;
 
   // ─── State ────────────────────────────────────────────────────────────────
   const [battleState, setBattleState] = useState<BattleState | null>(null);
@@ -67,6 +68,7 @@ export function useLocalBattle(config: UseLocalBattleConfig): UseLocalBattleRetu
   const engineRef = useRef<LocalBattleEngine | null>(null);
   const schedulerRef = useRef<ComputerOpponentScheduler | null>(null);
   const initializedRef = useRef(false);
+  const currentRoomIdRef = useRef<string | undefined>(undefined);
   const prevQuestionIndexRef = useRef<number>(-1);
   const prevWinnerRef = useRef<string | null>(null);
 
@@ -89,6 +91,22 @@ export function useLocalBattle(config: UseLocalBattleConfig): UseLocalBattleRetu
   // ─── Initialization effect ────────────────────────────────────────────────
   useEffect(() => {
     if (!enabled) return;
+
+    if (roomId && roomId !== currentRoomIdRef.current) {
+      currentRoomIdRef.current = roomId;
+      initializedRef.current = false;
+      prevQuestionIndexRef.current = -1;
+      prevWinnerRef.current = null;
+      if (engineRef.current) {
+        engineRef.current.cleanup();
+        engineRef.current = null;
+      }
+      if (schedulerRef.current) {
+        schedulerRef.current.cleanup();
+        schedulerRef.current = null;
+      }
+    }
+
     if (initializedRef.current) return;
     initializedRef.current = true;
 
@@ -167,6 +185,7 @@ export function useLocalBattle(config: UseLocalBattleConfig): UseLocalBattleRetu
     // Cleanup on unmount
     return () => {
       cancelled = true;
+      initializedRef.current = false;
       if (engineRef.current) {
         engineRef.current.cleanup();
         engineRef.current = null;
@@ -176,7 +195,7 @@ export function useLocalBattle(config: UseLocalBattleConfig): UseLocalBattleRetu
         schedulerRef.current = null;
       }
     };
-  }, [enabled]); // Run when enabled changes (only initializes once due to ref guard)
+  }, [enabled, roomId]);
 
   // ─── React to state changes: winner detection & question advance ──────────
   useEffect(() => {

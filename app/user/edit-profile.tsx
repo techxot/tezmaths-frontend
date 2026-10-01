@@ -120,31 +120,29 @@ export default function EditProfileScreen() {
         avatar: formData.avatar,
       });
 
-      // Improved AsyncStorage update with proper error handling
+      // Update AsyncStorage cache immediately so all screens reflect change
       try {
         const storedUserData = await AsyncStorage.getItem("userData");
         let userData = {};
-
-        // Parse existing data or start with empty object
         if (storedUserData) {
-          try {
-            userData = JSON.parse(storedUserData);
-          } catch (parseError) {
-            userData = {};
-          }
+          try { userData = JSON.parse(storedUserData); } catch { userData = {}; }
         }
-
-        // Update the data regardless of whether it existed before
         const updatedData = {
           ...userData,
           fullName: formData.fullName.trim(),
           avatar: formData.avatar,
         };
-
         await AsyncStorage.setItem("userData", JSON.stringify(updatedData));
       } catch (storageError) {
         // Don't fail the entire operation if cache update fails
       }
+
+      // Bust UserListenerService in-memory cache so home/profile screens
+      // get fresh data instantly without requiring an app restart.
+      try {
+        const UserListenerService = (await import("../../utils/UserListenerService")).default;
+        await UserListenerService.getInstance().refresh();
+      } catch (_) {}
 
       Alert.alert("Success", "Profile updated successfully!", [
         { text: "OK", onPress: () => router.push("/user/profile") },

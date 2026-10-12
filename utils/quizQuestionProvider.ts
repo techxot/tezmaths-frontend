@@ -1,6 +1,8 @@
 // utils/quizQuestionProvider.ts
 // Provides 25 shuffled questions for bot battles from cache or fallback.
 
+import { auth } from "../firebase/firebaseConfig";
+import { API_URL } from "./apiConfig";
 import { getQuizzesForLevels } from "./QuizCacheService";
 import {
   processQuizData,
@@ -26,17 +28,41 @@ const MAX_LEVELS = 10;
  * Retrieves exactly 25 questions for a bot battle.
  *
  * Strategy:
- * 1. Pull cached quizzes from QuizCacheService (levels 1-10)
- * 2. Process and collect questions using existing utility functions
- * 3. If fewer than 25 questions available, generate fallback arithmetic questions
- * 4. Shuffle the final list to avoid predictable sequences
- * 5. Return exactly 25 questions
- *
- * Validates: Requirements 2.1, 2.2, 2.3, 2.4
+ * 1. Fast path: Fetch 25 lightweight sampled questions from backend (~15KB)
+ * 2. Fallback: Pull from local QuizCacheService or generate arithmetic questions
+ * 3. Return exactly 25 questions
  */
 export async function getQuestions(): Promise<Question[]> {
   try {
-    // Build levels array [1..10]
+    // ─── Fast path: Dedicated battle questions API (~15KB vs ~2.5MB) ─────────
+    try {
+      const idToken = await auth.currentUser?.getIdToken();
+      const response = await fetch(`${API_URL}/api/quizzes/battle-questions?count=${REQUIRED_QUESTION_COUNT}`, {
+        headers: {
+          "Authorization": `Bearer ${idToken}`,
+          "Content-Type": "application/json",
+        },
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        if (Array.isArray(data.questions) && data.questions.length >= REQUIRED_QUESTION_COUNT) {
+          const selected = data.questions.slice(0, REQUIRED_QUESTION_COUNT).map((q: any) => ({
+            question: q.question || q.questionText,
+            correctAnswer: q.correctAnswer?.toString() ?? "",
+            timeLimit: q.timeLimit || 15,
+            points: q.points || 4,
+            explanation: q.explanation || "",
+            level: q.level || 1,
+          }));
+          return shuffleArray(selected) as Question[];
+        }
+      }
+    } catch (_) {
+      // Fall through to existing local logic
+    }
+
+    // ─── Fallback: Load from local levels cache ──────────────────────────────
     const levels: number[] = [];
     for (let l = START_LEVEL; l <= MAX_LEVELS; l++) {
       levels.push(l);

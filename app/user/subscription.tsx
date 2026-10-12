@@ -62,8 +62,8 @@ interface PricingPlan {
 }
 
 const DEFAULT_PRICING: PricingPlan[] = [
-  { id: "monthly", label: "Monthly", price: 49, duration: "monthly", discount: 0, enabled: true, benefits: [] },
-  { id: "yearly", label: "Yearly", price: 299, duration: "yearly", discount: 49, enabled: true, benefits: [] },
+  { id: "1-month", label: "Monthly", price: 149, duration: "monthly", discount: 67, enabled: true, benefits: [] },
+  { id: "yearly", label: "Yearly", price: 499, duration: "yearly", discount: 40, enabled: true, benefits: [] },
 ];
 
 const BenefitRow = ({ benefit }: { benefit: string }) => {
@@ -110,14 +110,23 @@ export default function SubscriptionScreen() {
       const AsyncStorageModule = await import("@react-native-async-storage/async-storage");
       const AsyncStorageDefault = AsyncStorageModule.default;
 
-      const PRICING_CACHE_KEY = "subscriptionPricingCache";
-      const PRICING_CACHE_TIME_KEY = "subscriptionPricingCacheTime";
+      const PRICING_CACHE_KEY = "subscriptionPricingCache_v2";
+      const PRICING_CACHE_TIME_KEY = "subscriptionPricingCacheTime_v2";
+      const PRICING_CACHE_TTL = 12 * 60 * 60 * 1000; // 12 hours TTL
+
+      // Bust legacy unversioned cache so updating users get fresh live prices immediately
+      AsyncStorageDefault.removeItem("subscriptionPricingCache").catch(() => {});
+      AsyncStorageDefault.removeItem("subscriptionPricingCacheTime").catch(() => {});
 
       let pricingData = null;
       try {
         const cachedPricing = await AsyncStorageDefault.getItem(PRICING_CACHE_KEY);
-        if (cachedPricing) {
-          pricingData = JSON.parse(cachedPricing);
+        const cachedTime = await AsyncStorageDefault.getItem(PRICING_CACHE_TIME_KEY);
+        if (cachedPricing && cachedTime) {
+          const age = Date.now() - parseInt(cachedTime, 10);
+          if (age < PRICING_CACHE_TTL) {
+            pricingData = JSON.parse(cachedPricing);
+          }
         }
       } catch { /* cache miss */ }
 

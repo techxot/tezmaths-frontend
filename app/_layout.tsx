@@ -214,14 +214,11 @@ export default function RootLayout() {
         try {
           const allKeys = await AsyncStorage.getAllKeys();
           const disposableKeys = allKeys.filter(k =>
-            // NOTE: quizCache_level_* is intentionally NOT cleared here.
-            // QuizCacheService manages its own 24hr TTL. Clearing it on every
-            // app launch caused 9MB+ re-downloads per session (the #1 bandwidth issue).
+            // NOTE: quizCache_level_* and userProgress_cache* are intentionally NOT cleared here.
+            // Preserving userProgress_cache ensures offline practice level display without cold boot 0-level flicker.
             k.startsWith('battleState_') ||
             k.startsWith('roomData_') ||
             k.startsWith('playerData_') ||
-            k.startsWith('userProgress_cache') ||
-            k.startsWith('userProgress_cacheTime') ||
             k === 'preGeneratedQuestions' ||
             k === 'cachedQuizzes' ||
             k === 'quizzesCacheTime'

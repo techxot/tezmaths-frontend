@@ -12,6 +12,7 @@ import * as FB from "../../utils/firebaseService";
 import { checkPremiumStatus } from "../../utils/subscriptionUtils";
 import { useAds } from "../../utils/adContext";
 import { useTheme } from "../../contexts/ThemeContext";
+import { practiceProgressService } from "../../utils/practiceProgressService";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -50,6 +51,7 @@ export default function PracticeTimeLevelSelection() {
   const [completedLevels, setCompletedLevels] = useState<number[]>([]);
   const [currentLevel, setCurrentLevel] = useState(1);
   const [maxAvailableLevels, setMaxAvailableLevels] = useState(20);
+  const maxAvailableLevelsRef = React.useRef(20);
   const [selectedLevel, setSelectedLevel] = useState(1);
   const [loading, setLoading] = useState(true);
   const [showDurationModal, setShowDurationModal] = useState(false);
@@ -65,9 +67,11 @@ export default function PracticeTimeLevelSelection() {
     checkUserPremium();
   }, []);
 
-  useFocusEffect(useCallback(() => {
-    loadProgress(); // handles both mount & return-to-screen
-  }, []));
+  useFocusEffect(
+    useCallback(() => {
+      loadProgress(); // handles both mount & return-to-screen
+    }, [topicId, topicName])
+  );
 
   useFocusEffect(useCallback(() => {
     const onBackPress = () => {
@@ -147,7 +151,7 @@ export default function PracticeTimeLevelSelection() {
       const cachedTime = await AsyncStorage.getItem(LEVELS_CACHE_KEY + "_time");
       if (cachedLevels && !forceRefresh) {
         const parsed = parseInt(cachedLevels);
-        if (parsed > 0) setMaxAvailableLevels(parsed);
+        if (parsed > 0) { setMaxAvailableLevels(parsed); maxAvailableLevelsRef.current = parsed; }
         // If cache is less than 5 minutes old, return early
         if (cachedTime && Date.now() - parseInt(cachedTime) < 5 * 60 * 1000) {
           return;
@@ -166,6 +170,7 @@ export default function PracticeTimeLevelSelection() {
           if (enabledLevels.length > 0) {
             const maxLevel = Math.max(...enabledLevels);
             setMaxAvailableLevels(maxLevel);
+            maxAvailableLevelsRef.current = maxLevel;
             await AsyncStorage.setItem(LEVELS_CACHE_KEY, maxLevel.toString()).catch(() => { });
             await AsyncStorage.setItem(LEVELS_CACHE_KEY + "_time", Date.now().toString()).catch(() => { });
           }
@@ -176,140 +181,74 @@ export default function PracticeTimeLevelSelection() {
     }
   };
 
-  // ─── Load progress ───────────────────────────────────────────────────────────
+  // ─── Progress Management (Central PracticeProgressService) ─────────────────
 
-  const loadProgress = async (forceRefresh = false) => {
+  const activeTopicIdRef = React.useRef<string | null>(null);
+
+  const applyProgressData = useCallback((data: { level: number; completedLevels: number[] }) => {
+    if (!data) return;
+    const max = maxAvailableLevelsRef.current;
+    const safeLevel = Math.min(max, Math.max(1, data.level));
+
+    // CRITICAL: Set state directly for THIS topic without referencing `prev`.
+    // Referencing `prev` causes cross-topic level leakage when this screen is reused.
+    setCurrentLevel(safeLevel);
+    setSelectedLevel(safeLevel);
+    const valid = (data.completedLevels || [])
+      .filter((l) => typeof l === "number" && l <= max)
+      .sort((a, b) => a - b);
+    setCompletedLevels(valid);
+  }, []);
+
+  // Central subscription for live updates across screens
+  useEffect(() => {
+    const user = auth.currentUser;
+    if (!user || !topicId) return;
+
+    const unsubscribe = practiceProgressService.subscribe(
+      user.uid,
+      topicId,
+      topicName,
+      (progress) => {
+        applyProgressData(progress);
+        setLoading(false);
+      },
+      maxAvailableLevelsRef.current
+    );
+
+    return () => unsubscribe();
+  }, [topicId, topicName, applyProgressData]);
+
+  // Load progress on mount & focus
+  const loadProgress = async () => {
     try {
-      setLoading(true);
       const user = auth.currentUser;
       if (!user) { router.replace("/login"); return; }
+      if (!topicId) return;
 
-      const cacheKey = `userProgress_cache_${user.uid}_${topicId}`;
-      const cacheTimeKey = `userProgress_cacheTime_${user.uid}_${topicId}`;
-
-      if (!forceRefresh) {
-        // L1: Try UserListenerService in-memory cache first (0 Firebase reads)
-        try {
-          const UserListenerService = (await import("../../utils/UserListenerService")).default;
-          const service = UserListenerService.getInstance();
-          let userData = service.getLastData();
-
-          // If cache is empty (first login on new device), wait briefly for the initial fetch
-          if (!userData || Object.keys(userData).length === 0) {
-            // Wait up to 2 seconds for UserListenerService to complete its initial fetch
-            for (let i = 0; i < 20; i++) {
-              await new Promise(r => setTimeout(r, 100));
-              userData = service.getLastData();
-              if (userData && Object.keys(userData).length > 0) break;
-            }
-          }
-
-          if (userData?.practiceProgress?.[topicId]) {
-            const progress = userData.practiceProgress[topicId];
-            const rawCompleted = progress.completedLevels;
-            const completedLevelsArray: number[] = Array.isArray(rawCompleted)
-              ? rawCompleted
-              : rawCompleted && typeof rawCompleted === "object"
-                ? (Object.values(rawCompleted) as number[])
-                : [];
-            if (completedLevelsArray.length > 0) {
-              const validCompleted = completedLevelsArray.filter((l: number) => typeof l === "number" && l <= maxAvailableLevels);
-              setCompletedLevels(validCompleted);
-              let nextLevel = 1;
-              for (let level = 1; level <= maxAvailableLevels; level++) {
-                if (!validCompleted.includes(level)) { nextLevel = level; break; }
-              }
-              if (validCompleted.length >= maxAvailableLevels) nextLevel = maxAvailableLevels;
-              nextLevel = Math.min(nextLevel, maxAvailableLevels);
-              setCurrentLevel(nextLevel);
-              setSelectedLevel(nextLevel);
-              setLoading(false);
-              return;
-            }
-          }
-        } catch { }
-
-        // L2: AsyncStorage cache (indefinite — busted after practice completion)
-        const cachedProgress = await AsyncStorage.getItem(cacheKey);
-        if (cachedProgress) {
-          const progress = JSON.parse(cachedProgress);
-          if (progress) {
-            const rawCompleted = progress.completedLevels;
-            const completedLevelsArray: number[] = Array.isArray(rawCompleted)
-              ? rawCompleted
-              : rawCompleted && typeof rawCompleted === "object"
-                ? (Object.values(rawCompleted) as number[])
-                : [];
-            const validCompleted = completedLevelsArray.filter((l: number) => typeof l === "number" && l <= maxAvailableLevels);
-            setCompletedLevels(validCompleted);
-            let nextLevel = 1;
-            for (let level = 1; level <= maxAvailableLevels; level++) {
-              if (!validCompleted.includes(level)) {
-                nextLevel = level;
-                break;
-              }
-            }
-            if (validCompleted.length >= maxAvailableLevels) nextLevel = maxAvailableLevels;
-            nextLevel = Math.min(nextLevel, maxAvailableLevels);
-            setCurrentLevel(nextLevel);
-            setSelectedLevel(nextLevel);
-            setLoading(false);
-            return;
-          }
-        }
-      }
-
-      // L3: Firebase read (only on first ever visit or after forceRefresh)
-      const progressRef = ref(
-        database,
-        `users/${user.uid}/progress/practiceProgress/${topicId}`
+      const progress = await practiceProgressService.getProgress(
+        user.uid,
+        topicId,
+        topicName,
+        maxAvailableLevelsRef.current
       );
-      const { data: progress, exists } = await FB.safeGet(progressRef);
 
-      if (exists && progress) {
-        const rawCompleted = progress.completedLevels;
-        const completedLevelsArray: number[] = Array.isArray(rawCompleted)
-          ? rawCompleted
-          : rawCompleted && typeof rawCompleted === "object"
-            ? (Object.values(rawCompleted) as number[])
-            : [];
-        const validCompleted = completedLevelsArray.filter((l: number) => typeof l === "number" && l <= maxAvailableLevels);
-        setCompletedLevels(validCompleted);
-
-        // Self-heal: If Firebase previously stored level > maxAvailableLevels (e.g. 21), reset it to maxAvailableLevels
-        if (progress.level && progress.level > maxAvailableLevels) {
-          update(progressRef, { level: maxAvailableLevels }).catch(() => { });
-          progress.level = maxAvailableLevels;
-        }
-
-        AsyncStorage.setItem(cacheKey, JSON.stringify(progress)).catch(() => { });
-        AsyncStorage.setItem(cacheTimeKey, Date.now().toString()).catch(() => { });
-
-        let nextLevel = 1;
-        for (let level = 1; level <= maxAvailableLevels; level++) {
-          if (!validCompleted.includes(level)) { nextLevel = level; break; }
-        }
-        if (validCompleted.length >= maxAvailableLevels) {
-          nextLevel = maxAvailableLevels;
-        }
-        nextLevel = Math.min(nextLevel, maxAvailableLevels);
-
-        setCurrentLevel(nextLevel);
-        setSelectedLevel(nextLevel);
-      } else {
-        setCompletedLevels([]);
-        setCurrentLevel(1);
-        setSelectedLevel(1);
-      }
+      applyProgressData(progress);
     } catch (error) {
-      console.error("Error loading progress:", error);
-      setCompletedLevels([]);
-      setCurrentLevel(1);
-      setSelectedLevel(1);
+      console.warn("Failed to load practice progress:", error);
     } finally {
       setLoading(false);
     }
   };
+
+  // On topic switch: preserve shared global level and refresh topic stats
+  useEffect(() => {
+    if (!topicId) return;
+    if (activeTopicIdRef.current !== topicId) {
+      activeTopicIdRef.current = topicId;
+      loadProgress();
+    }
+  }, [topicId, topicName]);
 
   // ─── Duration select (with ad / premium gating) ──────────────────────────────
 

@@ -33,6 +33,7 @@ import { useAds } from "../../utils/adContext";
 import GameOverAdPopup from "../../components/gameOverAdPopup";
 import { DataManager } from "../../utils/DataManager";
 import { useTheme } from "../../contexts/ThemeContext";
+import { practiceProgressService } from "../../utils/practiceProgressService";
 
 const QUESTIONS_CACHE_DURATION = 24 * 60 * 60 * 1000;
 const AUTO_ADVANCE_LEVELS = true;
@@ -463,13 +464,16 @@ export default function PracticeSession() {
   // Non-blocking — fetches bestScore/stats without holding up question display
   const loadUserProgress = async (uid: string) => {
     try {
-      const { data, exists } = await FB.safeGet(
-        ref(database, `users/${uid}/progress/practiceProgress/${topicId}`)
+      const progress = await practiceProgressService.getProgress(
+        uid,
+        topicId,
+        topicName,
+        maxAvailableLevelsRef.current
       );
-      if (exists && data) {
-        setBestScore(data.bestScore || 0);
-        setBestQuestionsAttempted(data.bestQuestionsAttempted ?? 0);
-        setTotalQuestionsAttempted(data.totalQuestionsAttempted || 0);
+      if (progress) {
+        setBestScore(progress.bestScore || 0);
+        setBestQuestionsAttempted(progress.bestQuestionsAttempted ?? 0);
+        setTotalQuestionsAttempted(progress.totalQuestionsAttempted || 0);
       }
     } catch { /* non-critical — stats default to 0 until next visit */ }
   };
@@ -547,27 +551,14 @@ export default function PracticeSession() {
         // Fetch practice questions via REST API (zero Firebase bandwidth)
         const { contentApi } = await import("../../utils/contentApi");
         const [progressResult, practiceData] = await Promise.all([
-          // L1: Check UserListenerService cache for practiceProgress — the progress
-          // node is now streamed, so this sub-path is already in memory after first load.
-          (async () => {
-            try {
-              const { default: UserListenerService } = await import("../../utils/UserListenerService");
-              const cachedData = UserListenerService.getInstance().getLastData();
-              const cachedProgress = cachedData?.practiceProgress?.[topicId];
-              if (cachedProgress) {
-                return { exists: true, data: cachedProgress, success: true };
-              }
-            } catch { /* fall through */ }
-            // L2: Firebase fallback — only if listener hasn't populated yet
-            return FB.safeGet(ref(database, `users/${user.uid}/progress/practiceProgress/${topicId}`));
-          })(),
+          practiceProgressService.getProgress(user.uid, topicId, topicName, maxAvailableLevelsRef.current),
           contentApi.getPracticeQuestions(topicId),
         ]);
 
-        if (progressResult.exists && progressResult.data) {
-          setBestScore(progressResult.data.bestScore || 0);
-          setBestQuestionsAttempted(progressResult.data.bestQuestionsAttempted ?? 0);
-          setTotalQuestionsAttempted(progressResult.data.totalQuestionsAttempted || 0);
+        if (progressResult) {
+          setBestScore(progressResult.bestScore || 0);
+          setBestQuestionsAttempted(progressResult.bestQuestionsAttempted ?? 0);
+          setTotalQuestionsAttempted(progressResult.totalQuestionsAttempted || 0);
         }
 
         const levelData = practiceData?.[`level${currentLevel}`];
@@ -832,37 +823,18 @@ export default function PracticeSession() {
       const hasPassedLevel = passPercentage >= 80;
 
       if (hasPassedLevel) {
-        const progressRef = ref(database, `users/${user.uid}/progress/practiceProgress/${topicId}`);
+        const updated = await practiceProgressService.saveLevelPass(
+          user.uid,
+          topicId,
+          topicName,
+          currentLevel,
+          maxLevels
+        );
 
-        // Always read current completedLevels from Firebase to avoid overwriting
-        const { data: progressData } = await FB.safeGet(progressRef);
-        const firebaseCompleted: number[] = Array.isArray(progressData?.completedLevels)
-          ? progressData.completedLevels
-          : [];
-
-        // Merge: use Firebase as truth, add any from params that Firebase doesn't have
-        const mergedSet = new Set([...firebaseCompleted, ...completedLevels]);
-        mergedSet.add(currentLevel);
-        completedLevels = Array.from(mergedSet).sort((a, b) => a - b);
+        completedLevels = updated.completedLevels;
 
         if (isLastLevel) {
           // All levels up to maxLevels completed! Do NOT advance to Level 21!
-          await update(progressRef, {
-            completedLevels,
-            level: maxLevels,
-          });
-
-          // Bust AsyncStorage cache so level-selection reads fresh data
-          const user_uid = user.uid;
-          AsyncStorage.removeItem(`userProgress_cache_${user_uid}_${topicId}`).catch(() => {});
-          AsyncStorage.removeItem(`userProgress_cacheTime_${user_uid}_${topicId}`).catch(() => {});
-
-          // Refresh UserListenerService in-memory cache so L1 reads are fresh
-          try {
-            const { default: UserListenerService } = await import("../../utils/UserListenerService");
-            UserListenerService.getInstance().refresh().catch(() => {});
-          } catch {}
-
           // Stop sounds and play victory sound effect for completing all levels!
           SoundManager.stopAllSounds().catch(console.error);
           SoundManager.playSound("victorySoundEffect").catch(console.error);
@@ -872,22 +844,7 @@ export default function PracticeSession() {
           return;
         }
 
-        const nextLevel = currentLevel + 1;
-        await update(progressRef, {
-          completedLevels,
-          level: nextLevel,
-        });
-
-        // Bust AsyncStorage cache so level-selection reads fresh data
-        const user_uid = user.uid;
-        AsyncStorage.removeItem(`userProgress_cache_${user_uid}_${topicId}`).catch(() => {});
-        AsyncStorage.removeItem(`userProgress_cacheTime_${user_uid}_${topicId}`).catch(() => {});
-
-        // Refresh UserListenerService in-memory cache so L1 reads are fresh
-        try {
-          const { default: UserListenerService } = await import("../../utils/UserListenerService");
-          UserListenerService.getInstance().refresh().catch(() => {});
-        } catch {}
+        const nextLevel = updated.level;
 
         if (AUTO_ADVANCE_LEVELS) {
           if (timerRef.current) clearInterval(timerRef.current);
@@ -1011,22 +968,15 @@ export default function PracticeSession() {
         })
         .catch(console.error);
 
-      const progressRef = ref(database, `users/${user.uid}/progress/practiceProgress/${topicId}`);
-      Promise.all([
-        update(progressRef, {
-          level: currentLevel,
-          bestScore: newBestScore,
-          bestQuestionsAttempted: newBestQuestionsAttempted,
-          lastScore: sessionScore,
-          questionsAttempted: totalSessionQuestions,
-          correctAnswers: sessionCorrectAnswers,
-          timeSpent,
-          completedAt: Date.now(),
-          totalQuestionsAttempted: newTotalQuestionsAttempted,
-        }),
-        AsyncStorage.removeItem(`userProgress_cache_${user.uid}_${topicId}`),
-        AsyncStorage.removeItem(`userProgress_cacheTime_${user.uid}_${topicId}`),
-      ]).catch(console.error);
+      await practiceProgressService.saveSessionStats(user.uid, topicId, topicName, {
+        bestScore: newBestScore,
+        bestQuestionsAttempted: newBestQuestionsAttempted,
+        lastScore: sessionScore,
+        questionsAttempted: totalSessionQuestions,
+        correctAnswers: sessionCorrectAnswers,
+        timeSpent,
+        totalQuestionsAttempted: newTotalQuestionsAttempted,
+      });
 
       setPendingResultParams(resultParams);
       setShowGameOverModal(true);

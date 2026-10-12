@@ -20,15 +20,40 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
   };
 }
 
+// ─── In-memory cache & request deduplication ──────────────────────────────────
+const memoryCache = new Map<string, { data: any; timestamp: number }>();
+const inFlightRequests = new Map<string, Promise<any>>();
+const CLIENT_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes client cache
+
 async function fetchContent<T>(endpoint: string): Promise<T | null> {
-  try {
-    const headers = await getAuthHeaders();
-    const response = await fetch(`${API_URL}/api/content/${endpoint}`, { headers });
-    if (!response.ok) return null;
-    return await response.json();
-  } catch {
-    return null;
+  // 1. Check in-memory cache
+  const cached = memoryCache.get(endpoint);
+  if (cached && Date.now() - cached.timestamp < CLIENT_CACHE_TTL_MS) {
+    return cached.data as T;
   }
+
+  // 2. Request deduplication: if identical request is in flight, reuse the promise
+  if (inFlightRequests.has(endpoint)) {
+    return (await inFlightRequests.get(endpoint)) as T | null;
+  }
+
+  const promise = (async () => {
+    try {
+      const headers = await getAuthHeaders();
+      const response = await fetch(`${API_URL}/api/content/${endpoint}`, { headers });
+      if (!response.ok) return null;
+      const data = await response.json();
+      memoryCache.set(endpoint, { data, timestamp: Date.now() });
+      return data;
+    } catch {
+      return null;
+    } finally {
+      inFlightRequests.delete(endpoint);
+    }
+  })();
+
+  inFlightRequests.set(endpoint, promise);
+  return (await promise) as T | null;
 }
 
 export const contentApi = {
@@ -75,6 +100,11 @@ export const contentApi = {
   /** Admin: invalidate a specific cache */
   async invalidate(cacheKey: string, topicId?: string): Promise<boolean> {
     try {
+      if (topicId) {
+        memoryCache.delete(`${cacheKey}/${topicId}`);
+      } else {
+        memoryCache.delete(cacheKey);
+      }
       const headers = await getAuthHeaders();
       const url = topicId
         ? `${API_URL}/api/content/invalidate/${cacheKey}?topicId=${topicId}`
@@ -89,6 +119,7 @@ export const contentApi = {
   /** Admin: invalidate all caches */
   async invalidateAll(): Promise<boolean> {
     try {
+      memoryCache.clear();
       const headers = await getAuthHeaders();
       const response = await fetch(`${API_URL}/api/content/invalidate-all`, { method: "POST", headers });
       return response.ok;

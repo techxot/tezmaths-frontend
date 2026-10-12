@@ -112,6 +112,22 @@ class UserListenerService {
     return this.lastData;
   }
 
+  /**
+   * Get data asynchronously. If in-memory cache exists, returns immediately.
+   * If initial fetch is in flight, awaits it.
+   * If cache is cold, triggers fetch.
+   */
+  async getData(userId?: string): Promise<UserData | null> {
+    const uid = userId || this.activeUserId;
+    if (this.lastData && this.lastFetchTime > 0) {
+      return this.lastData;
+    }
+    if (uid) {
+      await this._fetchIfStale(uid);
+    }
+    return this.lastData;
+  }
+
   // ─── Private ──────────────────────────────────────────────────────────────
 
   private async _fetchIfStale(userId: string): Promise<void> {

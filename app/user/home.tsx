@@ -395,27 +395,17 @@ export default function HomeScreen() {
 
   const fetchUserData = async (userId: string): Promise<Record<string, any>> => {
     try {
-      // profile + stats + progress are all streamed live by UserListenerService.
-      // After the first load the listener cache is always populated, so skip the
-      // Firebase read entirely and return the in-memory data directly.
-      // We only fall back to a one-shot progress get() on the very first call
-      // (hasLoadedOnce === false) when the listener may not have fired yet.
-      const cachedUserData = UserListenerService.getInstance().getLastData();
+      // profile + stats + progress are managed centrally by UserListenerService.
+      // getData() returns instantaneously from in-memory cache, or awaits the in-flight
+      // initial fetch (0 extra Firebase network reads).
+      const cachedUserData = await UserListenerService.getInstance().getData(userId);
       if (cachedUserData && Object.keys(cachedUserData).length > 0) {
         return cachedUserData;
       }
-      // First-load fallback: listener hasn't fired yet � fetch all three subnodes
-      const [profileSnap, statsSnap, progressSnap] = await Promise.all([
-        get(ref(database, `users/${userId}/profile`)),
-        get(ref(database, `users/${userId}/stats`)),
-        get(ref(database, `users/${userId}/progress`)),
-      ]);
-      return {
-        ...(profileSnap.exists() ? profileSnap.val() : {}),
-        ...(statsSnap.exists() ? statsSnap.val() : {}),
-        ...(progressSnap.exists() ? progressSnap.val() : {}),
-      };
-    } catch { return UserListenerService.getInstance().getLastData() || {}; }
+      return UserListenerService.getInstance().getLastData() || {};
+    } catch {
+      return UserListenerService.getInstance().getLastData() || {};
+    }
   };
 
   const fetchMaxLevel = async (): Promise<number> => {

@@ -398,7 +398,8 @@ ${shareConfig.hashtags}`;
           k.startsWith(`userProgress_cache_${userId}`) || 
           k.startsWith(`userProgress_cacheTime_${userId}`) ||
           k === `userProgress_cache${userId}` ||
-          k === `userProgress_cacheTime${userId}`
+          k === `userProgress_cacheTime${userId}` ||
+          k.startsWith(`userProgress_globalMaxLevel_${userId}`)
         );
         if (progressKeys.length > 0) {
           await AsyncStorage.multiRemove(progressKeys);
@@ -437,8 +438,8 @@ ${shareConfig.hashtags}`;
           k.startsWith('playerData_') ||
           k.startsWith('subscriptionCache_') ||
           k.startsWith('subscriptionCacheTime_') ||
-          k.startsWith('userProgress_cache') ||
-          k.startsWith('userProgress_cacheTime') ||
+          k.startsWith('subscriptionPricingCache') ||
+          k.startsWith('userProgress_') ||
           k === 'preGeneratedQuestions' ||
           k === 'cachedQuizzes' ||
           k === 'quizzesCacheTime'

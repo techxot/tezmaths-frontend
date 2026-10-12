@@ -288,8 +288,8 @@ export default function LeaderboardScreen() {
           resolvedTime = typeof localCached?.highScoreTime === "number" ? localCached.highScoreTime : 0;
         }
 
-        // 2. Ground truth: fetch directly from Firebase Realtime Database users/{uid}/stats
-        if (currentUserUid) {
+        // 2. Only fetch directly from Firebase if not available in cache
+        if (resolvedScore === 0 && currentUserUid) {
           try {
             const statsSnap = await get(ref(database, `users/${currentUserUid}/stats`));
             if (statsSnap.exists()) {

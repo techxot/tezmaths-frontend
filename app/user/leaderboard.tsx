@@ -288,18 +288,13 @@ export default function LeaderboardScreen() {
           resolvedTime = typeof localCached?.highScoreTime === "number" ? localCached.highScoreTime : 0;
         }
 
-        // 2. Only fetch directly from Firebase if not available in cache
+        // 2. Fetch via UserListenerService if not available in immediate cache
         if (resolvedScore === 0 && currentUserUid) {
           try {
-            const statsSnap = await get(ref(database, `users/${currentUserUid}/stats`));
-            if (statsSnap.exists()) {
-              const val = statsSnap.val();
-              if (typeof val?.highScore === "number" && val.highScore > 0) {
-                resolvedScore = val.highScore;
-              }
-              if (typeof val?.highScoreTime === "number" && val.highScoreTime > 0) {
-                resolvedTime = val.highScoreTime;
-              }
+            const freshData = await UserListenerService.getInstance().getData(currentUserUid);
+            if (typeof freshData?.highScore === "number" && freshData.highScore > 0) {
+              resolvedScore = freshData.highScore;
+              resolvedTime = typeof freshData?.highScoreTime === "number" ? freshData.highScoreTime : 0;
             }
           } catch {}
         }
@@ -326,8 +321,11 @@ export default function LeaderboardScreen() {
           resolvedTime = typeof data.currentUser?.highScoreTime === "number" ? data.currentUser.highScoreTime : 0;
         }
 
-        // Sync to Firebase /leaderboard node so database and future backend queries recognize this user's true score
-        if (resolvedScore > 0 && currentUserUid) {
+        // Only sync to Firebase /leaderboard if score is genuinely new/higher, avoiding redundant writes on every view
+        const serverScore = data.currentUser?.highScore || 0;
+        const serverTime = data.currentUser?.highScoreTime || 0;
+        const isBetterScore = resolvedScore > serverScore || (resolvedScore === serverScore && resolvedTime < serverTime && resolvedTime > 0);
+        if (resolvedScore > 0 && currentUserUid && (isBetterScore || !data.currentUser)) {
           update(ref(database, `leaderboard/${currentUserUid}`), {
             username: resolvedUsername,
             fullName: resolvedFullName,

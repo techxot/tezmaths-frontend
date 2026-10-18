@@ -27,6 +27,11 @@ export interface PracticeSessionStats {
 
 class PracticeProgressService {
   private static instance: PracticeProgressService | null = null;
+  private subscribers = new Set<{
+    userId: string;
+    candidates: string[];
+    callback: (progress: PracticeProgress) => void;
+  }>();
 
   static getInstance(): PracticeProgressService {
     if (!PracticeProgressService.instance) {
@@ -275,10 +280,12 @@ class PracticeProgressService {
     try {
       const userData = await UserListenerService.getInstance().getData(userId);
       const inMemoryDict = userData?.practiceProgress || userData?.progress?.practiceProgress;
-      if (inMemoryDict && typeof inMemoryDict === "object") {
+      if (inMemoryDict !== undefined && inMemoryDict !== null && typeof inMemoryDict === "object") {
         const memProgress = this.resolveProgressWithGlobalMax(inMemoryDict, candidates, cachedGlobalMax, maxLevels);
-        if (memProgress && (memProgress.level > 1 || memProgress.completedLevels.length > 0)) {
-          AsyncStorage.setItem(`userProgress_globalMaxLevel_${userId}`, memProgress.level.toString()).catch(() => {});
+        if (memProgress) {
+          if (memProgress.level > 1 || memProgress.completedLevels.length > 0) {
+            AsyncStorage.setItem(`userProgress_globalMaxLevel_${userId}`, memProgress.level.toString()).catch(() => {});
+          }
           this.cacheLocally(userId, candidates, memProgress);
           return memProgress;
         }
@@ -294,10 +301,13 @@ class PracticeProgressService {
         rtdbDict = nestedData;
       }
 
-      const rootRef = ref(database, `users/${userId}/practiceProgress`);
-      const { data: rootData, exists: rootExists } = await FB.safeGet(rootRef);
-      if (rootExists && rootData && typeof rootData === "object") {
-        rtdbDict = { ...(rtdbDict || {}), ...rootData };
+      // Only check legacy rootRef if nestedRef had no data (eliminates redundant double read)
+      if (!rtdbDict) {
+        const rootRef = ref(database, `users/${userId}/practiceProgress`);
+        const { data: rootData, exists: rootExists } = await FB.safeGet(rootRef);
+        if (rootExists && rootData && typeof rootData === "object") {
+          rtdbDict = rootData;
+        }
       }
 
       if (rtdbDict) {
@@ -360,25 +370,25 @@ class PracticeProgressService {
     await AsyncStorage.setItem(`userProgress_globalMaxLevel_${userId}`, nextLevel.toString()).catch(() => {});
     await this.cacheLocally(userId, candidates, updated);
 
-    // 2. Write to Firebase RTDB for all candidate keys
+    // 2. Write to Firebase RTDB for all candidate keys (deduplicated)
     const updates: Record<string, any> = {
       level: nextLevel,
       completedLevels,
     };
 
+    const writeKeys = Array.from(new Set([...candidates, topicId].filter(Boolean)));
     try {
-      await Promise.all([
-        ...candidates.map((key) =>
+      await Promise.all(
+        writeKeys.map((key) =>
           update(ref(database, `users/${userId}/progress/practiceProgress/${key}`), updates)
-        ),
-        update(ref(database, `users/${userId}/progress/practiceProgress/${topicId}`), updates),
-      ]);
+        )
+      );
     } catch (e) {
       console.warn("[PracticeProgressService] Firebase saveLevelPass non-critical error:", e);
     }
 
-    // 3. Bust central cache so other screens immediately see the new level
-    UserListenerService.getInstance().refresh().catch(() => {});
+    // 3. Directly notify in-memory subscribers (0 Firebase reads! Replaced wasteful UserListenerService.refresh)
+    this.notifySubscribers(userId, candidates, updated);
 
     return updated;
   }
@@ -410,8 +420,8 @@ class PracticeProgressService {
   }
 
   /**
-   * Subscribes a UI screen to live progress updates from UserListenerService.
-   * Ensures that real-time updates always respect the global max level across all topics.
+   * Subscribes a UI screen to live progress updates directly in memory.
+   * Completely decoupled from UserListenerService — 0 Firebase reads.
    */
   subscribe(
     userId: string,
@@ -421,34 +431,25 @@ class PracticeProgressService {
     maxLevels: number = 100
   ): () => void {
     const candidates = this.getTopicCandidates(topicId, topicName);
+    const sub = { userId, candidates, callback };
+    this.subscribers.add(sub);
+    return () => {
+      this.subscribers.delete(sub);
+    };
+  }
 
-    return UserListenerService.getInstance().subscribe(async (userData) => {
-      let cachedGlobalMax = 1;
-      try {
-        const raw = await AsyncStorage.getItem(`userProgress_globalMaxLevel_${userId}`);
-        if (raw) {
-          const parsed = parseInt(raw, 10);
-          if (!isNaN(parsed) && parsed > 1) cachedGlobalMax = parsed;
-        }
-      } catch (_) {}
-
-      const inMemoryDict = userData?.practiceProgress || userData?.progress?.practiceProgress;
-      if (inMemoryDict && typeof inMemoryDict === "object") {
-        const progress = this.resolveProgressWithGlobalMax(
-          inMemoryDict,
-          candidates,
-          cachedGlobalMax,
-          maxLevels
-        );
-        if (progress && (progress.level > 1 || progress.completedLevels.length > 0)) {
-          if (progress.level > cachedGlobalMax) {
-            AsyncStorage.setItem(`userProgress_globalMaxLevel_${userId}`, progress.level.toString()).catch(() => {});
-          }
-          this.cacheLocally(userId, candidates, progress);
-          callback(progress);
+  private notifySubscribers(userId: string, candidates: string[], progress: PracticeProgress): void {
+    const candSet = new Set(candidates.map((c) => c.toLowerCase().trim()));
+    for (const sub of this.subscribers) {
+      if (sub.userId === userId) {
+        const matches = sub.candidates.some((c) => candSet.has(c.toLowerCase().trim()));
+        if (matches) {
+          try {
+            sub.callback(progress);
+          } catch (_) {}
         }
       }
-    });
+    }
   }
 
   private async syncBackground(

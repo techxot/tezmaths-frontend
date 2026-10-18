@@ -61,13 +61,12 @@ export async function persistResults(
   const battleId = generateBattleId();
 
   try {
-    // Use server-side increment — atomic, no read required
-    // This replaces the previous cache-read + write pattern.
+    const { default: UserListenerService } = await import('./UserListenerService');
     await FB.updateUserScore(userId, score);
 
-    // Refresh cache so subsequent reads (profile, home) reflect the new total
-    const { default: UserListenerService } = await import('./UserListenerService');
-    UserListenerService.getInstance().refresh().catch(() => {});
+    // Optimistically update local cache — zero network read overhead
+    const curPoints = (UserListenerService.getInstance().getLastData()?.totalPoints || 0) + score;
+    UserListenerService.getInstance().updateStatsLocally({ totalPoints: curPoints });
 
     // Update the player's streak
     await updateUserStreak();

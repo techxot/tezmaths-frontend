@@ -354,6 +354,7 @@ export default function BattleScreen() {
         checkBlockedRoom();
     }, [roomId]);
 
+
     // One-shot read — serverTimeOffset only needs to be fetched once at mount.
     // Using onValue here was a bug: it leaked because off() received the unsubscribe
     // fn instead of the handler, and fired repeatedly on every reconnect.
@@ -455,25 +456,24 @@ export default function BattleScreen() {
             router.replace({ pathname: '/user/battle-results', params });
         };
 
-        if (showAds) {
-            // Free user — navigate directly, no interstitial
-            // Use raw setTimeout (not safeTimeout) because isMounted may already be false
-            // when isLeaving is set before this fires
+        if (!showAds) {
+            // Subscriber — skip ads, navigate directly
+            // Use raw setTimeout because isMounted may already be false when isLeaving is set
             setTimeout(doNavigate, 100);
             return;
         }
 
-        // Subscriber path: show interstitial, with a 5-second hard fallback
+        // Free user path: show interstitial, with a 1.5-second fallback
         // in case the ad service never fires onAdClosed / onAdError.
         let navigated = false;
         const fallback = safeTimeout(() => {
             if (!navigated) { navigated = true; doNavigate(); }
-        }, 5000);
+        }, 1500);
 
         try {
             await adService.showInterstitialAd({
                 onAdClosed: () => {
-                    if (!navigated) { navigated = true; clearTimeout(fallback); pendingTimeouts.current.delete(fallback); safeTimeout(doNavigate, 400); }
+                    if (!navigated) { navigated = true; clearTimeout(fallback); pendingTimeouts.current.delete(fallback); safeTimeout(doNavigate, 200); }
                 },
                 onAdError: () => {
                     if (!navigated) { navigated = true; clearTimeout(fallback); pendingTimeouts.current.delete(fallback); doNavigate(); }
@@ -807,24 +807,8 @@ export default function BattleScreen() {
             // did NOT reduce bandwidth in RTDB (RTDB has no field-level delta delivery on client),
             // and multiplied reconnect spikes by 9×. A single onValue is simpler and cheaper.
             if (isBotBattle) {
-                // Bot battles: single RTDB listener on the full room path
-                const roomRef = ref(database, `rooms/${roomId}`);
-
-                const roomUnsub = onValue(roomRef, (snapshot) => {
-                    const data = snapshot.val();
-                    mergeAndUpdate("", data);
-                }, (error) => {
-                    console.error("Database listener error:", error);
-                    setNetworkError(true);
-                    if (!navigationInProgress.current) {
-                        navigationInProgress.current = true;
-                        safeTimeout(async () => {
-                            await clearBattleState();
-                            router.replace("/user/home");
-                        }, 2000);
-                    }
-                });
-                unsubscribes.push(roomUnsub);
+                // Bot battles: driven entirely by LocalBattleEngine in-memory — ZERO RTDB socket streaming.
+                // LocalBattleEngine manages questions, timing, bot answers, score, and results locally.
             } else {
                 // Human battles: use Firestore onSnapshot (delivers delta updates)
                 const firestoreUnsub = subscribeToRoom(

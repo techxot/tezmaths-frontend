@@ -32,6 +32,13 @@ export const updateUserStreak = async () => {
         let lastCompletionDate = cachedData?.lastCompletionDate ?? null;
         let currentStreak = cachedData?.streak || 0;
 
+        // Check local AsyncStorage if listener cache didn't have lastCompletionDate
+        if (!lastCompletionDate) {
+            try {
+                lastCompletionDate = await AsyncStorage.getItem('lastCompletionDate');
+            } catch { /* no-op */ }
+        }
+
         // L2: Firebase fallback — only if listener hasn't fired yet (first session)
         if (!cachedData || Object.keys(cachedData).length === 0) {
             const userData = await FB.getUserData(userId);
@@ -75,6 +82,14 @@ export const updateUserStreak = async () => {
 
         await FB.updateUserData(userId, updates);
         await AsyncStorage.setItem('streak', newStreak.toString());
+        await AsyncStorage.setItem('lastCompletionDate', today);
+
+        try {
+            UserListenerService.getInstance().updateStatsLocally({
+                streak: newStreak,
+                lastCompletionDate: today,
+            });
+        } catch { /* no-op */ }
 
         await AsyncStorage.removeItem(STREAK_CACHE_KEY);
         await AsyncStorage.removeItem(STREAK_CACHE_TIME_KEY);
@@ -133,6 +148,12 @@ export const checkStreakDecay = async () => {
                     currentStreak = cachedUser.streak || 0;
                 }
             } catch { /* fall through to Firebase */ }
+        }
+
+        if (!lastCompletionDate) {
+            try {
+                lastCompletionDate = await AsyncStorage.getItem('lastCompletionDate');
+            } catch { /* no-op */ }
         }
 
         // Only fetch from Firebase if no local cache available

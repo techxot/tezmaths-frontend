@@ -2,7 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
 import { LinearGradient } from "expo-linear-gradient";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { get, ref, update } from "firebase/database";
+import { get, increment, ref, update } from "firebase/database";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -354,17 +354,10 @@ export default function QuizScreen() {
         return;
       }
 
-      // L3: Firebase fallback — only on very first session before listener has fired
-      const [profileSnap, statsSnap] = await Promise.all([
-        get(ref(database, `users/${userId}/profile`)),
-        get(ref(database, `users/${userId}/stats`)),
-      ]);
-      const userData = {
-        ...(profileSnap.exists() ? profileSnap.val() : {}),
-        ...(statsSnap.exists() ? statsSnap.val() : {}),
-      };
+      // L3: UserListenerService on-demand fetch (cached centrally, zero duplicate reads)
+      const userData = (await UserListenerService.getInstance().getData(userId)) || {};
 
-      if (profileSnap.exists() || statsSnap.exists()) {
+      if (Object.keys(userData).length > 0) {
         setUsername(userData.username || "player");
         setFullname(userData.fullName || "Player");
         setAvatar(userData.avatar || 0);
@@ -776,8 +769,11 @@ export default function QuizScreen() {
             await AsyncStorage.setItem("userData", JSON.stringify(data));
           }
 
-          // Bust the UserListenerService cache so the next read picks up the new score
-          UserListenerService.getInstance().refresh().catch(() => {});
+          // Optimistically update local cache — 0 Firebase re-reads!
+          UserListenerService.getInstance().updateStatsLocally({
+            highScore: totalScore,
+            highScoreTime: calculatedTimeMs,
+          });
         } catch (error) {
           console.error("Error updating highScore:", error);
         }
@@ -886,15 +882,16 @@ export default function QuizScreen() {
 
         const nextLevel = currentLevel + 1;
 
-        // Use cached UserListenerService data to avoid unnecessary network read on every level completion
+        // Use cached UserListenerService data or local storage — zero Firebase network read on level completion
         const cachedUserData = UserListenerService.getInstance().getLastData();
-        let userData = cachedUserData;
-        if (!userData || typeof userData.totalPoints !== "number") {
-          const snapshot = await get(userRef);
-          userData = snapshot.val() || {};
-        }
-        const currentTotalPoints = userData?.totalPoints || 0;
+        const currentTotalPoints = (typeof cachedUserData?.totalPoints === "number")
+          ? cachedUserData.totalPoints
+          : (Number(await AsyncStorage.getItem("totalPoints")) || 0);
         const newTotalPoints = currentTotalPoints + levelScore;
+
+        const currentKnownLevel = (typeof cachedUserData?.currentLevel === "number")
+          ? cachedUserData.currentLevel
+          : (Number(await AsyncStorage.getItem("currentLevel")) || 1);
 
         // Await preload to guarantee DataManager is populated before checking.
         // Eliminates the race between fire-and-forget preload and fast answer submission.
@@ -902,14 +899,15 @@ export default function QuizScreen() {
         const nextPool = DataManager.getQuizQuestions(nextLevel);
         const nextLevelExists = !!(nextPool && nextPool.length > 0);
 
+        // ATOMIC SERVER INCREMENT: 0 Firebase reads! No read-before-write race condition
         const statsUpdates: any = {
-          totalPoints: newTotalPoints,
+          totalPoints: increment(levelScore),
           lastPlayedLevel: currentLevel,
           lastPlayedDate: Date.now(),
         };
 
-        if (currentLevel >= (userData.currentLevel || 1)) {
-          statsUpdates.currentLevel = nextLevel;
+        if (currentLevel >= currentKnownLevel) {
+          statsUpdates.currentLevel = nextLevelExists ? nextLevel : currentLevel;
         }
 
         // Write stats and progress in parallel
@@ -918,8 +916,12 @@ export default function QuizScreen() {
           update(userRef, statsUpdates),
           update(progressRef, { [`completedLevels/${currentLevel}`]: true }),
         ]);
-        // Bust cache so home screen picks up the new level/completedLevels
-        UserListenerService.getInstance().refresh().catch(() => {});
+        // Optimistically update local cache — 0 Firebase re-reads!
+        UserListenerService.getInstance().updateStatsLocally({
+          totalPoints: newTotalPoints,
+          currentLevel: statsUpdates.currentLevel || currentLevel,
+          completedLevels: { [currentLevel]: true },
+        });
         await AsyncStorage.setItem("totalPoints", newTotalPoints.toString());
         if (statsUpdates.currentLevel) {
           await AsyncStorage.setItem(

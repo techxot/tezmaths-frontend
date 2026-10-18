@@ -1,3 +1,4 @@
+
 // app/user/home.tsx
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -207,21 +208,39 @@ export default function HomeScreen() {
   // User State
   const [userName, setUserName] = useState("");
   const [userPoints, setUserPoints] = useState(0);
-  const [fullName, setFullName] = useState("Unavailable");
+  const [fullName, setFullName] = useState("");
   const [referrals, setReferrals] = useState(0);
   const [userStreak, setUserStreak] = useState(0);
   const [currentLevel, setCurrentLevel] = useState(1);
   const [streakPopupType, setStreakPopupType] = useState("manual");
 
-  // Hydrate streak from AsyncStorage immediately on mount — prevents flash of 0
-  // before UserListenerService or loadAllData fires.
+  // Hydrate user profile + streak from cache immediately on mount — prevents flash of "Unavailable"
   useEffect(() => {
+    // 1. Check UserListenerService in-memory cache first (instant)
+    const cached = UserListenerService.getInstance().getLastData();
+    if (cached) {
+      if (cached.fullName) setFullName(cached.fullName);
+      if (cached.username) setUserName(cached.username);
+      if (typeof cached.streak === 'number') setUserStreak(cached.streak);
+      if (typeof cached.totalPoints === 'number') setUserPoints(cached.totalPoints);
+    }
+
+    // 2. Hydrate from AsyncStorage as persistent fallback
     AsyncStorage.getItem("userData").then((raw) => {
       if (!raw) return;
       try {
-        const cached = JSON.parse(raw);
-        if (typeof cached.streak === 'number') {
-          setUserStreak(cached.streak);
+        const cachedDisc = JSON.parse(raw);
+        if (cachedDisc.fullName && (!cached || !cached.fullName)) {
+          setFullName(cachedDisc.fullName);
+        }
+        if (cachedDisc.username && (!cached || !cached.username)) {
+          setUserName(cachedDisc.username);
+        }
+        if (typeof cachedDisc.streak === 'number') {
+          setUserStreak(cachedDisc.streak);
+        }
+        if (typeof cachedDisc.totalPoints === 'number') {
+          setUserPoints(cachedDisc.totalPoints);
         }
       } catch { }
     }).catch(() => {});
@@ -443,7 +462,7 @@ export default function HomeScreen() {
   ) => {
     const processedUserData: UserData = {
       username: userData.username || "User",
-      fullName: userData.fullName || "Unavailable",
+      fullName: userData.fullName || auth.currentUser?.displayName || "User",
       referrals: userData.referrals || 0,
       totalPoints: userData.totalPoints || 0,
       highScore: processHighScore(userData.highScore),
@@ -466,15 +485,29 @@ export default function HomeScreen() {
     });
     // Also derive from userData.completedLevels if available
     if (userData.completedLevels) {
-      Object.entries(userData.completedLevels).forEach(([level, isCompleted]: [string, any]) => {
-        if (isCompleted === true) {
-          completedLevelsSet.add(parseInt(level));
-        }
-      });
+      const raw = userData.completedLevels;
+      if (Array.isArray(raw)) {
+        raw.forEach((val, idx) => {
+          if (typeof val === "number") {
+            completedLevelsSet.add(val);
+          } else if (val === true) {
+            completedLevelsSet.add(idx);
+          }
+        });
+      } else if (typeof raw === "object" && raw !== null) {
+        Object.entries(raw).forEach(([level, isCompleted]: [string, any]) => {
+          if (isCompleted === true) {
+            completedLevelsSet.add(parseInt(level, 10));
+          }
+        });
+      }
     }
 
+    const cappedLevel = calculatedMaxLevel > 0
+      ? Math.min(processedUserData.currentLevel, calculatedMaxLevel)
+      : processedUserData.currentLevel;
     const availableLevelsArray = Array.from(
-      { length: processedUserData.currentLevel },
+      { length: cappedLevel },
       (_, i) => i + 1
     );
 
@@ -598,7 +631,7 @@ export default function HomeScreen() {
             fetchMaxLevel(),
           ]);
 
-          const completedQuizzes = userData.completedQuizzes || {};
+          const completedQuizzes = {}; // completedQuizzes excluded from fetch — use completedLevels instead
 
           const freshAppData = await processAndUpdateData(userData, cachedMaxLevel, completedQuizzes);
           await cacheAllData(userData, freshAppData);
@@ -701,7 +734,7 @@ export default function HomeScreen() {
 
         const processedUserData: UserData = {
           username: data.username || "User",
-          fullName: data.fullName || "Unavailable",
+          fullName: data.fullName || auth.currentUser?.displayName || "User",
           avatar: data.avatar || 0,
           referrals: data.referrals || 0,
           totalPoints: data.totalPoints || 0,

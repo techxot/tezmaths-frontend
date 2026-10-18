@@ -154,34 +154,41 @@ export default function SignUpScreen() {
       }
 
       const { user, isNewUser } = result;
-      const userRef = ref(database, `users/${user.uid}/profile`);
-      const snapshot = await get(userRef);
+
+      // Read isolated profile fields — avoids downloading contacts/practiceProgress
+      const [uSnap, fSnap, pSnap, eSnap, isnewSnap] = await Promise.all([
+        get(ref(database, `users/${user.uid}/profile/username`)),
+        get(ref(database, `users/${user.uid}/profile/fullName`)),
+        get(ref(database, `users/${user.uid}/profile/phoneNumber`)),
+        get(ref(database, `users/${user.uid}/profile/email`)),
+        get(ref(database, `users/${user.uid}/profile/isnewuser`)),
+      ]);
 
       // Check for referral code
       const signupReferralCode = await AsyncStorage.getItem(
         "signupReferralCode"
       );
 
-      if (snapshot.exists()) {
-        const userData = snapshot.val();
+      const profileExists = uSnap.exists() || fSnap.exists() || pSnap.exists() || eSnap.exists();
+      if (profileExists) {
+        const gUsername = uSnap.val();
+        const gFullName = fSnap.val();
+        const gPhone = pSnap.val();
+        const gEmail = eSnap.val() || user.email;
+        const gIsnewuser = isnewSnap.exists() ? isnewSnap.val() : undefined;
 
-        const isRegistrationComplete = !!(
-          userData.username &&
-          userData.fullName &&
-          userData.phoneNumber &&
-          userData.isnewuser !== true
-        );
+        const isRegistrationComplete = !!(gUsername && gFullName && gPhone && gIsnewuser !== true);
 
         if (isRegistrationComplete) {
           await AsyncStorage.setItem("lastLogin", Date.now().toString());
-          await handleUserRedirect(user, userData);
+          await handleUserRedirect(user, { username: gUsername, fullName: gFullName, phoneNumber: gPhone, email: gEmail, isnewuser: gIsnewuser });
         } else {
           router.replace({
             pathname: "/register",
             params: {
-              email: userData.email || user.email,
+              email: gEmail,
               isGoogleUser: "true",
-              displayName: userData.fullName || user.displayName,
+              displayName: gFullName || user.displayName,
               userId: user.uid,
               isReturningUser: "true",
               referralCode: signupReferralCode || "", // Pass referral code
@@ -189,6 +196,7 @@ export default function SignUpScreen() {
           });
         }
       } else {
+        const userRef = ref(database, `users/${user.uid}/profile`);
         const partialUserData = {
           email: user.email,
           photoURL: user.photoURL || "",

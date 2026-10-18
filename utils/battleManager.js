@@ -478,6 +478,24 @@ export class BattleManager {
         }
 
         try {
+            // Fast path: Fetch 25 lightweight sampled questions via dedicated API (3.5 KB vs 10 levels)
+            try {
+                const { getQuestions } = await import("./quizQuestionProvider");
+                const apiQuestions = await getQuestions();
+                if (Array.isArray(apiQuestions) && apiQuestions.length === FIXED_NUMBER_OF_QUESTIONS) {
+                    const result = {
+                        questions: apiQuestions,
+                        levelInfo: [],
+                        totalLevels: maxLevels,
+                    };
+                    this.questionCache.set(cacheKey, result);
+                    this.lastCacheTime = now;
+                    return result;
+                }
+            } catch (apiErr) {
+                console.warn("[BattleManager] Battle questions API fallback:", apiErr);
+            }
+
             // Build the array of levels to fetch
             const levels = [];
             for (let l = startLevel; l <= maxLevels; l++) {
@@ -635,11 +653,17 @@ export class BattleManager {
             await this.ensureInitialized();
 
             const userId = await FB.getCurrentUserId();
-            // Use cached user data (UserListenerService) to avoid Firebase read
+            // Use cached user data (UserListenerService or AsyncStorage) to avoid Firebase read
             const { default: UserListenerService } = await import("./UserListenerService");
             let userData = UserListenerService.getInstance().getLastData();
             if (!userData || !userData.username) {
-                userData = await FB.getUserData(userId); // fallback only if cache empty
+                try {
+                    const raw = await AsyncStorage.getItem("userData");
+                    if (raw) userData = JSON.parse(raw);
+                } catch { }
+            }
+            if (!userData || !userData.username) {
+                userData = await FB.getUserData(userId); // fallback only if both caches empty
             }
 
             const playerData = createPlayerData({ ...userData, userId }, true);
@@ -668,8 +692,6 @@ export class BattleManager {
                     throw result.error || new Error("Failed to create bot battle room");
                 }
                 const roomId = result.key;
-
-                FB.safeUpdate(FB.getUserRoomsRef(userId, roomId), { joined: true }).catch(() => { });
 
                 return { roomId, roomCode: null, roomData: { ...roomData, hostId: userId } };
             }
@@ -752,7 +774,13 @@ export class BattleManager {
             const { default: UserListenerService } = await import("./UserListenerService");
             let userData = UserListenerService.getInstance().getLastData();
             if (!userData || !userData.username) {
-                userData = await FB.getUserData(userId); // fallback only if cache empty
+                try {
+                    const raw = await AsyncStorage.getItem("userData");
+                    if (raw) userData = JSON.parse(raw);
+                } catch { }
+            }
+            if (!userData || !userData.username) {
+                userData = await FB.getUserData(userId); // fallback only if both caches empty
             }
             const playerData = createPlayerData({ ...userData, userId });
 
@@ -1234,7 +1262,15 @@ export class BattleManager {
                 : await FS.getRoomDocument(oldRoomId);
             if (!exists || !oldRoom) throw new Error("Original room not found");
 
-            const userData = await FB.getUserData(userId);
+            // Use UserListenerService cache (0 Firebase reads) — falls back to getUserData only if cache empty
+            let userData = null;
+            try {
+                const { default: UserListenerService } = await import('./UserListenerService');
+                userData = UserListenerService.getInstance().getLastData();
+            } catch (_) {}
+            if (!userData || !userData.username) {
+                userData = await FB.getUserData(userId);
+            }
 
             // Build players map — explicitly fetch user data to NEVER lose usernames!
             // Fix "Unknown Player" ghost bug: Collect all players even if they left early
@@ -1264,10 +1300,22 @@ export class BattleManager {
             const realPlayers = {};
             for (const [pid, pdata] of playerEntries.entries()) {
                 let uData = {};
-                try {
-                    // Optimize: Use already fetched userData for host
-                    uData = pid === userId ? userData : await FB.getUserData(pid);
-                } catch (e) { }
+                // If player already has username/name from old room results/players, skip FB.getUserData network read
+                if (pid === userId) {
+                    uData = userData;
+                } else if (!pdata?.username && !pdata?.name) {
+                    try {
+                        // Only fetch username + avatar subfields — avoids downloading full profile node (which could contain legacy contacts)
+                        const [nameRes, avatarRes] = await Promise.all([
+                            FB.safeGet(FB.getUserProfileFieldRef(pid, "username")),
+                            FB.safeGet(FB.getUserProfileFieldRef(pid, "avatar")),
+                        ]);
+                        uData = {
+                            username: nameRes.success ? nameRes.data : null,
+                            avatar: avatarRes.success ? avatarRes.data : 0,
+                        };
+                    } catch (e) { }
+                }
 
                 const finalName = uData?.username || uData?.name || pdata?.username || pdata?.name || (pid === userId ? "Host" : "Player");
                 const finalAvatar = uData?.avatar !== undefined ? uData.avatar : (pdata?.avatar || 0);
@@ -1401,9 +1449,9 @@ export class BattleManager {
                 await FB.setRoomQuestions(roomId, questionData.questions);
 
                 // Update room via RTDB with all battle init fields + player resets
+                // Questions are in roomQuestions/{roomId} — never bloat the room object itself
                 await FB.updateRoom(roomId, {
                     status: "playing",
-                    questions: questionData.questions,
                     currentQuestion: 0,
                     currentLevel: 1,
                     totalQuestions: FIXED_NUMBER_OF_QUESTIONS,
@@ -2022,48 +2070,57 @@ export class BattleManager {
             // Skip computer/AI players — they don't have real Firebase user accounts
             if (userId.startsWith('cpu_')) return;
 
-            // OPTIMIZED: Try cached user data first (from AsyncStorage or UserListenerService)
-            // to avoid a separate Firebase read just for totalPoints
+            // Retrieve local/cached user info for streak and leaderboard metadata
             let userData = null;
             try {
                 const cachedUserRaw = await AsyncStorage.getItem("userData");
                 if (cachedUserRaw) {
                     const cached = JSON.parse(cachedUserRaw);
-                    // Only use cache if it's for the current user
                     if (cached && (userId === this.userId || userId === FB.getCurrentUser()?.uid)) {
                         userData = cached;
                     }
                 }
-            } catch { /* fall through to Firebase */ }
+            } catch { /* fallback to UserListenerService below */ }
 
-            // Fallback to Firebase if no valid cache
             if (!userData) {
-                const { data } = await FB.safeGet(FB.getUserStatsRef(userId));
-                userData = data;
+                try {
+                    const { default: UserListenerService } = await import("./UserListenerService");
+                    userData = await UserListenerService.getInstance().getData(userId);
+                } catch { /* no-op */ }
             }
-
-            const currentTotalPoints = userData?.totalPoints || 0;
-            const newTotalPoints = currentTotalPoints + scoreToAdd;
 
             let newStreak;
             const streakResult = await updateUserStreak();
-            if (streakResult.increased) {
+            if (streakResult && streakResult.increased) {
                 newStreak = streakResult.streak;
             }
 
-            await FB.updateUserData(userId, {
-                totalPoints: newTotalPoints,
-            });
+            // ATOMIC SERVER INCREMENT: 0 Firebase reads! No read-before-write race condition
+            await FB.updateUserScore(userId, scoreToAdd);
 
-            // Update lightweight leaderboard entry
-            FB.updateLeaderboardEntry(userId, {
-                username: userData?.username || "Unknown",
-                fullName: userData?.fullName || "Unknown",
-                highScore: userData?.highScore || 0,
-                highScoreTime: userData?.highScoreTime || Date.now(),
-            }).catch(() => {});
+            // Invalidate/refresh UserListenerService cache so memory store stays accurate
+            try {
+                const { default: UserListenerService } = await import("./UserListenerService");
+                UserListenerService.getInstance().refresh(userId);
+            } catch { /* no-op */ }
 
-            if (!streakResult.alreadyPlayedToday) {
+            // Keep AsyncStorage updated locally for instant UI reflection
+            if (userData) {
+                userData.totalPoints = (userData.totalPoints || 0) + scoreToAdd;
+                AsyncStorage.setItem("userData", JSON.stringify(userData)).catch(() => {});
+            }
+
+            // Update lightweight leaderboard entry (only if we have username/fullName)
+            if (userData?.username || userData?.fullName) {
+                FB.updateLeaderboardEntry(userId, {
+                    username: userData?.username || "Unknown",
+                    fullName: userData?.fullName || "Unknown",
+                    highScore: userData?.highScore || 0,
+                    highScoreTime: userData?.highScoreTime || Date.now(),
+                }).catch(() => {});
+            }
+
+            if (streakResult && !streakResult.alreadyPlayedToday) {
                 await AsyncStorage.setItem("showStreakPopup", "true");
             }
         } catch (error) {
@@ -2292,29 +2349,26 @@ export class BattleManager {
                     }
                 } catch (error) { }
             });
+            const roomsToClean = new Set(this.activeRooms);
+            if (this.currentRoomId) roomsToClean.add(this.currentRoomId);
+
             this.listeners.clear();
             this.activeRooms.clear();
 
             const cleanupPromises = [];
 
-            const userRoomsPromise = FB.safeGet(FB.getUserRoomsRef(user.uid))
-                .then(async ({ data: userRooms, exists }) => {
-                    if (exists && userRooms) {
-                        const roomCleanupPromises = [];
-
-                        for (const roomId of Object.keys(userRooms)) {
-                            roomCleanupPromises.push(
-                                FB.removePlayer(roomId, user.uid).catch(() => { }),
-                            );
-                        }
-
-                        await Promise.all([
-                            ...roomCleanupPromises,
-                            FB.safeRemove(FB.getUserRoomsRef(user.uid)).catch(() => { }),
-                        ]);
-                    }
-                })
-                .catch(() => { });
+            // Directly remove player from known active rooms and clean up the userRooms node
+            // WITHOUT performing a full safeGet() download of userRooms (saves unnecessary read egress)
+            const roomCleanupPromises = [];
+            for (const roomId of roomsToClean) {
+                roomCleanupPromises.push(
+                    FB.removePlayer(roomId, user.uid).catch(() => { })
+                );
+            }
+            roomCleanupPromises.push(
+                FB.safeRemove(FB.getUserRoomsRef(user.uid)).catch(() => { })
+            );
+            const userRoomsPromise = Promise.all(roomCleanupPromises);
 
             const presencePromise = FB.removeUserPresence(user.uid).catch(() => { });
 

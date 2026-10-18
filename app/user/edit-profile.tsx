@@ -120,6 +120,9 @@ export default function EditProfileScreen() {
         avatar: formData.avatar,
       });
 
+      const newFullName = formData.fullName.trim();
+      const newAvatar = formData.avatar;
+
       // Update AsyncStorage cache immediately so all screens reflect change
       try {
         const storedUserData = await AsyncStorage.getItem("userData");
@@ -129,19 +132,32 @@ export default function EditProfileScreen() {
         }
         const updatedData = {
           ...userData,
-          fullName: formData.fullName.trim(),
-          avatar: formData.avatar,
+          fullName: newFullName,
+          avatar: newAvatar,
         };
         await AsyncStorage.setItem("userData", JSON.stringify(updatedData));
       } catch (storageError) {
         // Don't fail the entire operation if cache update fails
       }
 
-      // Bust UserListenerService in-memory cache so home/profile screens
-      // get fresh data instantly without requiring an app restart.
+      // Optimistically update UserListenerService in-memory cache and notify all screens instantly
       try {
         const UserListenerService = (await import("../../utils/UserListenerService")).default;
-        await UserListenerService.getInstance().refresh();
+        UserListenerService.getInstance().updateProfileLocally({
+          fullName: newFullName,
+          avatar: newAvatar,
+        });
+      } catch (_) {}
+
+      // Update DataManager in-memory store so synchronous reads reflect new data
+      try {
+        const { DataManager } = await import("../../utils/DataManager");
+        const curData = DataManager.getUserData() || {};
+        DataManager.setUserData({
+          ...curData,
+          fullName: newFullName,
+          avatar: newAvatar,
+        });
       } catch (_) {}
 
       Alert.alert("Success", "Profile updated successfully!", [

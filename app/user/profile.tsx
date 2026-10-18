@@ -75,9 +75,9 @@ export default function ProfileScreen() {
   // ─── State ─────────────────────────────────────────────────────────────────
 
   const [userData, setUserData] = useState<any>({
-    fullName: "Unavailable",
-    username: "Unavailable",
-    email: "Unavailable",
+    fullName: auth.currentUser?.displayName || "",
+    username: "",
+    email: auth.currentUser?.email || "",
     referrals: 0,
     referralsSent: 0,
     points: 0,
@@ -180,11 +180,45 @@ export default function ProfileScreen() {
     }
   };
 
+  // ─── Data Helpers ──────────────────────────────────────────────────────────
+
+  const formatUserData = (data: any) => {
+    const referrals = typeof data.referrals === "number" ? data.referrals : 0;
+    const totalPoints = typeof data.totalPoints === "number" ? data.totalPoints : 0;
+
+    let avatarValue = 0;
+    if (typeof data.avatar === "number") avatarValue = data.avatar;
+    else if (typeof data.avatar === "string") avatarValue = parseInt(data.avatar) || 0;
+    const avatar = avatarValue >= 0 && avatarValue <= 5 ? avatarValue : 0;
+
+    return {
+      fullName: data.fullName || auth.currentUser?.displayName || "Unavailable",
+      username: data.username || "Unavailable",
+      email: data.email || auth.currentUser?.email || "Unavailable",
+      referrals,
+      referralsSent: data.referralsSent || 0,
+      points: data.points ?? 0,
+      totalPoints,
+      xp: data.xp ?? 0,
+      highScore: data.highScore ?? 0,
+      highestCompletedLevelCompleted: data.highestCompletedLevelCompleted ?? 0,
+      avatar,
+      currentLevel: data.currentLevel,
+      completedLevelsCount: data.completedLevels
+        ? Object.values(data.completedLevels).filter((l) => l === true).length
+        : 0,
+    };
+  };
+
   // ─── Effects ───────────────────────────────────────────────────────────────
 
-  // Automatically refresh rank when navigating to Profile tab (cached if < 5m)
+  // Automatically refresh profile and rank when navigating to Profile tab
   useFocusEffect(
     useCallback(() => {
+      const cached = UserListenerService.getInstance().getLastData();
+      if (cached && (cached.fullName || cached.username)) {
+        setUserData(formatUserData(cached));
+      }
       if (currentUserId) {
         fetchUserRank(false);
       }
@@ -192,8 +226,8 @@ export default function ProfileScreen() {
   );
 
   useEffect(() => {
-    const cached = DataManager.getUserData();
-    if (cached) {
+    const cached = DataManager.getUserData() || UserListenerService.getInstance().getLastData();
+    if (cached && (cached.fullName || cached.username)) {
       setUserData(formatUserData(cached));
       setLoading(false);
     } else {
@@ -224,36 +258,6 @@ export default function ProfileScreen() {
     return () => unsubscribe();
   }, [currentUserId]);
 
-  // ─── Data Helpers ──────────────────────────────────────────────────────────
-
-  const formatUserData = (data: any) => {
-    const referrals = typeof data.referrals === "number" ? data.referrals : 0;
-    const totalPoints = typeof data.totalPoints === "number" ? data.totalPoints : 0;
-
-    let avatarValue = 0;
-    if (typeof data.avatar === "number") avatarValue = data.avatar;
-    else if (typeof data.avatar === "string") avatarValue = parseInt(data.avatar) || 0;
-    const avatar = avatarValue >= 0 && avatarValue <= 5 ? avatarValue : 0;
-
-    return {
-      fullName: data.fullName || "Unavailable",
-      username: data.username || "Unavailable",
-      email: data.email || "Unavailable",
-      referrals,
-      referralsSent: data.referralsSent || 0,
-      points: data.points ?? 0,
-      totalPoints,
-      xp: data.xp ?? 0,
-      highScore: data.highScore ?? 0,
-      highestCompletedLevelCompleted: data.highestCompletedLevelCompleted ?? 0,
-      avatar,
-      currentLevel: data.currentLevel,
-      completedLevelsCount: data.completedLevels
-        ? Object.values(data.completedLevels).filter((l) => l === true).length
-        : 0,
-    };
-  };
-
   const loadUserData = async () => {
     try {
       setLoading(true);
@@ -273,15 +277,8 @@ export default function ProfileScreen() {
         return;
       }
 
-      // Fallback: listener hasn't fired yet — do a one-shot fetch
-      const [profileSnap, statsSnap] = await Promise.all([
-        get(ref(database, `users/${userId}/profile`)),
-        get(ref(database, `users/${userId}/stats`)),
-      ]);
-      const merged = {
-        ...(profileSnap.exists() ? profileSnap.val() : {}),
-        ...(statsSnap.exists() ? statsSnap.val() : {}),
-      };
+      // Fallback: fetch via centralized UserListenerService (0 duplicate reads)
+      const merged = (await UserListenerService.getInstance().getData(userId)) || {};
       const formattedData = formatUserData(merged);
       setUserData(formattedData);
       await AsyncStorage.setItem("userData", JSON.stringify(formattedData));

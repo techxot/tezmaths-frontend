@@ -81,6 +81,7 @@ export default function BattleRoom() {
     }
   }, [roomId, isSearchingMode]);
 
+
   const [room, setRoom] = useState<Room | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<any>(null);

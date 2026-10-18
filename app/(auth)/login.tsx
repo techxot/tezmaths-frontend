@@ -170,10 +170,17 @@ export default function LoginScreen() {
         return;
       }
 
-      const userRef = ref(database, `users/${user.uid}/profile`);
-      const snapshot = await get(userRef);
+      // Read isolated profile fields — avoids downloading contacts/practiceProgress
+      const [uSnap, fSnap, pSnap, eSnap, isnewSnap] = await Promise.all([
+        get(ref(database, `users/${user.uid}/profile/username`)),
+        get(ref(database, `users/${user.uid}/profile/fullName`)),
+        get(ref(database, `users/${user.uid}/profile/phoneNumber`)),
+        get(ref(database, `users/${user.uid}/profile/email`)),
+        get(ref(database, `users/${user.uid}/profile/isnewuser`)),
+      ]);
 
-      if (!snapshot.exists()) {
+      const profileExists = uSnap.exists() || fSnap.exists() || pSnap.exists();
+      if (!profileExists) {
         // Also check if meta subnode exists (user might exist with different structure)
         const metaSnap = await get(ref(database, `users/${user.uid}/meta`));
         if (!metaSnap.exists()) {
@@ -188,14 +195,21 @@ export default function LoginScreen() {
         return;
       }
 
-      const userData = snapshot.val();
+      let isnewuser: any = isnewSnap.exists() ? isnewSnap.val() : undefined;
       // Also read meta to check isnewuser (it lives in meta/ after node split)
-      if (userData.isnewuser === undefined) {
+      if (isnewuser === undefined) {
         const metaSnap = await get(ref(database, `users/${user.uid}/meta`));
         if (metaSnap.exists() && metaSnap.val().isnewuser === true) {
-          userData.isnewuser = true;
+          isnewuser = true;
         }
       }
+      const userData = {
+        username: uSnap.val(),
+        fullName: fSnap.val(),
+        phoneNumber: pSnap.val(),
+        email: eSnap.val() || user.email,
+        isnewuser,
+      };
       await handleUserRedirect(user, userData);
     } catch (error) {
       let errorMsg = "Login failed. Please check your credentials.";
@@ -267,39 +281,41 @@ export default function LoginScreen() {
       }
 
       const { user, isNewUser } = result;
-      const userRef = ref(database, `users/${user.uid}/profile`);
-      const snapshot = await get(userRef);
+      // Read isolated profile fields — avoids downloading contacts/practiceProgress
+      const [uSnap, fSnap, pSnap, eSnap, isnewSnap] = await Promise.all([
+        get(ref(database, `users/${user.uid}/profile/username`)),
+        get(ref(database, `users/${user.uid}/profile/fullName`)),
+        get(ref(database, `users/${user.uid}/profile/phoneNumber`)),
+        get(ref(database, `users/${user.uid}/profile/email`)),
+        get(ref(database, `users/${user.uid}/profile/isnewuser`)),
+      ]);
+      const gProfileExists = uSnap.exists() || fSnap.exists() || pSnap.exists() || eSnap.exists();
 
-      if (snapshot.exists()) {
-        const userData = snapshot.val();
-
-        // Check if registration is complete
+      if (gProfileExists) {
+        const gUsername = uSnap.val();
+        const gFullName = fSnap.val();
+        const gPhone = pSnap.val();
+        const gEmail = eSnap.val() || user.email;
         // Also check meta/ for isnewuser flag (lives there after node split)
-        let isnewuser = userData.isnewuser;
+        let isnewuser: any = isnewSnap.exists() ? isnewSnap.val() : undefined;
         if (isnewuser === undefined) {
           const metaSnap = await get(ref(database, `users/${user.uid}/meta`));
           if (metaSnap.exists()) isnewuser = metaSnap.val().isnewuser;
         }
-        const isRegistrationComplete = !!(
-          userData.username &&
-          userData.fullName &&
-          userData.phoneNumber &&
-          isnewuser !== true
-        );
+        const isRegistrationComplete = !!(gUsername && gFullName && gPhone && isnewuser !== true);
 
         if (isRegistrationComplete) {
           // Registration complete - go to home
           await AsyncStorage.setItem("lastLogin", Date.now().toString());
-          await handleUserRedirect(user, userData);
+          await handleUserRedirect(user, { username: gUsername, fullName: gFullName, phoneNumber: gPhone, email: gEmail, isnewuser });
         } else {
           // Registration incomplete - complete it
-
           router.replace({
             pathname: "/register",
             params: {
-              email: userData.email || user.email,
+              email: gEmail,
               isGoogleUser: "true",
-              displayName: userData.fullName || user.displayName,
+              displayName: gFullName || user.displayName,
               userId: user.uid,
               isReturningUser: "true",
             },

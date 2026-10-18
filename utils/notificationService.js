@@ -1,5 +1,6 @@
 import { Platform, PermissionsAndroid } from "react-native";
-import { ref, update, get, set } from "firebase/database";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { ref, update, set } from "firebase/database";
 import { database } from "../firebase/firebaseConfig";
 import messaging from "@react-native-firebase/messaging";
 import * as Notifications from "expo-notifications";
@@ -91,7 +92,15 @@ export const registerForPushNotificationsAsync = async (userId) => {
             return null;
         }
 
-        // ── Step 5: Save to RTDB ─────────────────────────────────────────
+        // ── Step 5: Check if token is already synced to avoid redundant writes/reads ──
+        const CACHE_KEY = `fcmToken_synced_${userId}`;
+        const cachedToken = await AsyncStorage.getItem(CACHE_KEY).catch(() => null);
+
+        if (cachedToken === fcmToken) {
+            return fcmToken;
+        }
+
+        // Token changed or first registration — save to RTDB
         await update(ref(database, `users/${userId}/profile`), {
             fcmToken,
             lastTokenUpdate: Date.now(),
@@ -101,9 +110,9 @@ export const registerForPushNotificationsAsync = async (userId) => {
         // Also write to flat /fcmTokens/{userId} index for lightweight notification sends
         set(ref(database, `fcmTokens/${userId}`), fcmToken).catch(() => {});
 
-        // ── Step 6: Verify write succeeded ───────────────────────────────
-        const verifySnap = await get(ref(database, `users/${userId}/profile/fcmToken`));
-        console.log("[FCM] token saved verify:", verifySnap.exists(), verifySnap.val()?.slice(0, 20));
+        // Cache synced token in AsyncStorage
+        await AsyncStorage.setItem(CACHE_KEY, fcmToken).catch(() => {});
+        console.log("[FCM] New token saved successfully:", fcmToken.slice(0, 20));
 
         return fcmToken;
     } catch (error) {
@@ -147,6 +156,10 @@ export const setupTokenRefreshListener = (userId) => {
 
             // Also update flat /fcmTokens index
             set(ref(database, `fcmTokens/${userId}`), newToken).catch(() => {});
+
+            // Cache synced token
+            const CACHE_KEY = `fcmToken_synced_${userId}`;
+            await AsyncStorage.setItem(CACHE_KEY, newToken).catch(() => {});
 
             console.log("[FCM] Token refreshed and saved:", userId);
         } catch (error) {

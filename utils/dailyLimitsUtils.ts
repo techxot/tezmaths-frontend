@@ -24,12 +24,24 @@ const BATTLE_LIMIT_CACHE_TTL = 12 * 60 * 60 * 1000; // 12 hours
 let _dailyLimitCache: { userId: string; data: DailyLimit | null; fetchTime: number } | null = null;
 
 const getDailyLimitCached = async (userId: string): Promise<DailyLimit | null> => {
-  // Serve from memory if fresh (valid for current session, invalidated on write)
+  // 1. Serve from memory if fresh (valid for current session, invalidated on write)
   if (_dailyLimitCache && _dailyLimitCache.userId === userId && _dailyLimitCache.data) {
     return _dailyLimitCache.data;
   }
 
-  // Fetch from Firebase
+  // 2. Serve from AsyncStorage (survives app restarts today)
+  try {
+    const raw = await AsyncStorage.getItem(`dailyLimit_battle_${userId}`);
+    if (raw) {
+      const parsed: DailyLimit = JSON.parse(raw);
+      if (parsed && !isNewDay(parsed.lastReset)) {
+        _dailyLimitCache = { userId, data: parsed, fetchTime: Date.now() };
+        return parsed;
+      }
+    }
+  } catch (_) {}
+
+  // 3. Fetch from Firebase
   const limitRef = ref(database, `users/${userId}/meta/dailyLimits/battle`);
   const snapshot = await get(limitRef);
 
@@ -40,11 +52,17 @@ const getDailyLimitCached = async (userId: string): Promise<DailyLimit | null> =
 
   const data: DailyLimit = snapshot.val();
   _dailyLimitCache = { userId, data, fetchTime: Date.now() };
+  try {
+    await AsyncStorage.setItem(`dailyLimit_battle_${userId}`, JSON.stringify(data));
+  } catch (_) {}
   return data;
 };
 
-const invalidateDailyLimitCache = () => {
+const invalidateDailyLimitCache = (userId?: string) => {
   _dailyLimitCache = null;
+  if (userId) {
+    AsyncStorage.removeItem(`dailyLimit_battle_${userId}`).catch(() => {});
+  }
 };
 
 const getBattleLimit = async (): Promise<number> => {
@@ -103,7 +121,7 @@ export const canPlayBattle = async (userId: string, limit?: number): Promise<boo
     if (isNewDay(dailyLimit.lastReset)) {
       const limitRef = ref(database, `users/${userId}/meta/dailyLimits/battle`);
       await update(limitRef, { count: 0, lastReset: Date.now() });
-      invalidateDailyLimitCache();
+      invalidateDailyLimitCache(userId);
       return true;
     }
 
@@ -122,7 +140,7 @@ export const incrementBattleCount = async (userId: string): Promise<void> => {
 
     if (!dailyLimit) {
       await update(limitRef, { count: 1, lastReset: Date.now() });
-      invalidateDailyLimitCache();
+      invalidateDailyLimitCache(userId);
       return;
     }
 
@@ -134,7 +152,7 @@ export const incrementBattleCount = async (userId: string): Promise<void> => {
         lastReset: dailyLimit.lastReset,
       });
     }
-    invalidateDailyLimitCache();
+    invalidateDailyLimitCache(userId);
   } catch (error) {
     console.error('Error incrementing battle count:', error);
   }
@@ -165,7 +183,7 @@ export const resetDailyLimits = async (userId: string): Promise<void> => {
     await update(limitsRef, {
       battle: { count: 0, lastReset: Date.now() },
     });
-    invalidateDailyLimitCache();
+    invalidateDailyLimitCache(userId);
   } catch (error) {
     console.error('Error resetting daily limits:', error);
   }

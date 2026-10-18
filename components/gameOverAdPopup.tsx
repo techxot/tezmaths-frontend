@@ -38,6 +38,10 @@ const DEFAULT_AD_SETTINGS: AdSettings = {
   revivesPerSession: 1,
 };
 
+let _cachedAdSettings: AdSettings | null = null;
+let _cachedAdSettingsTime = 0;
+const AD_SETTINGS_TTL = 60 * 60 * 1000; // 1 hour
+
 export default function GameOverAdPopup({
   visible,
   onContinueWithAd,
@@ -51,8 +55,8 @@ export default function GameOverAdPopup({
   icon = "gamepad",
   iconColor = "#FF5A1F",
 }: GameOverAdPopupProps) {
-  const [adSettings, setAdSettings] = useState<AdSettings | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [adSettings, setAdSettings] = useState<AdSettings | null>(_cachedAdSettings);
+  const [loading, setLoading] = useState(!_cachedAdSettings);
   const [showingAd, setShowingAd] = useState(false);
   const { showAds } = useAds();
   const { isDark } = useTheme();
@@ -62,10 +66,10 @@ export default function GameOverAdPopup({
 
   // Load ad settings once per visibility open
   useEffect(() => {
-    if (visible && adSettings === null) {
+    if (visible && (!adSettings || Date.now() - _cachedAdSettingsTime >= AD_SETTINGS_TTL)) {
       loadAdSettings();
     }
-  }, [visible]); // intentionally only [visible] — we want to re-check when popup re-opens
+  }, [visible]);
 
   // Reset showingAd if popup is hidden externally
   useEffect(() => {
@@ -77,10 +81,34 @@ export default function GameOverAdPopup({
 
   const loadAdSettings = async () => {
     try {
+      // L1: Memory cache
+      if (_cachedAdSettings && Date.now() - _cachedAdSettingsTime < AD_SETTINGS_TTL) {
+        setAdSettings(_cachedAdSettings);
+        setLoading(false);
+        return;
+      }
+
+      // L2: REST API via contentApi (server-cached, 0 Firebase bandwidth)
+      try {
+        const { contentApi } = await import('../utils/contentApi');
+        const config = await contentApi.getAppConfig();
+        if (config?.adSettings) {
+          _cachedAdSettings = config.adSettings;
+          _cachedAdSettingsTime = Date.now();
+          setAdSettings(config.adSettings);
+          setLoading(false);
+          return;
+        }
+      } catch (_) {}
+
+      // L3: Firebase RTDB fallback
       setLoading(true);
       const settingsRef = ref(database, 'adSettings');
       const snapshot = await get(settingsRef);
-      setAdSettings(snapshot.exists() ? snapshot.val() : DEFAULT_AD_SETTINGS);
+      const val = snapshot.exists() ? snapshot.val() : DEFAULT_AD_SETTINGS;
+      _cachedAdSettings = val;
+      _cachedAdSettingsTime = Date.now();
+      setAdSettings(val);
     } catch {
       setAdSettings(DEFAULT_AD_SETTINGS);
     } finally {

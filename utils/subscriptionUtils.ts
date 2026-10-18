@@ -58,42 +58,84 @@ export const getSubscriptionDetails = async (
       }
     }
 
-    // Cache miss - fetch from Firebase (subscription fields are in profile)
-    const userRef = ref(database, `users/${userId}/profile`);
-    const snapshot = await get(userRef);
+    // L1.5: Check UserListenerService in-memory cache before hitting network (0 network reads)
+    try {
+      const { default: UserListenerService } = await import("./UserListenerService");
+      const cachedUser = UserListenerService.getInstance().getLastData();
+      if (cachedUser) {
+        const isPrem = !!cachedUser.isPremium;
+        const eDate = cachedUser.subscriptionEndDate;
+        const stat = cachedUser.subscriptionStatus || (isPrem ? "active" : "inactive");
+        if (!isPrem || !eDate || eDate >= Date.now()) {
+          const memDetails: UserSubscription = {
+            isPremium: isPrem,
+            plan: cachedUser.subscriptionPlan,
+            duration: cachedUser.subscriptionDuration,
+            subscriptionLabel: cachedUser.subscriptionLabel,
+            startDate: cachedUser.subscriptionStartDate,
+            endDate: eDate,
+            autoRenew: cachedUser.autoRenew ?? false,
+            status: isPrem ? "active" : stat,
+          };
+          await _writeCache(userId, memDetails);
+          return memDetails;
+        }
+      }
+    } catch (_) {}
 
-    if (!snapshot.exists()) {
-      const empty: UserSubscription = { isPremium: false };
-      await _writeCache(userId, empty);
-      return empty;
-    }
+    // Cache miss - fetch isolated subscription fields ONLY (never full profile with contacts/practiceProgress)
+    let isPremium = false;
+    let plan: string | undefined;
+    let duration: string | undefined;
+    let subscriptionLabel: string | undefined;
+    let startDate: number | undefined;
+    let endDate: number | undefined;
+    let autoRenew = false;
+    let status = "inactive";
 
-    const data = snapshot.val();
-    let isPremium: boolean = data.isPremium || false;
-    const endDate: number | undefined = data.subscriptionEndDate;
-    const status = data.subscriptionStatus || "inactive";
+    try {
+      const isPremSnap = await get(ref(database, `users/${userId}/profile/isPremium`));
+      if (isPremSnap.exists() && isPremSnap.val() === true) {
+        const [planSnap, durSnap, endSnap, statSnap, labelSnap, startSnap, autoSnap] = await Promise.all([
+          get(ref(database, `users/${userId}/profile/subscriptionPlan`)),
+          get(ref(database, `users/${userId}/profile/subscriptionDuration`)),
+          get(ref(database, `users/${userId}/profile/subscriptionEndDate`)),
+          get(ref(database, `users/${userId}/profile/subscriptionStatus`)),
+          get(ref(database, `users/${userId}/profile/subscriptionLabel`)),
+          get(ref(database, `users/${userId}/profile/subscriptionStartDate`)),
+          get(ref(database, `users/${userId}/profile/autoRenew`)),
+        ]);
+        isPremium = true;
+        plan = planSnap.val();
+        duration = durSnap.val();
+        endDate = endSnap.val();
+        status = statSnap.val() || "active";
+        subscriptionLabel = labelSnap.val();
+        startDate = startSnap.val();
+        autoRenew = autoSnap.val() ?? false;
 
-    if (isPremium && endDate && endDate < Date.now()) {
-      await update(userRef, {
-        isPremium: false,
-        subscriptionStatus: "expired",
-      });
-      isPremium = false;
-    }
-
-    if (status === "cancelled" && endDate && endDate < Date.now()) {
+        if (endDate && endDate < Date.now()) {
+          isPremium = false;
+          status = "expired";
+          update(ref(database, `users/${userId}/profile`), {
+            isPremium: false,
+            subscriptionStatus: "expired",
+          }).catch(() => {});
+        }
+      }
+    } catch (_) {
       isPremium = false;
     }
 
     const details: UserSubscription = {
       isPremium,
-      plan: data.subscriptionPlan,
-      duration: data.subscriptionDuration,
-      subscriptionLabel: data.subscriptionLabel,
-      startDate: data.subscriptionStartDate,
+      plan,
+      duration,
+      subscriptionLabel,
+      startDate,
       endDate,
-      autoRenew: data.autoRenew ?? false,
-      status: isPremium ? "active" : status,
+      autoRenew,
+      status: isPremium ? "active" : (status as UserSubscription["status"]),
     };
 
     await _writeCache(userId, details);

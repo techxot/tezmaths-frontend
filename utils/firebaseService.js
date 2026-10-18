@@ -40,14 +40,15 @@ export const getRoomRef = (roomId) => ref(database, `rooms/${roomId}`);
 export const getUserRef = (userId) => ref(database, `users/${userId}`);
 export const getUserStatsRef = (userId) => ref(database, `users/${userId}/stats`);
 export const getUserProfileRef = (userId) => ref(database, `users/${userId}/profile`);
+export const getUserProfileFieldRef = (userId, field) => ref(database, `users/${userId}/profile/${field}`);
 export const getUserProgressRef = (userId) => ref(database, `users/${userId}/progress`);
 export const getUserMetaRef = (userId) => ref(database, `users/${userId}/meta`);
 export const getPlayerRef = (roomId, userId) => ref(database, `rooms/${roomId}/players/${userId}`);
 export const getPresenceRef = (userId) => ref(database, `presence/${userId}`);
 export const getRoomsRef = () => ref(database, "rooms");
 export const getUserRoomsRef = (userId, roomId = null) => ref(database, `userRooms/${userId}${roomId ? `/${roomId}` : ''}`);
-export const getMatchmakingRef = (roomId) => ref(database, `matchmaking/${roomId}`);
 export const getRoomQuestionsRef = (roomId) => ref(database, `roomQuestions/${roomId}`);
+export const getUserContactsRef = (userId) => ref(database, `users/${userId}/contacts`);
 export const getLeaderboardEntryRef = (userId) => ref(database, `leaderboard/${userId}`);
 
 // ==================== AUTHENTICATION ====================
@@ -177,16 +178,41 @@ export const safePush = async (dbRef, data, includeTimestamp = true) => {
 // ==================== USER OPERATIONS ====================
 
 export const getUserData = async (userId) => {
-    // Read from split subnodes and merge into flat object
-    const [profileResult, statsResult, progressResult] = await Promise.all([
+    // L1: In-memory cache from UserListenerService (0 Firebase reads)
+    try {
+        const { default: UserListenerService } = await import('./UserListenerService');
+        const cached = UserListenerService.getInstance().getLastData();
+        if (cached && Object.keys(cached).length > 0 && cached.username) {
+            return cached;
+        }
+    } catch (_) {}
+
+    // L2: Clean up legacy contacts under profile node before fetching to avoid downloading them
+    try {
+        const { remove } = await import("firebase/database");
+        await remove(ref(database, `users/${userId}/profile/contacts`)).catch(() => {});
+    } catch (_) {}
+
+    // Read from split subnodes and merge into flat object.
+    // practiceProgress and completedQuizzes intentionally excluded — both grow unbounded
+    // and are not needed in the hot-path cache that gets re-fetched on every refresh().
+    const [profileResult, statsResult, completedLevelsResult, lastCompletionResult] = await Promise.all([
         safeGet(getUserProfileRef(userId), "getUserData"),
         safeGet(getUserStatsRef(userId), "getUserData"),
-        safeGet(getUserProgressRef(userId), "getUserData"),
+        safeGet(ref(database, `users/${userId}/progress/completedLevels`), "getUserData"),
+        safeGet(ref(database, `users/${userId}/progress/lastCompletionDate`), "getUserData"),
     ]);
+
+    const profileData = profileResult.success ? { ...(profileResult.data || {}) } : {};
+    delete profileData.contacts;
+    delete profileData.practiceProgress;
+
     return {
-        ...(profileResult.success ? (profileResult.data || {}) : {}),
+        ...profileData,
         ...(statsResult.success ? (statsResult.data || {}) : {}),
-        ...(progressResult.success ? (progressResult.data || {}) : {}),
+        ...(completedLevelsResult.success && completedLevelsResult.data !== null ? { completedLevels: completedLevelsResult.data } : {}),
+        // completedQuizzes excluded — grows unbounded, not needed in hot path
+        ...(lastCompletionResult.success && lastCompletionResult.data !== null ? { lastCompletionDate: lastCompletionResult.data } : {}),
     };
 };
 
@@ -398,15 +424,6 @@ export const batchUpdateRoom = async (roomId, updates) => {
 
 export const removeUserFromAllRooms = async (userId) => {
     try {
-        const { data: userRooms, exists } = await safeGet(getUserRoomsRef(userId));
-
-        if (exists && userRooms) {
-            const removePromises = Object.keys(userRooms).map(roomId =>
-                removePlayer(roomId, userId)
-            );
-            await Promise.allSettled(removePromises);
-        }
-
         await safeRemove(getUserRoomsRef(userId));
         return { success: true };
     } catch (error) {
@@ -471,3 +488,4 @@ export const updateLeaderboardEntry = async (userId, data) => {
 };
 
 export const serverTime = () => serverTimestamp();
+export { increment };

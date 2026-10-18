@@ -14,6 +14,7 @@ interface User {
 interface SignInResult {
     user: User;
     isNewUser: boolean;
+    credential?: any;
 }
 
 interface UserData {
@@ -107,9 +108,9 @@ export const useSimpleGoogleSignIn = () => {
                 return null;
             }
 
-            // Check if user exists in database
-            const userRef = ref(database, `users/${firebaseUser.uid}/profile`);
-            const snapshot = await get(userRef);
+            // Check if user exists in database (fetch isolated field to avoid downloading contacts)
+            const checkRef = ref(database, `users/${firebaseUser.uid}/profile/createdAt`);
+            const snapshot = await get(checkRef);
             const isNewUser = !snapshot.exists();
 
             // Create user profile if new user

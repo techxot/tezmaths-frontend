@@ -59,7 +59,10 @@ export default function UserContactsScreen() {
   const loadContacts = async () => {
     if (!userId) return;
     try {
-      const snap = await get(ref(database, `users/${userId}/profile/contacts`));
+      let snap = await get(ref(database, `users/${userId}/contacts`));
+      if (!snap.exists()) {
+        snap = await get(ref(database, `users/${userId}/profile/contacts`));
+      }
       if (snap.exists()) {
         const data = snap.val();
         setMeta({

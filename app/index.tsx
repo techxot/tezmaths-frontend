@@ -94,10 +94,37 @@ export default function WelcomeScreen() {
           }
 
           // Cache miss or expired — fetch from Firebase with timeout
-          // Read profile subnode (contains username, fullName, phoneNumber)
-          let snapshot: any;
+          // Read isolated subfields ONLY — never download full profile with contacts/practiceProgress
+          let username: string | undefined;
+          let fullName: string | undefined;
+          let phoneNumber: string | undefined;
+          let email: string | undefined;
+          let providerId: string | undefined;
+          let isnewuser: boolean | undefined;
+          let profileExists = false;
+
           try {
-            snapshot = await getWithTimeout(`users/${user.uid}/profile`, 8000);
+            const [userSnap, fullSnap, phoneSnap, emailSnap, provSnap, newSnap] = await Promise.all([
+              getWithTimeout(`users/${user.uid}/profile/username`, 4000).catch(() => null),
+              getWithTimeout(`users/${user.uid}/profile/fullName`, 4000).catch(() => null),
+              getWithTimeout(`users/${user.uid}/profile/phoneNumber`, 4000).catch(() => null),
+              getWithTimeout(`users/${user.uid}/profile/email`, 4000).catch(() => null),
+              getWithTimeout(`users/${user.uid}/profile/providerId`, 4000).catch(() => null),
+              getWithTimeout(`users/${user.uid}/profile/isnewuser`, 4000).catch(() => null),
+            ]);
+
+            username = userSnap?.val();
+            fullName = fullSnap?.val();
+            phoneNumber = phoneSnap?.val();
+            email = emailSnap?.val();
+            providerId = provSnap?.val();
+            isnewuser = newSnap?.val();
+            profileExists = !!(username || fullName || phoneNumber || email);
+
+            if (isnewuser === undefined) {
+              const metaSnap = await getWithTimeout(`users/${user.uid}/meta/isnewuser`, 3000).catch(() => null);
+              if (metaSnap && metaSnap.exists()) isnewuser = metaSnap.val();
+            }
           } catch (err) {
             console.error("Firebase read failed or timed out:", err);
             // Can't reach DB — send to home if we have any cached data, else show welcome
@@ -109,22 +136,11 @@ export default function WelcomeScreen() {
             return;
           }
 
-          if (snapshot.exists()) {
-            const userData = snapshot.val();
-
-            // Also check meta/isnewuser for the registration flag
-            let isnewuser = userData.isnewuser;
-            if (isnewuser === undefined) {
-              try {
-                const metaSnap = await getWithTimeout(`users/${user.uid}/meta`, 5000);
-                if (metaSnap.exists()) isnewuser = metaSnap.val().isnewuser;
-              } catch { /* ignore timeout */ }
-            }
-
+          if (profileExists) {
             const isRegistrationComplete = !!(
-              userData.username &&
-              userData.fullName &&
-              userData.phoneNumber &&
+              username &&
+              fullName &&
+              phoneNumber &&
               isnewuser !== true
             );
 
@@ -150,10 +166,10 @@ export default function WelcomeScreen() {
               router.replace({
                 pathname: "/register",
                 params: {
-                  email: userData.email || user.email || "",
+                  email: email || user.email || "",
                   isGoogleUser:
-                    userData.providerId === "google.com" ? "true" : "false",
-                  displayName: userData.fullName || user.displayName || "",
+                    providerId === "google.com" ? "true" : "false",
+                  displayName: fullName || user.displayName || "",
                   userId: user.uid,
                   isReturningUser: "true",
                 },

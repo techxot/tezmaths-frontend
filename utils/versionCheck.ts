@@ -6,8 +6,8 @@ import { database } from "../firebase/firebaseConfig";
 // ─── IMPORTANT: Keep these in sync with app.json on every release ────────────
 // These are the hardcoded fallbacks used when Constants.expoConfig is unavailable
 // at runtime (can happen in some EAS production build configurations).
-const HARDCODED_VERSION = "2.7.0";
-const HARDCODED_ANDROID_VERSION_CODE = 40;
+const HARDCODED_VERSION = "2.9.0";
+const HARDCODED_ANDROID_VERSION_CODE = 42;
 // ─────────────────────────────────────────────────────────────────────────────
 
 const expoConfig =
@@ -46,12 +46,36 @@ export async function getVersionRules(): Promise<{
   minimumAndroidVersionCode: number | null;
 }> {
   try {
-    const snap = await get(ref(database, "appConfig"));
-    if (!snap.exists()) {
+    let data: any = null;
+    try {
+      // 1. Lightweight REST call — avoids initializing persistent WebSocket on cold start
+      const dbUrl = database?.app?.options?.databaseURL;
+      if (dbUrl) {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 3000);
+        const res = await fetch(
+          `${dbUrl}/appConfig.json`,
+          { signal: controller.signal }
+        );
+        clearTimeout(timeoutId);
+        if (res.ok) {
+          data = await res.json();
+        }
+      }
+    } catch (_) {}
+
+    // Fallback to RTDB SDK if REST fetch fails
+    if (!data) {
+      const snap = await get(ref(database, "appConfig"));
+      if (snap.exists()) {
+        data = snap.val();
+      }
+    }
+
+    if (!data) {
       return { minimumVersion: null, minimumAndroidVersionCode: null };
     }
 
-    const data = snap.val() || {};
     return {
       minimumVersion: typeof data.minimumVersion === "string" ? data.minimumVersion : null,
       minimumAndroidVersionCode:

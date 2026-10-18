@@ -113,20 +113,19 @@ export default function RegisterScreen() {
 
         try {
           const userIdToUse = Array.isArray(userId) ? userId[0] : userId;
-          const userRef = ref(database, `users/${userIdToUse}/profile`);
-          const snapshot = await get(userRef);
+          // Read isolated fields — avoids downloading contacts under profile node
+          const [fSnap, uSnap, pSnap, aSnap] = await Promise.all([
+            get(ref(database, `users/${userIdToUse}/profile/fullName`)),
+            get(ref(database, `users/${userIdToUse}/profile/username`)),
+            get(ref(database, `users/${userIdToUse}/profile/phoneNumber`)),
+            get(ref(database, `users/${userIdToUse}/profile/avatar`)),
+          ]);
 
-          if (snapshot.exists()) {
-            const userData = snapshot.val();
-
-            // Pre-fill form with existing data
-            if (userData.fullName && !fullName) setFullName(userData.fullName);
-            if (userData.username && !username) setUsername(userData.username);
-            if (userData.phoneNumber && !phoneNumber)
-              setPhoneNumber(userData.phoneNumber);
-            if (userData.avatar !== undefined)
-              setSelectedAvatar(userData.avatar);
-          }
+          // Pre-fill form with existing data
+          if (fSnap.exists() && fSnap.val() && !fullName) setFullName(fSnap.val());
+          if (uSnap.exists() && uSnap.val() && !username) setUsername(uSnap.val());
+          if (pSnap.exists() && pSnap.val() && !phoneNumber) setPhoneNumber(pSnap.val());
+          if (aSnap.exists() && aSnap.val() !== undefined) setSelectedAvatar(aSnap.val());
         } catch (error) {
           console.error("Error loading existing user data:", error);
         }
@@ -350,17 +349,15 @@ export default function RegisterScreen() {
 
       // If this is a Google user, preserve some Google-specific fields
       if (isGoogleUser === "true") {
-        const userRef = ref(database, `users/${userIdToUse}/profile`);
-        const existingSnapshot = await get(userRef);
-
-        if (existingSnapshot.exists()) {
-          const existingData = existingSnapshot.val();
-          // Preserve Google-specific fields
-          registrationData.photoURL = existingData.photoURL || "";
-          registrationData.providerId = existingData.providerId || "google.com";
-          registrationData.createdAt =
-            existingData.createdAt || new Date().toISOString();
-        }
+        // Read isolated fields only — avoids downloading contacts under profile node
+        const [photoSnap, provSnap, createdSnap] = await Promise.all([
+          get(ref(database, `users/${userIdToUse}/profile/photoURL`)),
+          get(ref(database, `users/${userIdToUse}/profile/providerId`)),
+          get(ref(database, `users/${userIdToUse}/profile/createdAt`)),
+        ]);
+        registrationData.photoURL = photoSnap.val() || "";
+        registrationData.providerId = provSnap.val() || "google.com";
+        registrationData.createdAt = createdSnap.val() || new Date().toISOString();
       }
 
       // USE multi-path update to atomically write to both users/{userId} and usernames/{normalized}
@@ -462,10 +459,12 @@ export default function RegisterScreen() {
             onPress: async () => {
               clearGuestMode();
               await AsyncStorage.removeItem("guestQuizCount").catch(() => {});
-              // Bust UserListenerService cache so profile/home show updated data instantly
+              // Update UserListenerService cache so profile/home show updated data instantly
               try {
                 const ULS = (await import("../../utils/UserListenerService")).default;
-                await ULS.getInstance().refresh();
+                ULS.getInstance().updateProfileLocally(fullUserData);
+                ULS.getInstance().updateStatsLocally(fullUserData);
+                await ULS.getInstance().refresh(true);
               } catch (_) {}
               router.replace("/user/home");
             }
@@ -474,10 +473,12 @@ export default function RegisterScreen() {
       } else {
         clearGuestMode();
         await AsyncStorage.removeItem("guestQuizCount").catch(() => {});
-        // Bust UserListenerService cache so profile/home show updated data instantly
+        // Update UserListenerService cache so profile/home show updated data instantly
         try {
           const ULS = (await import("../../utils/UserListenerService")).default;
-          await ULS.getInstance().refresh();
+          ULS.getInstance().updateProfileLocally(fullUserData);
+          ULS.getInstance().updateStatsLocally(fullUserData);
+          await ULS.getInstance().refresh(true);
         } catch (_) {}
         router.replace("/user/home");
       }

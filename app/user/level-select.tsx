@@ -20,6 +20,7 @@ import { auth, database } from "../../firebase/firebaseConfig";
 import { useTheme } from "../../contexts/ThemeContext";
 import { useGuestMode } from "../../utils/GuestModeContext";
 import RegistrationPromptModal from "../../components/RegistrationPromptModal";
+import UserListenerService from "../../utils/UserListenerService";
 
 const LEVELS_CACHE_KEY = "availableQuizLevels";
 const LEVELS_CACHE_TTL = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -184,7 +185,13 @@ export default function LevelSelect() {
       }
 
       const cachedUserRaw = await AsyncStorage.getItem("userData");
-      const userData = cachedUserRaw ? JSON.parse(cachedUserRaw) : null;
+      let userData = cachedUserRaw ? JSON.parse(cachedUserRaw) : null;
+      if (!userData || !userData.completedLevels) {
+        const listenerData = UserListenerService.getInstance().getLastData();
+        if (listenerData && Object.keys(listenerData).length > 0) {
+          userData = { ...userData, ...listenerData };
+        }
+      }
 
       // For anonymous/guest users, always prefer guest-specific progress keys
       // over userData (which may exist from quiz-screen caching highScore etc.)
@@ -241,13 +248,20 @@ export default function LevelSelect() {
         if (userData.completedLevels) {
           const raw = userData.completedLevels;
           if (Array.isArray(raw)) {
-            // appData cache stores completedLevels as number[]
-            completedLevelsArray = raw.filter((l: number) => levels.includes(l));
-          } else if (typeof raw === "object") {
+            // Can be number[] (from appData cache: [1, 2, 3])
+            // OR boolean[] (from Firebase RTDB index-based: [null, true, true, ...])
+            raw.forEach((val, idx) => {
+              if (typeof val === "number" && levels.includes(val)) {
+                completedLevelsArray.push(val);
+              } else if (val === true && levels.includes(idx)) {
+                completedLevelsArray.push(idx);
+              }
+            });
+          } else if (typeof raw === "object" && raw !== null) {
             // Firebase stores completedLevels as { "3": true, "5": true }
             Object.entries(raw).forEach(([level, isCompleted]) => {
               if (isCompleted === true) {
-                const levelNum = parseInt(level);
+                const levelNum = parseInt(level, 10);
                 if (levels.includes(levelNum)) {
                   completedLevelsArray.push(levelNum);
                 }
@@ -257,9 +271,12 @@ export default function LevelSelect() {
         }
         setCompletedLevels(completedLevelsArray);
 
+        const maxAvailableLevel = levels.length > 0 ? levels[levels.length - 1] : 1;
         let userCurrentLevel = userData.currentLevel || 1;
 
-        if (!levels.includes(userCurrentLevel)) {
+        if (userCurrentLevel > maxAvailableLevel) {
+          userCurrentLevel = maxAvailableLevel;
+        } else if (!levels.includes(userCurrentLevel)) {
           userCurrentLevel = levels[0];
         }
 
@@ -274,7 +291,8 @@ export default function LevelSelect() {
           }
 
           if (!foundNext) {
-            userCurrentLevel = levels[levels.length - 1];
+            // All levels are completed! Stay on the highest level so all levels remain unlocked
+            userCurrentLevel = maxAvailableLevel;
           }
         }
 
@@ -536,7 +554,9 @@ export default function LevelSelect() {
                 disabled={navigationInProgressRef.current || isLoading}
               >
                 <Text className="text-white text-lg font-bold text-center">
-                  Continue Level {currentLevel}
+                  {completedLevels.length >= availableLevels.length && availableLevels.length > 0
+                    ? `Play Level ${currentLevel}`
+                    : `Continue Level ${currentLevel}`}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -555,7 +575,8 @@ export default function LevelSelect() {
               {availableLevels.map((level) => {
                 const isCompleted = completedLevels.includes(level);
                 const isCurrent = level === currentLevel;
-                const isUnlocked = level <= currentLevel;
+                const isAllCompleted = availableLevels.length > 0 && availableLevels.every((l) => completedLevels.includes(l));
+                const isUnlocked = isCompleted || isAllCompleted || level <= currentLevel;
                 // Guests can only access the first 2 levels
                 const isLockedForGuest = isGuest && level > 2;
 
@@ -565,13 +586,9 @@ export default function LevelSelect() {
                       className={`w-16 h-16 rounded-full justify-center items-center border-2 border-white shadow-lg ${
                         isLockedForGuest
                           ? "bg-gray-400 dark:bg-gray-700"
-                          : isCompleted
-                            ? "bg-green-500"
-                            : isCurrent
-                              ? "bg-primary"
-                              : isUnlocked
-                                ? "bg-primary"
-                                : "bg-gray-300 dark:bg-gray-600"
+                          : isUnlocked
+                            ? "bg-primary"
+                            : "bg-gray-300 dark:bg-gray-600"
                       }`}
                       onPress={() => {
                         if (isLockedForGuest) {

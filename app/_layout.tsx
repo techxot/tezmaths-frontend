@@ -8,9 +8,11 @@ import { Slot } from "expo-router";
 import * as SplashScreen from 'expo-splash-screen';
 import { onAuthStateChanged } from "firebase/auth";
 import React, { useEffect, useRef, useState } from "react";
-import { Appearance, Image, Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Appearance, AppState, Image, Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { auth } from "../firebase/firebaseConfig";
 import { DataManager } from "../utils/DataManager";
+import { persistNow as persistBandwidthStats, loadPersistedReport } from "../utils/bandwidthTracker";
+import UserListenerService from "../utils/UserListenerService";
 import { ReferralHandler } from "../utils/referralsHandler";
 import {
   CURRENT_ANDROID_VERSION_CODE,
@@ -19,12 +21,52 @@ import {
   isAndroidBuildOutdated,
   isVersionOutdated,
 } from "../utils/versionCheck";
+import { ThemeProvider } from "../contexts/ThemeContext";
+import { GuestModeProvider } from "../utils/GuestModeContext";
 
-// ── Force light mode globally ────────────────────────────────────────────────
-// Ensures React Native's Appearance API always reports "light", so NativeWind
-// (media strategy fallback), react-navigation, react-native-paper, and every
-// other library that reads Appearance.getColorScheme() see light mode.
-Appearance.setColorScheme("light");
+// ── Re-apply theme on app resume + persist bandwidth stats on background ─
+// The ThemeProvider handles re-applying the user's stored theme via its own
+// AppState listener. This listener handles bandwidth stats and cache pruning.
+AppState.addEventListener("change", (state) => {
+  if (state === "background") {
+    // Persist bandwidth tracking data when app goes to background
+    persistBandwidthStats();
+    // Also prune stale DataManager cache entries
+    DataManager.pruneStaleEntries();
+    // Detach the user profile/stats/progress listeners — an idle/backgrounded
+    // app shouldn't pay for RTDB's full-resync-on-reconnect on every listener
+    // each time the OS suspends and later resumes the socket.
+    UserListenerService.getInstance().pause();
+  } else if (state === "active") {
+    // Foreground: cheap one-shot refresh, then re-attach live listeners.
+    UserListenerService.getInstance().resume().catch(() => {});
+  }
+});
+
+// Load persisted bandwidth report from previous session
+loadPersistedReport().catch(() => {});
+
+// Expose bandwidth report globally for debugging in production
+// Access via: global.__getBandwidthReport() in the JS debugger
+if (typeof global !== 'undefined') {
+  (global as any).__getBandwidthReport = () => {
+    const { getBandwidthReport } = require('../utils/bandwidthTracker');
+    const report = getBandwidthReport();
+    console.log('\n📊 BANDWIDTH REPORT');
+    console.log(`Session: ${report.sessionDurationSec}s | Reads: ${report.totalReads} | Downloaded: ${report.totalKB}KB | Cache hits: ${report.totalCacheHits} (${report.cacheHitRate})`);
+    console.log('\nPer Screen:');
+    Object.entries(report.perScreen)
+      .sort(([, a]: any, [, b]: any) => b.bytes - a.bytes)
+      .forEach(([screen, data]: any) => {
+        console.log(`  ${screen}: ${data.reads} reads, ${(data.bytes / 1024).toFixed(1)}KB, ${data.cacheHits} cache hits`);
+      });
+    console.log('\nTop paths:');
+    report.topPaths.slice(0, 10).forEach((p: any, i: number) => {
+      console.log(`  ${i + 1}. [${p.screen}] ${p.path} — ${p.calls} calls, ${(p.totalBytes / 1024).toFixed(1)}KB total, avg ${(p.avgBytes / 1024).toFixed(1)}KB`);
+    });
+    return report;
+  };
+}
 
 const PLAY_STORE_URL =
   "https://play.google.com/store/apps/details?id=com.tezmathsteam.tezmaths";
@@ -35,6 +77,8 @@ export default function RootLayout() {
   const [ready, setReady] = useState(false);
   const [updateRequired, setUpdateRequired] = useState(false);
   const [authKnown, setAuthKnown] = useState(false);
+  // Stored theme preference for the loading/splash view (outside ThemeProvider)
+  const [splashTheme, setSplashTheme] = useState<"light" | "dark">("light");
   // Ref mirror so the timeout callback can read current value without stale closure
   const authKnownRef = useRef(false);
 
@@ -42,7 +86,19 @@ export default function RootLayout() {
     let mounted = true;
 
     const boot = async () => {
+      // Read stored theme preference early so the splash view can match
       try {
+        const storedTheme = await AsyncStorage.getItem("themePreference");
+        if (mounted && (storedTheme === "light" || storedTheme === "dark")) {
+          setSplashTheme(storedTheme);
+          Appearance.setColorScheme(storedTheme);
+        }
+      } catch (_) {
+        // Default to light on read failure — already the initial state
+      }
+
+      try {
+
         await Promise.race([
           Font.loadAsync({
             "Poppins-Bold": require("../assets/fonts/Poppins-Bold.ttf"),
@@ -138,6 +194,14 @@ export default function RootLayout() {
 
         if (user) {
           await AsyncStorage.setItem("lastLoggedInUid", user.uid);
+          // Start the centralized user listener only for registered (non-anonymous) users
+          // Anonymous/guest users have no Firebase user node — no listener needed
+          if (!user.isAnonymous) {
+            UserListenerService.getInstance().start(user.uid);
+          }
+        } else {
+          // User signed out — detach the centralized user listener
+          UserListenerService.getInstance().stop();
         }
       } catch (_) { }
       finally {
@@ -145,6 +209,28 @@ export default function RootLayout() {
           authKnownRef.current = true;
           setAuthKnown(true);
         }
+        // Clean up disposable caches AFTER auth resolves — avoids SQLite contention
+        // that could corrupt Firebase Auth's persisted token read
+        try {
+          const allKeys = await AsyncStorage.getAllKeys();
+          const disposableKeys = allKeys.filter(k =>
+            // NOTE: quizCache_level_* and userProgress_cache* are intentionally NOT cleared here.
+            // Preserving userProgress_cache ensures offline practice level display without cold boot 0-level flicker.
+            k.startsWith('battleState_') ||
+            k.startsWith('roomData_') ||
+            k.startsWith('playerData_') ||
+            k === 'preGeneratedQuestions' ||
+            k === 'cachedQuizzes' ||
+            k === 'quizzesCacheTime'
+          );
+          if (disposableKeys.length > 0) {
+            await AsyncStorage.multiRemove(disposableKeys);
+          }
+          const blocked = JSON.parse(await AsyncStorage.getItem('blockedRooms') || '[]');
+          if (blocked.length > 10) {
+            await AsyncStorage.setItem('blockedRooms', JSON.stringify(blocked.slice(-10)));
+          }
+        } catch (_) { }
       }
     });
 
@@ -158,6 +244,7 @@ export default function RootLayout() {
       mounted = false;
       clearTimeout(authTimeoutId);
       unsubscribeAuth();
+      UserListenerService.getInstance().stop();
       linkSub?.remove();
     };
   }, []);
@@ -170,9 +257,10 @@ export default function RootLayout() {
   }, [ready]);
 
   if (!ready || !authKnown) {
+    const isDark = splashTheme === "dark";
     return (
-      <View className="flex-1 bg-white justify-center items-center px-4">
-        <View className="bg-white w-full max-w-sm">
+      <View className={`flex-1 justify-center items-center px-4 ${isDark ? "bg-dark-bg" : "bg-white"}`}>
+        <View className={`w-full max-w-sm ${isDark ? "bg-dark-bg" : "bg-white"}`}>
           <View className="p-6 flex flex-col items-center gap-5">
             <Image
               source={require("../assets/icons/lamp.png")}
@@ -182,10 +270,14 @@ export default function RootLayout() {
               <Text className="text-2xl font-black text-center text-primary leading-8">
                 Best for Bank, SSC, Railway &
               </Text>
-              <Text className="text-2xl font-black text-center text-stone-900 leading-8">
+              <Text className={`text-2xl font-black text-center leading-8 ${isDark ? "text-gray-50" : "text-stone-900"}`}>
                 All Competitive Exams
               </Text>
             </View>
+            <ActivityIndicator
+              size="small"
+              color={isDark ? "#F9FAFB" : "#F05A2A"}
+            />
           </View>
         </View>
       </View>
@@ -221,7 +313,13 @@ export default function RootLayout() {
     );
   }
 
-  return <Slot />;
+  return (
+    <GuestModeProvider>
+      <ThemeProvider>
+        <Slot />
+      </ThemeProvider>
+    </GuestModeProvider>
+  );
 }
 
 const styles = StyleSheet.create({

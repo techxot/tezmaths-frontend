@@ -16,6 +16,7 @@ import Share from "react-native-share";
 import ViewShot from "react-native-view-shot";
 import SoundManager from "../../components/soundManager";
 import { battleManager } from "../../utils/battleManager";
+import { useTheme } from "../../contexts/ThemeContext";
 import {
     deleteRoom,
     getRoomData,
@@ -110,6 +111,7 @@ const avatarImages = (avatar: number | string) => {
 export default function BattleResultsScreen() {
     const params = useLocalSearchParams();
     const { roomId, players, totalQuestions, currentUserId, battleMode } = params;
+    const { isDark } = useTheme();
 
     const viewShotRef = useRef<ViewShot>(null);
     const soundPlayed = useRef(false);
@@ -181,6 +183,12 @@ export default function BattleResultsScreen() {
     const setupRoomListener = useCallback(() => {
         try {
             if (!roomId || !currentUserId || roomListener.current) return;
+
+            // Skip listener for bot/computer battles — no rematch room to detect,
+            // and battle-screen's RTDB listener may still be cleaning up.
+            // Random battles also don't use room-based rematch (they start fresh matchmaking).
+            const modeStr = Array.isArray(battleMode) ? battleMode[0] : (battleMode || '');
+            if (modeStr === 'computer' || modeStr === 'random') return;
             const roomIdStr = normalizeRoomId(roomId);
             const userIdStr = normalizeRoomId(currentUserId);
             const unsubscribe = battleManager.listenToRoom(roomIdStr, (roomData: any) => {
@@ -242,7 +250,7 @@ export default function BattleResultsScreen() {
         } catch (error) {
             console.error("[setupRoomListener] Error:", error);
         }
-    }, [roomId, currentUserId]);
+    }, [roomId, currentUserId, battleMode]);
 
     const removePlayerFromRoom = useCallback(async () => {
         try {
@@ -845,7 +853,7 @@ export default function BattleResultsScreen() {
         battleData.players.forEach((player, index) => {
             elements.push(
                 <View key={`player-${player.userId}`} className="items-center">
-                    <View className="rounded-full bg-gray-300 items-center justify-center border-2 border-primary">
+                    <View className="rounded-full bg-gray-300 dark:bg-gray-600 items-center justify-center border-2 border-primary">
                         <Image
                             source={avatarImages(player.avatar)}
                             className="w-full h-full rounded-full"
@@ -853,7 +861,7 @@ export default function BattleResultsScreen() {
                             resizeMode="cover"
                         />
                     </View>
-                    <Text className="text-xs mt-1 text-center max-w-16" numberOfLines={1}>
+                    <Text className="text-xs mt-1 text-center max-w-16 text-gray-700 dark:text-gray-300" numberOfLines={1}>
                         {player.username}
                     </Text>
                 </View>
@@ -865,7 +873,7 @@ export default function BattleResultsScreen() {
                         <Image
                             source={require("../../assets/icons/swords.png")}
                             style={{ width: 12, height: 12 }}
-                            tintColor="#F05A2A"
+                            tintColor={isDark ? "#FF8C5A" : "#F05A2A"}
                         />
                     </View>
                 );
@@ -960,8 +968,10 @@ export default function BattleResultsScreen() {
                 );
             }, 10000); // Clean up after 10 seconds
         } catch (error: any) {
-            console.error("Share error details:", error);
-            if (error.message !== "User did not share") {
+            if (error.message === "User did not share") {
+                // User cancelled — not an error, just ignore
+            } else {
+                console.warn("Share error:", error.message);
                 Alert.alert(
                     "Sharing failed",
                     `Error: ${error.message}\n\nTry again or check your device permissions.`
@@ -975,22 +985,22 @@ export default function BattleResultsScreen() {
     // Loading state
     if (!isDataLoaded || !battleData.isValid) {
         return (
-            <View className="flex-1 bg-white justify-center items-center">
-                <ActivityIndicator size="large" color="#FF6B35" />
-                <Text className="text-lg mt-4">Opening results...</Text>
+            <View className="flex-1 bg-background dark:bg-dark-bg justify-center items-center">
+                <ActivityIndicator size="large" color="#FF5A1F" />
+                <Text className="text-lg mt-4 text-text-primary dark:text-dark-text-primary">Opening results...</Text>
             </View>
         );
     }
 
     return (
         <ScrollView
-            className="bg-white"
+            className="bg-background dark:bg-dark-bg"
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{ flexGrow: 1 }}
             showsVerticalScrollIndicator={false}
         >
-            <View className="flex-1 bg-white justify-center items-center p-4">
-                <View className="scale-90 w-full items-center">
+            <View className="flex-1 bg-background dark:bg-dark-bg justify-center items-center p-4">
+                <View className="w-full items-center">
                     <ViewShot
                         ref={viewShotRef}
                         options={{
@@ -999,13 +1009,12 @@ export default function BattleResultsScreen() {
                             result: "tmpfile",
                             snapshotContentContainer: false,
                         }}
-                        style={{ backgroundColor: "white" }}
+                        style={{ backgroundColor: isDark ? "#080D14" : "#FFFDFB" }}
                     >
                         <View
                             collapsable={false}
-                            className="bg-custom-gray border-4 border-white p-4 rounded-3xl shadow-xl w-full"
+                            className="bg-surface-alt dark:bg-dark-surface border-4 border-border-warm dark:border-dark-elevated p-4 rounded-3xl shadow-xl w-full"
                             style={{
-                                backgroundColor: "#f5f5f5",
                                 shadowColor: "#000",
                                 shadowOffset: { width: 0, height: 4 },
                                 shadowOpacity: 0.3,
@@ -1013,27 +1022,27 @@ export default function BattleResultsScreen() {
                                 elevation: 8,
                             }}
                         >
-                            <Text className="text-3xl font-bold text-black text-center mb-6">
+                            <Text className="text-3xl font-bold text-text-primary dark:text-dark-text-primary text-center mb-6">
                                 Battle With Friends
                             </Text>
 
                             <View className="mb-6">
-                                <Text className="text-2xl font-bold text-center">
+                                <Text className="text-2xl font-bold text-center text-text-primary dark:text-dark-text-primary">
                                     {battleData.userRank === 1
                                         ? "🏆 You Won!"
                                         : `You Ranked #${battleData.userRank}`}
                                 </Text>
-                                <Text className="text-xl text-center">
+                                <Text className="text-xl text-center text-primary">
                                     Your Score: {battleData.userScore} pts
                                 </Text>
-                                <Text className="text-lg text-center italic mt-2">
+                                <Text className="text-lg text-center italic mt-2 text-text-secondary dark:text-dark-text-secondary">
                                     "{getMotivationalQuote()}"
                                 </Text>
                             </View>
 
                             {renderProfileImages()}
 
-                            <Text className="text-2xl text-black font-bold text-center mx-auto w-full mb-2">
+                            <Text className="text-2xl text-text-primary dark:text-dark-text-primary font-bold text-center mx-auto w-full mb-2">
                                 Battle Score
                             </Text>
 
@@ -1041,16 +1050,16 @@ export default function BattleResultsScreen() {
                                 {battleData.players.map((player, index) => (
                                     <View
                                         key={player.userId}
-                                        className={`flex-row justify-between items-center w-full p-4 py-2 rounded-lg mb-2 bg-light-orange ${player.userId === roomState.currentUserId
+                                        className={`flex-row justify-between items-center w-full p-4 py-2 rounded-lg mb-2 bg-surface-warm dark:bg-dark-elevated ${player.userId === roomState.currentUserId
                                             ? "border-2 border-primary"
                                             : "border-transparent border-2"
                                             }`}
                                     >
-                                        <Text className="text-xl font-bold">
+                                        <Text className="text-xl font-bold text-text-primary dark:text-dark-text-primary">
                                             {index + 1}. {player.username}
                                             {player.userId === roomState.currentUserId ? " (You)" : ""}
                                         </Text>
-                                        <Text className="text-xl">{player.score} pts</Text>
+                                        <Text className="text-xl text-primary">{player.score} pts</Text>
                                     </View>
                                 ))}
                             </ScrollView>
@@ -1060,8 +1069,8 @@ export default function BattleResultsScreen() {
                             </Text>
 
                             <View className="items-center mb-8 mt-3">
-                                <Image source={logo} style={{ height: 30, width: 140 }} />
-                                <Text className="text-black text-center">
+                                <Image source={logo} style={{ height: 30, width: 140 }} tintColor={isDark ? "#FFFFFF" : undefined} />
+                                <Text className="text-text-secondary dark:text-dark-text-secondary text-center">
                                     Sharpen your speed, master your math!
                                 </Text>
                             </View>
@@ -1070,64 +1079,54 @@ export default function BattleResultsScreen() {
 
 
                     {/* Buttons */}
-                    <View className="flex-row justify-between mt-6 w-full max-w-md gap-1">
+                    <View className="flex-row justify-between mt-5 w-full max-w-md gap-2">
                         <TouchableOpacity
-                            className="py-3 px-4 border border-black rounded-full flex-1"
+                            className="py-3 px-4 border border-border-warm dark:border-gray-500 rounded-full flex-1"
                             onPress={handleHomeNavigation}
                             disabled={isNavigating}
                             activeOpacity={0.7}
                         >
                             <View className="flex-row items-center justify-center gap-2">
-                                {isNavigating ? (
-                                    <ActivityIndicator color="#FF6B35" size="small" />
-                                ) : (
-                                    <>
-                                        <Text className="font-black text-xl text-black">Home</Text>
-                                        <Image
-                                            source={require("../../assets/icons/home.png")}
-                                            style={{ width: 18, height: 18 }}
-                                            tintColor="#FF6B35"
-                                        />
-                                    </>
-                                )}
+
+                                <Text className="font-black text-xl text-text-primary dark:text-dark-text-primary">Home</Text>
+                                <Image
+                                    source={require("../../assets/icons/home.png")}
+                                    style={{ width: 18, height: 18 }}
+                                    tintColor="#FF5A1F"
+                                />
+
                             </View>
                         </TouchableOpacity>
 
                         <TouchableOpacity
-                            className="py-3 px-4 bg-primary border border-black rounded-full flex-1"
+                            className="py-3 px-4 bg-primary border border-primary rounded-full flex-1"
                             onPress={handleRematch}
                             disabled={isNavigating}
                             activeOpacity={0.7}
                         >
                             <View className="flex-row items-center justify-center gap-2">
-                                {isNavigating ? (
-                                    <ActivityIndicator color="white" size="small" />
-                                ) : (
-                                    <>
-                                        <Text className="font-black text-xl text-white">Rematch</Text>
-                                    </>
-                                )}
+
+                                <Text className="font-black text-xl text-white">Rematch</Text>
+
                             </View>
                         </TouchableOpacity>
 
                         <TouchableOpacity
-                            className="py-3 px-4 border border-black rounded-full flex-1"
+                            className="py-3 px-4 border border-border-warm dark:border-gray-500 rounded-full flex-1"
                             onPress={shareImageAndText}
                             disabled={isSharing}
                             activeOpacity={0.7}
                         >
-                            {isSharing ? (
-                                <ActivityIndicator color="#FF6B35" />
-                            ) : (
-                                <View className="flex-row items-center justify-center gap-2">
-                                    <Text className="font-black text-xl">Share</Text>
-                                    <Image
-                                        source={require("../../assets/icons/share.png")}
-                                        style={{ width: 18, height: 18 }}
-                                        tintColor="#FF6B35"
-                                    />
-                                </View>
-                            )}
+
+                            <View className="flex-row items-center justify-center gap-2">
+                                <Text className="font-black text-xl text-text-primary dark:text-dark-text-primary">Share</Text>
+                                <Image
+                                    source={require("../../assets/icons/share.png")}
+                                    style={{ width: 18, height: 18 }}
+                                    tintColor="#FF5A1F"
+                                />
+                            </View>
+
                         </TouchableOpacity>
                     </View>
 

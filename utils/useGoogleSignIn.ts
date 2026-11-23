@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
 import { GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
 import { auth, database } from '../firebase/firebaseConfig';
-import { ref, get, set } from 'firebase/database';
+import { ref, get, set, update } from 'firebase/database';
 
 interface User {
     uid: string;
@@ -14,6 +14,7 @@ interface User {
 interface SignInResult {
     user: User;
     isNewUser: boolean;
+    credential?: any;
 }
 
 interface UserData {
@@ -107,33 +108,48 @@ export const useSimpleGoogleSignIn = () => {
                 return null;
             }
 
-            // Check if user exists in database
-            const userRef = ref(database, `users/${firebaseUser.uid}`);
-            const snapshot = await get(userRef);
+            // Check if user exists in database (fetch isolated field to avoid downloading contacts)
+            const checkRef = ref(database, `users/${firebaseUser.uid}/profile/createdAt`);
+            const snapshot = await get(checkRef);
             const isNewUser = !snapshot.exists();
 
             // Create user profile if new user
             if (isNewUser) {
-                const newUserData: UserData = {
+                const profileData = {
                     fullName: firebaseUser.displayName || '',
                     username: '', // Will be set during registration
                     phoneNumber: '', // Will be set during registration
                     email: firebaseUser.email || '',
                     avatar: 0, // Default avatar
-                    isnewuser: true, // This matches your register.tsx structure
-                    streak: 0,
-                    lastCompletionDate: null,
-                    highestCompletedLevelCompleted: 0,
-                    levelsScores: [],
-                    referrals: 0,
-                    totalPoints: 0,
-                    // Additional Google-specific fields for reference
+                    isnewuser: true, // Kept in profile for login checks
                     photoURL: firebaseUser.photoURL || '',
                     providerId: 'google.com',
                     createdAt: new Date().toISOString(),
                 };
 
-                await set(userRef, newUserData);
+                const statsData = {
+                    streak: 0,
+                    highestCompletedLevelCompleted: 0,
+                    referrals: 0,
+                    totalPoints: 0,
+                };
+
+                const metaData = {
+                    isnewuser: true,
+                };
+
+                // Write to all subnodes atomically
+                const updates = {};
+                for (const [k, v] of Object.entries(profileData)) {
+                    updates[`users/${firebaseUser.uid}/profile/${k}`] = v;
+                }
+                for (const [k, v] of Object.entries(statsData)) {
+                    updates[`users/${firebaseUser.uid}/stats/${k}`] = v;
+                }
+                for (const [k, v] of Object.entries(metaData)) {
+                    updates[`users/${firebaseUser.uid}/meta/${k}`] = v;
+                }
+                await update(ref(database), updates);
             }
 
             setError(null);

@@ -1,19 +1,55 @@
 import {
-    equalTo, get, off, onDisconnect, onValue, orderByChild, push, query,
+    equalTo, get, increment, limitToFirst, off, onDisconnect, onValue, orderByChild, push, query,
     ref, remove, serverTimestamp, set, update
 } from "firebase/database";
 import { auth, database } from "../firebase/firebaseConfig";
+
+// DEV: Auto-dump Firebase stats every 60s.
+// SAFETY: __DEV__ is unreliable in Expo EAS builds — it can be true in builds
+// distributed to real users via "development client". We guard with two extra
+// runtime checks that are always false in production bundles:
+//   1. process.env.NODE_ENV !== 'production'  — set by Metro/Babel for release builds
+//   2. process.env.EXPO_PUBLIC_ENV !== 'production' — set in .env.production
+// Both must be non-production for the interval to start.
+let _devStatsInterval = null;
+const _isDevEnvironment = (
+    typeof __DEV__ !== 'undefined' && __DEV__ === true &&
+    process.env.NODE_ENV !== 'production' &&
+    process.env.EXPO_PUBLIC_ENV !== 'production'
+);
+if (_isDevEnvironment) {
+    _devStatsInterval = setInterval(() => {
+        try {
+            const { fbDumpStats } = require('./firebaseLogger');
+            fbDumpStats();
+        } catch (_e) { /* firebaseLogger may not exist in all builds */ }
+    }, 60000);
+}
+
+// Call this to stop the dev stats poller (e.g., on logout, or in test teardown)
+export const clearDevStatsInterval = () => {
+    if (_devStatsInterval !== null) {
+        clearInterval(_devStatsInterval);
+        _devStatsInterval = null;
+    }
+};
 
 // ==================== FIREBASE REFERENCES ====================
 
 export const getRoomRef = (roomId) => ref(database, `rooms/${roomId}`);
 export const getUserRef = (userId) => ref(database, `users/${userId}`);
+export const getUserStatsRef = (userId) => ref(database, `users/${userId}/stats`);
+export const getUserProfileRef = (userId) => ref(database, `users/${userId}/profile`);
+export const getUserProfileFieldRef = (userId, field) => ref(database, `users/${userId}/profile/${field}`);
+export const getUserProgressRef = (userId) => ref(database, `users/${userId}/progress`);
+export const getUserMetaRef = (userId) => ref(database, `users/${userId}/meta`);
 export const getPlayerRef = (roomId, userId) => ref(database, `rooms/${roomId}/players/${userId}`);
 export const getPresenceRef = (userId) => ref(database, `presence/${userId}`);
-export const getQuizzesRef = () => ref(database, "quizzes");
 export const getRoomsRef = () => ref(database, "rooms");
 export const getUserRoomsRef = (userId, roomId = null) => ref(database, `userRooms/${userId}${roomId ? `/${roomId}` : ''}`);
-export const getMatchmakingRef = (roomId) => ref(database, `matchmaking/${roomId}`);
+export const getRoomQuestionsRef = (roomId) => ref(database, `roomQuestions/${roomId}`);
+export const getUserContactsRef = (userId) => ref(database, `users/${userId}/contacts`);
+export const getLeaderboardEntryRef = (userId) => ref(database, `leaderboard/${userId}`);
 
 // ==================== AUTHENTICATION ====================
 
@@ -51,11 +87,20 @@ export const getCurrentUserId = async () => {
 
 export const getCurrentUser = () => auth.currentUser;
 
+import { trackRead } from './bandwidthTracker';
+
 // ==================== SAFE FIREBASE OPERATIONS ====================
 
-export const safeGet = async (dbRef) => {
+export const safeGet = async (dbRef, screen = "Unknown") => {
     try {
         const snapshot = await get(dbRef);
+        // DEV: Log Firebase read
+        if (__DEV__) {
+            const { fbLog } = require('./firebaseLogger');
+            fbLog(screen, dbRef.toString(), snapshot.val());
+        }
+        // PRODUCTION: Track bandwidth
+        trackRead(screen, dbRef.toString(), snapshot.val());
         return {
             snapshot,
             data: snapshot.val(),
@@ -106,6 +151,11 @@ export const safeRemove = async (dbRef) => {
         await remove(dbRef);
         return { success: true, error: null };
     } catch (error) {
+        // Suppress PERMISSION_DENIED errors — these are expected for non-host players
+        if (error?.message?.includes('PERMISSION_DENIED')) {
+            console.warn("[safeRemove] Permission denied (expected for non-host):", dbRef?.toString?.() || '');
+            return { success: false, error };
+        }
         console.error("Firebase remove error:", error);
         return { success: false, error };
     }
@@ -128,25 +178,103 @@ export const safePush = async (dbRef, data, includeTimestamp = true) => {
 // ==================== USER OPERATIONS ====================
 
 export const getUserData = async (userId) => {
-    const { data, success } = await safeGet(getUserRef(userId));
-    return success ? (data || {}) : {};
+    // L1: In-memory cache from UserListenerService (0 Firebase reads)
+    try {
+        const { default: UserListenerService } = await import('./UserListenerService');
+        const cached = UserListenerService.getInstance().getLastData();
+        if (cached && Object.keys(cached).length > 0 && cached.username) {
+            return cached;
+        }
+    } catch (_) {}
+
+    // L2: Clean up legacy contacts under profile node before fetching to avoid downloading them
+    try {
+        const { remove } = await import("firebase/database");
+        await remove(ref(database, `users/${userId}/profile/contacts`)).catch(() => {});
+    } catch (_) {}
+
+    // Read from split subnodes and merge into flat object.
+    // practiceProgress and completedQuizzes intentionally excluded — both grow unbounded
+    // and are not needed in the hot-path cache that gets re-fetched on every refresh().
+    const [profileResult, statsResult, completedLevelsResult, lastCompletionResult] = await Promise.all([
+        safeGet(getUserProfileRef(userId), "getUserData"),
+        safeGet(getUserStatsRef(userId), "getUserData"),
+        safeGet(ref(database, `users/${userId}/progress/completedLevels`), "getUserData"),
+        safeGet(ref(database, `users/${userId}/progress/lastCompletionDate`), "getUserData"),
+    ]);
+
+    const profileData = profileResult.success ? { ...(profileResult.data || {}) } : {};
+    delete profileData.contacts;
+    delete profileData.practiceProgress;
+
+    return {
+        ...profileData,
+        ...(statsResult.success ? (statsResult.data || {}) : {}),
+        ...(completedLevelsResult.success && completedLevelsResult.data !== null ? { completedLevels: completedLevelsResult.data } : {}),
+        // completedQuizzes excluded — grows unbounded, not needed in hot path
+        ...(lastCompletionResult.success && lastCompletionResult.data !== null ? { lastCompletionDate: lastCompletionResult.data } : {}),
+    };
 };
 
+// Field categorization for user data routing
+const USER_STATS_FIELDS = new Set([
+    "totalPoints", "highScore", "highScoreTime", "streak", "currentLevel",
+    "highestCompletedLevelCompleted", "referrals", "referralsSent", "xp",
+    "lastPlayedDate", "lastPlayedLevel",
+]);
+const USER_PROGRESS_FIELDS = new Set([
+    "completedLevels", "completedQuizzes", "lastCompletionDate", "practiceProgress",
+]);
+const USER_META_FIELDS = new Set(["isnewuser", "lastActivity"]);
+
 export const updateUserData = async (userId, updates) => {
-    return await safeUpdate(getUserRef(userId), updates);
+    // Route each field to the correct subnode
+    const statsUpdates = {};
+    const profileUpdates = {};
+    const progressUpdates = {};
+    const metaUpdates = {};
+
+    for (const [key, value] of Object.entries(updates)) {
+        if (key === "lastActivity") {
+            metaUpdates[key] = value;
+        } else if (USER_STATS_FIELDS.has(key)) {
+            statsUpdates[key] = value;
+        } else if (USER_PROGRESS_FIELDS.has(key)) {
+            progressUpdates[key] = value;
+        } else if (USER_META_FIELDS.has(key)) {
+            metaUpdates[key] = value;
+        } else {
+            profileUpdates[key] = value;
+        }
+    }
+
+    // Always write lastActivity to meta
+    metaUpdates.lastActivity = serverTimestamp();
+
+    const promises = [];
+    if (Object.keys(statsUpdates).length > 0) {
+        promises.push(safeUpdate(getUserStatsRef(userId), statsUpdates, false));
+    }
+    if (Object.keys(profileUpdates).length > 0) {
+        promises.push(safeUpdate(getUserProfileRef(userId), profileUpdates, false));
+    }
+    if (Object.keys(progressUpdates).length > 0) {
+        promises.push(safeUpdate(getUserProgressRef(userId), progressUpdates, false));
+    }
+    promises.push(safeUpdate(getUserMetaRef(userId), metaUpdates, false));
+
+    const results = await Promise.all(promises);
+    return results.every(r => r.success) ? { success: true, error: null } : results.find(r => !r.success);
 };
 
 export const updateUserScore = async (userId, scoreToAdd) => {
     try {
         if (scoreToAdd <= 0) return { success: false };
 
-        const { data: userData } = await safeGet(getUserRef(userId));
-        const currentTotalPoints = userData?.totalPoints || 0;
-        const newTotalPoints = currentTotalPoints + scoreToAdd;
-
-        return await safeUpdate(getUserRef(userId), {
-            totalPoints: newTotalPoints
-        });
+        // Use server-side increment — no read needed, atomic operation
+        return await safeUpdate(getUserStatsRef(userId), {
+            totalPoints: increment(scoreToAdd)
+        }, false);
     } catch (error) {
         console.error("Update user score error:", error);
         return { success: false, error };
@@ -194,10 +322,12 @@ export const deleteRoom = async (roomId) => {
 };
 
 export const getRoomsByStatus = async (status) => {
+    // OPTIMIZED: Limit to 20 rooms max to avoid downloading all waiting rooms at scale
     return await safeGet(query(
         getRoomsRef(),
         orderByChild("status"),
-        equalTo(status)
+        equalTo(status),
+        limitToFirst(20)
     ));
 };
 
@@ -235,8 +365,17 @@ export const updatePlayerConnection = async (roomId, userId, connected) => {
 
 // ==================== QUESTION OPERATIONS ====================
 
-export const getQuizzes = async () => {
-    return await safeGet(getQuizzesRef());
+// getQuizzes() REMOVED — was downloading the entire /quizzes node (9MB).
+// Use QuizCacheService.getQuizzesByLevel(level) for per-level queries.
+
+// ==================== ROOM QUESTIONS OPERATIONS ====================
+
+export const setRoomQuestions = async (roomId, questions) => {
+    return await safeSet(getRoomQuestionsRef(roomId), questions, false);
+};
+
+export const getRoomQuestions = async (roomId) => {
+    return await safeGet(getRoomQuestionsRef(roomId));
 };
 
 // ==================== LISTENER OPERATIONS ====================
@@ -250,6 +389,13 @@ export const listenToRoom = (roomId, callback) => {
     const roomRef = getRoomRef(roomId);
     const handler = (snapshot) => {
         const roomData = snapshot.val();
+        // DEV: Log Firebase listener data
+        if (__DEV__) {
+            const { fbLog } = require('./firebaseLogger');
+            fbLog("RoomListener", `rooms/${roomId}`, roomData);
+        }
+        // PRODUCTION: Track bandwidth
+        trackRead("RoomListener", `rooms/${roomId}`, roomData);
         callback(roomData);
     };
 
@@ -278,15 +424,6 @@ export const batchUpdateRoom = async (roomId, updates) => {
 
 export const removeUserFromAllRooms = async (userId) => {
     try {
-        const { data: userRooms, exists } = await safeGet(getUserRoomsRef(userId));
-
-        if (exists && userRooms) {
-            const removePromises = Object.keys(userRooms).map(roomId =>
-                removePlayer(roomId, userId)
-            );
-            await Promise.allSettled(removePromises);
-        }
-
         await safeRemove(getUserRoomsRef(userId));
         return { success: true };
     } catch (error) {
@@ -299,7 +436,8 @@ export const cleanupRoomComplete = async (roomId, playerIds = []) => {
     try {
         const cleanupPromises = [
             deleteRoom(roomId),
-            safeRemove(getMatchmakingRef(roomId))
+            safeRemove(getMatchmakingRef(roomId)),
+            safeRemove(getRoomQuestionsRef(roomId))
         ];
 
         playerIds.forEach(playerId => {
@@ -337,4 +475,17 @@ export const generateUniqueRoomCode = async () => {
     throw new Error("Failed to generate unique room code");
 };
 
+// ==================== LEADERBOARD OPERATIONS ====================
+
+export const updateLeaderboardEntry = async (userId, data) => {
+    try {
+        await update(ref(database, `leaderboard/${userId}`), data);
+        return { success: true };
+    } catch (error) {
+        console.warn("Leaderboard entry update failed:", error.message);
+        return { success: false };
+    }
+};
+
 export const serverTime = () => serverTimestamp();
+export { increment };

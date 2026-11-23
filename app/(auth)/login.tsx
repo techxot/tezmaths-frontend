@@ -19,6 +19,7 @@ import {
     View,
 } from "react-native";
 import { auth, database } from "../../firebase/firebaseConfig";
+import { useTheme } from "../../contexts/ThemeContext";
 import { ReferralHandler } from "../../utils/referralsHandler";
 import { useSimpleGoogleSignIn } from "../../utils/useGoogleSignIn";
 
@@ -27,6 +28,7 @@ const LEVEL_STORAGE_KEY = "highestLevelReached";
 
 export default function LoginScreen() {
   const router = useRouter();
+  const { isDark } = useTheme();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
@@ -76,7 +78,7 @@ export default function LoginScreen() {
 
   const handleUserRedirect = useCallback(
     async (user, userData) => {
-      if (userData?.isnewuser === true || userData?.isnewuser === undefined) {
+      if (userData?.isnewuser === true) {
         const loginReferralCode = await AsyncStorage.getItem(
           "loginReferralCode"
         );
@@ -97,12 +99,19 @@ export default function LoginScreen() {
         return;
       }
 
-      if (userData.highestCompletedLevelCompleted !== undefined) {
-        await AsyncStorage.setItem(
-          LEVEL_STORAGE_KEY,
-          userData.highestCompletedLevelCompleted.toString()
-        );
-      }
+      // Read stats for highestCompletedLevelCompleted (lives in stats subnode)
+      try {
+        const statsSnap = await get(ref(database, `users/${user.uid}/stats`));
+        if (statsSnap.exists()) {
+          const statsData = statsSnap.val();
+          if (statsData.highestCompletedLevelCompleted !== undefined) {
+            await AsyncStorage.setItem(
+              LEVEL_STORAGE_KEY,
+              statsData.highestCompletedLevelCompleted.toString()
+            );
+          }
+        }
+      } catch (_) {}
 
       await AsyncStorage.setItem("lastLogin", Date.now().toString());
       router.replace("/user/home");
@@ -123,6 +132,29 @@ export default function LoginScreen() {
     }
 
     try {
+      // Clear disposable caches AND stale Firebase auth state to prevent
+      // "login failed" caused by corrupted auth persistence after app kill
+      try {
+        const allKeys = await AsyncStorage.getAllKeys();
+        const disposableKeys = allKeys.filter(k =>
+          // NOTE: quizCache_level_* NOT cleared — managed by QuizCacheService 24hr TTL
+          k.startsWith('battleState_') ||
+          k.startsWith('roomData_') ||
+          k.startsWith('playerData_') ||
+          k.startsWith('subscriptionCache_') ||
+          k.startsWith('subscriptionCacheTime_') ||
+          k.startsWith('userProgress_cache') ||
+          k.startsWith('userProgress_cacheTime') ||
+          k.startsWith('firebase:authUser:') ||
+          k === 'preGeneratedQuestions' ||
+          k === 'cachedQuizzes' ||
+          k === 'quizzesCacheTime'
+        );
+        if (disposableKeys.length > 0) {
+          await AsyncStorage.multiRemove(disposableKeys);
+        }
+      } catch (_) { }
+
       const userCredential = await signInWithEmailAndPassword(
         auth,
         email,
@@ -138,15 +170,46 @@ export default function LoginScreen() {
         return;
       }
 
-      const userRef = ref(database, `users/${user.uid}`);
-      const snapshot = await get(userRef);
+      // Read isolated profile fields — avoids downloading contacts/practiceProgress
+      const [uSnap, fSnap, pSnap, eSnap, isnewSnap] = await Promise.all([
+        get(ref(database, `users/${user.uid}/profile/username`)),
+        get(ref(database, `users/${user.uid}/profile/fullName`)),
+        get(ref(database, `users/${user.uid}/profile/phoneNumber`)),
+        get(ref(database, `users/${user.uid}/profile/email`)),
+        get(ref(database, `users/${user.uid}/profile/isnewuser`)),
+      ]);
 
-      if (!snapshot.exists()) {
-        router.push({ pathname: "/register", params: { email } });
+      const profileExists = uSnap.exists() || fSnap.exists() || pSnap.exists();
+      if (!profileExists) {
+        // Also check if meta subnode exists (user might exist with different structure)
+        const metaSnap = await get(ref(database, `users/${user.uid}/meta`));
+        if (!metaSnap.exists()) {
+          router.push({ pathname: "/register", params: { email } });
+          return;
+        }
+        // User exists but profile subnode missing — treat as returning incomplete user
+        router.push({
+          pathname: "/register",
+          params: { email: user.email, userId: user.uid, isReturningUser: "true" },
+        });
         return;
       }
 
-      const userData = snapshot.val();
+      let isnewuser: any = isnewSnap.exists() ? isnewSnap.val() : undefined;
+      // Also read meta to check isnewuser (it lives in meta/ after node split)
+      if (isnewuser === undefined) {
+        const metaSnap = await get(ref(database, `users/${user.uid}/meta`));
+        if (metaSnap.exists() && metaSnap.val().isnewuser === true) {
+          isnewuser = true;
+        }
+      }
+      const userData = {
+        username: uSnap.val(),
+        fullName: fSnap.val(),
+        phoneNumber: pSnap.val(),
+        email: eSnap.val() || user.email,
+        isnewuser,
+      };
       await handleUserRedirect(user, userData);
     } catch (error) {
       let errorMsg = "Login failed. Please check your credentials.";
@@ -218,33 +281,41 @@ export default function LoginScreen() {
       }
 
       const { user, isNewUser } = result;
-      const userRef = ref(database, `users/${user.uid}`);
-      const snapshot = await get(userRef);
+      // Read isolated profile fields — avoids downloading contacts/practiceProgress
+      const [uSnap, fSnap, pSnap, eSnap, isnewSnap] = await Promise.all([
+        get(ref(database, `users/${user.uid}/profile/username`)),
+        get(ref(database, `users/${user.uid}/profile/fullName`)),
+        get(ref(database, `users/${user.uid}/profile/phoneNumber`)),
+        get(ref(database, `users/${user.uid}/profile/email`)),
+        get(ref(database, `users/${user.uid}/profile/isnewuser`)),
+      ]);
+      const gProfileExists = uSnap.exists() || fSnap.exists() || pSnap.exists() || eSnap.exists();
 
-      if (snapshot.exists()) {
-        const userData = snapshot.val();
-
-        // Check if registration is complete
-        const isRegistrationComplete = !!(
-          userData.username &&
-          userData.fullName &&
-          userData.phoneNumber &&
-          userData.isnewuser === false
-        );
+      if (gProfileExists) {
+        const gUsername = uSnap.val();
+        const gFullName = fSnap.val();
+        const gPhone = pSnap.val();
+        const gEmail = eSnap.val() || user.email;
+        // Also check meta/ for isnewuser flag (lives there after node split)
+        let isnewuser: any = isnewSnap.exists() ? isnewSnap.val() : undefined;
+        if (isnewuser === undefined) {
+          const metaSnap = await get(ref(database, `users/${user.uid}/meta`));
+          if (metaSnap.exists()) isnewuser = metaSnap.val().isnewuser;
+        }
+        const isRegistrationComplete = !!(gUsername && gFullName && gPhone && isnewuser !== true);
 
         if (isRegistrationComplete) {
           // Registration complete - go to home
           await AsyncStorage.setItem("lastLogin", Date.now().toString());
-          await handleUserRedirect(user, userData);
+          await handleUserRedirect(user, { username: gUsername, fullName: gFullName, phoneNumber: gPhone, email: gEmail, isnewuser });
         } else {
           // Registration incomplete - complete it
-
           router.replace({
             pathname: "/register",
             params: {
-              email: userData.email || user.email,
+              email: gEmail,
               isGoogleUser: "true",
-              displayName: userData.fullName || user.displayName,
+              displayName: gFullName || user.displayName,
               userId: user.uid,
               isReturningUser: "true",
             },
@@ -263,7 +334,8 @@ export default function LoginScreen() {
           // username and phoneNumber will be completed in registration
         };
 
-        await set(userRef, partialUserData);
+        await set(ref(database, `users/${user.uid}/profile`), partialUserData);
+        await set(ref(database, `users/${user.uid}/meta`), { isnewuser: true });
 
         router.replace({
           pathname: "/register",
@@ -285,7 +357,7 @@ export default function LoginScreen() {
   const navigateToSignup = useCallback(() => router.push("/signup"), [router]);
 
   return (
-    <SafeAreaView className="flex-1 bg-white">
+    <SafeAreaView className="flex-1 bg-white dark:bg-dark-bg">
       <ScrollView
         contentContainerStyle={{
           flexGrow: 1,
@@ -296,19 +368,19 @@ export default function LoginScreen() {
         }}
         keyboardShouldPersistTaps="handled"
       >
-        <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
-        <Text className="text-4xl text-black font-black text-center mb-10 font-['Poppins-Bold']">
+        <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={isDark ? "#1A1A2E" : "#ffffff"} />
+        <Text className="text-4xl text-black dark:text-gray-50 font-black text-center mb-10 font-['Poppins-Bold']">
           Login to Your Account
         </Text>
 
         <TextInput
-          className={`bg-gray-100 text-black py-4 px-5 rounded-xl mb-4 w-full text-base ${
+          className={`bg-gray-100 dark:bg-gray-800 text-black dark:text-gray-50 py-4 px-5 rounded-xl mb-4 w-full text-base dark:border-dark-border ${
             focusField === "email" ? "border-2 border-primary" : ""
           }`}
           onFocus={() => setFocusField("email")}
           onBlur={() => setFocusField(null)}
           placeholder="Email"
-          placeholderTextColor="#6B7280"
+          placeholderTextColor={isDark ? "#9CA3AF" : "#6B7280"}
           onChangeText={setEmail}
           value={email}
           keyboardType="email-address"
@@ -317,13 +389,13 @@ export default function LoginScreen() {
         />
 
         <TextInput
-          className={`bg-gray-100 text-black py-4 px-5 rounded-xl mb-4 w-full text-base ${
+          className={`bg-gray-100 dark:bg-gray-800 text-black dark:text-gray-50 py-4 px-5 rounded-xl mb-4 w-full text-base dark:border-dark-border ${
             focusField === "password" ? "border-2 border-primary" : ""
           }`}
           onFocus={() => setFocusField("password")}
           onBlur={() => setFocusField(null)}
           placeholder="Password"
-          placeholderTextColor="#6B7280"
+          placeholderTextColor={isDark ? "#9CA3AF" : "#6B7280"}
           onChangeText={setPassword}
           value={password}
           secureTextEntry
@@ -353,7 +425,7 @@ export default function LoginScreen() {
         >
           <Text
             className={`text-base text-center ${
-              isResettingPassword ? "text-purple-400" : "text-custom-purple"
+              isResettingPassword ? "text-text-muted dark:text-dark-text-muted" : "text-primary"
             }`}
           >
             {isResettingPassword
@@ -363,7 +435,7 @@ export default function LoginScreen() {
         </TouchableOpacity>
 
         <View className="flex-row mb-5 items-center">
-          <Text className="text-black text-base font-bold">
+          <Text className="text-black dark:text-gray-50 text-base font-bold">
             Don't have an account?
           </Text>
           <TouchableOpacity onPress={navigateToSignup}>
@@ -371,12 +443,12 @@ export default function LoginScreen() {
           </TouchableOpacity>
         </View>
 
-        <Text className="text-black text-sm font-black mb-4 text-center">
+        <Text className="text-black dark:text-gray-300 text-sm font-black mb-4 text-center">
           OR
         </Text>
 
         <TouchableOpacity
-          className="bg-white border border-black py-2 px-8 rounded-full"
+          className="bg-white dark:bg-dark-surface border border-black dark:border-dark-border py-2 px-8 rounded-full"
           style={{ opacity: !isReady || isLoading ? 0.5 : 1 }}
           onPress={handleGoogleSignIn}
           disabled={!isReady || isLoading}
@@ -386,7 +458,7 @@ export default function LoginScreen() {
               source={require("../../assets/icons/google.png")}
               style={{ width: 18, height: 18 }}
             />
-            <Text className="text-black text-lg font-bold">
+            <Text className="text-black dark:text-gray-50 text-lg font-bold">
               {isLoading ? "Signing in..." : "Sign in with Google"}
             </Text>
           </View>

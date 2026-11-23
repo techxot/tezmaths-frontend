@@ -1,4 +1,6 @@
+import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
+import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { get, ref } from "firebase/database";
@@ -7,7 +9,6 @@ import {
   Alert,
   BackHandler,
   Image,
-  ImageBackground,
   SafeAreaView,
   ScrollView,
   Text,
@@ -16,13 +17,19 @@ import {
 } from "react-native";
 import SoundManager from "../../components/soundManager";
 import { auth, database } from "../../firebase/firebaseConfig";
-import { DataManager } from "../../utils/DataManager";
+import { useTheme } from "../../contexts/ThemeContext";
+import { useGuestMode } from "../../utils/GuestModeContext";
+import RegistrationPromptModal from "../../components/RegistrationPromptModal";
+import UserListenerService from "../../utils/UserListenerService";
 
 const LEVELS_CACHE_KEY = "availableQuizLevels";
 const LEVELS_CACHE_TTL = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 export default function LevelSelect() {
   const router = useRouter();
+  const { isDark } = useTheme(); // Ensure ThemeContext is active for dark: class support
+  const { isGuest, showRegistrationPrompt } = useGuestMode();
+  const [guestPromptVisible, setGuestPromptVisible] = useState(false);
 
   // State variables
   const [currentLevel, setCurrentLevel] = useState(1);
@@ -45,10 +52,10 @@ export default function LevelSelect() {
             style={{ width: 40, height: 40 }}
             tintColor="#FF6B35"
           />
-          <Text className="text-xl font-bold text-black mt-2">
+          <Text className="text-xl font-bold text-black dark:text-gray-50 mt-2">
             Opening Levels...
           </Text>
-          <Text className="text-sm text-gray-600 mt-1">
+          <Text className="text-sm text-gray-600 dark:text-gray-300 mt-1">
             Preparing your math adventure
           </Text>
         </View>
@@ -56,54 +63,9 @@ export default function LevelSelect() {
     );
   };
 
-  const QUIZ_TIME_LIMIT_LOCAL = 15; // mirrors QUIZ_TIME_LIMIT in quiz-screen
-
-  const buildPoolsFromRawQuizzes = (rawQuizzes: Record<string, any>) => {
-    const levelsSet = new Set<number>();
-    const levelPools: Record<number, { pool: any[]; maxDisplay: number }> = {};
-
-    Object.entries(rawQuizzes).forEach(([key, quiz]: [string, any]) => {
-      if (!quiz?.level) return;
-      const lvl = Number(quiz.level);
-      levelsSet.add(lvl);
-
-      if (Array.isArray(quiz.questions)) {
-        if (!levelPools[lvl]) levelPools[lvl] = { pool: [], maxDisplay: 5 };
-        if (quiz.maxDisplayQuestions) {
-          levelPools[lvl].maxDisplay = Math.max(1, parseInt(quiz.maxDisplayQuestions));
-        }
-        quiz.questions.forEach((q: any, idx: number) => {
-          levelPools[lvl].pool.push({
-            id: q.id || `${key}-${idx}`,
-            questionText: q.questionText,
-            correctAnswer: q.correctAnswer?.toString() ?? "",
-            explanation: q.explanation || "",
-            point: lvl,
-            timeLimit: QUIZ_TIME_LIMIT_LOCAL,
-          });
-        });
-      }
-    });
-
-    return { levelsSet, levelPools };
-  };
-
-  const warmAllPools = (levelPools: Record<number, { pool: any[]; maxDisplay: number }>) => {
-    Object.entries(levelPools).forEach(([lvlStr, { pool, maxDisplay }]) => {
-      const lvl = Number(lvlStr);
-      if (pool.length === 0) return;
-      DataManager.setQuizQuestions(lvl, pool);
-      DataManager.setQuizMaxDisplay(lvl, maxDisplay);
-      // Fire-and-forget writes — don't block the UI
-      const poolKey = `quiz-pool-${lvl}`;
-      AsyncStorage.setItem(poolKey, JSON.stringify({ pool, maxDisplay })).catch(() => { });
-      AsyncStorage.setItem(`${poolKey}-time`, Date.now().toString()).catch(() => { });
-    });
-  };
-
   const loadAvailableLevels = useCallback(async () => {
     try {
-      // L1: AsyncStorage levels cache — instant on every revisit after first load
+      // L1: AsyncStorage levels cache (7-day TTL) — instant on every revisit
       const cached = await AsyncStorage.getItem(LEVELS_CACHE_KEY);
       const cachedTime = await AsyncStorage.getItem(`${LEVELS_CACHE_KEY}-time`);
       const age = cachedTime ? Date.now() - parseInt(cachedTime, 10) : Infinity;
@@ -111,61 +73,25 @@ export default function LevelSelect() {
       if (cached && age < LEVELS_CACHE_TTL) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          // Opportunistically warm pools from cachedQuizzes if DataManager is cold
-          const firstLevel = parsed[0];
-          if (!DataManager.getQuizQuestions(firstLevel)) {
-            AsyncStorage.getItem("cachedQuizzes").then((raw) => {
-              if (!raw) return;
-              try {
-                const { levelPools } = buildPoolsFromRawQuizzes(JSON.parse(raw));
-                warmAllPools(levelPools);
-              } catch (_) { }
-            }).catch(() => { });
-          }
           return parsed as number[];
         }
+        // Empty cache — fall through to API to refresh
       }
 
-      // L1.5: home.tsx already fetched quizzes — reuse its cache, no Firebase needed.
-      try {
-        const cachedAllRaw = await AsyncStorage.getItem("cachedQuizzes");
-        if (cachedAllRaw) {
-          const allQuizzes = JSON.parse(cachedAllRaw);
-          const { levelsSet, levelPools } = buildPoolsFromRawQuizzes(allQuizzes);
+      // L2: REST API (server-cached, zero Firebase bandwidth)
+      // Questions are loaded on-demand by quiz-screen via QuizCacheService
+      const { contentApi } = await import("../../utils/contentApi");
+      const levelsData = await contentApi.getQuizLevels();
+      if (!levelsData) return [];
 
-          warmAllPools(levelPools);
+      const allLevels = Object.keys(levelsData)
+        .map(Number)
+        .filter((n) => !isNaN(n))
+        .sort((a, b) => a - b);
 
-          const allLevels = Array.from(levelsSet).sort((a, b) => a - b);
-          if (allLevels.length > 0) {
-            const continuousLevels: number[] = [];
-            let expected = 1;
-            for (const level of allLevels) {
-              if (level === expected) { continuousLevels.push(level); expected++; }
-              else if (level > expected) break;
-            }
-            if (continuousLevels.length > 0) {
-              AsyncStorage.setItem(LEVELS_CACHE_KEY, JSON.stringify(continuousLevels)).catch(() => { });
-              AsyncStorage.setItem(`${LEVELS_CACHE_KEY}-time`, Date.now().toString()).catch(() => { });
-              return continuousLevels;
-            }
-          }
-        }
-      } catch (_) { }
-
-      // L2: Firebase — only hits if both caches are cold/expired
-      const snapshot = await get(ref(database, "quizzes"));
-      if (!snapshot.exists()) return [];
-
-      const rawQuizzes: Record<string, any> = {};
-      snapshot.forEach((child) => { rawQuizzes[child.key!] = child.val(); });
-
-      const { levelsSet, levelPools } = buildPoolsFromRawQuizzes(rawQuizzes);
-
-      warmAllPools(levelPools);
-
-      const allLevels = Array.from(levelsSet).sort((a, b) => a - b);
       if (allLevels.length === 0) return [];
 
+      // Ensure levels are continuous starting from 1
       const continuousLevels: number[] = [];
       let expected = 1;
       for (const level of allLevels) {
@@ -187,6 +113,61 @@ export default function LevelSelect() {
   const loadUserData = useCallback(async () => {
     const userId = auth.currentUser?.uid;
     if (!userId) {
+      // No user yet — but still load available levels for guest users
+      // Levels are fetched from API which works with anonymous tokens
+      try {
+        const levels = await loadAvailableLevels();
+        setAvailableLevels(levels);
+
+        // Even without a uid, try to restore guest progress from AsyncStorage.
+        // This handles the case where auth.currentUser is momentarily null during
+        // screen transitions while the anonymous session is still valid on-device.
+        const [guestLevelRaw, guestCompletedRaw] = await Promise.all([
+          AsyncStorage.getItem('guestCurrentLevel'),
+          AsyncStorage.getItem('guestCompletedLevels'),
+        ]);
+
+        console.log('[GUEST-PROGRESS] early-return path — uid=null, guestCurrentLevel:', guestLevelRaw, 'guestCompletedLevels:', guestCompletedRaw);
+        let guestCurrentLevel = levels.length > 0 ? levels[0] : 1;
+        let guestCompletedLevels: number[] = [];
+
+        if (guestCompletedRaw) {
+          try {
+            const raw: Record<string, boolean> = JSON.parse(guestCompletedRaw);
+            Object.entries(raw).forEach(([level, isCompleted]) => {
+              if (isCompleted === true) {
+                const levelNum = parseInt(level, 10);
+                if (levels.includes(levelNum)) {
+                  guestCompletedLevels.push(levelNum);
+                }
+              }
+            });
+          } catch {
+            // malformed JSON — treat as no completed levels
+          }
+        }
+
+        if (guestLevelRaw) {
+          const parsed = parseInt(guestLevelRaw, 10);
+          if (!isNaN(parsed) && levels.includes(parsed)) {
+            guestCurrentLevel = parsed;
+          }
+        }
+
+        if (guestCompletedLevels.length > 0 || guestLevelRaw) {
+          // Guest has prior progress — restore it, capped at the guest level limit
+          const GUEST_LEVEL_LIMIT = 2;
+          if (guestCurrentLevel > GUEST_LEVEL_LIMIT) {
+            guestCurrentLevel = GUEST_LEVEL_LIMIT;
+          }
+          setCompletedLevels(guestCompletedLevels);
+          setCurrentLevel(guestCurrentLevel);
+        } else if (levels.length > 0) {
+          setCurrentLevel(levels[0]);
+        }
+      } catch {
+        // ignore
+      }
       setIsLoading(false);
       return;
     }
@@ -204,20 +185,83 @@ export default function LevelSelect() {
       }
 
       const cachedUserRaw = await AsyncStorage.getItem("userData");
-      const userData = cachedUserRaw ? JSON.parse(cachedUserRaw) : null;
+      let userData = cachedUserRaw ? JSON.parse(cachedUserRaw) : null;
+      if (!userData || !userData.completedLevels) {
+        const listenerData = UserListenerService.getInstance().getLastData();
+        if (listenerData && Object.keys(listenerData).length > 0) {
+          userData = { ...userData, ...listenerData };
+        }
+      }
+
+      // For anonymous/guest users, always prefer guest-specific progress keys
+      // over userData (which may exist from quiz-screen caching highScore etc.)
+      // userData.currentLevel is unreliable for guests — only guest keys are authoritative.
+      if (auth.currentUser?.isAnonymous) {
+        const [guestLevelRaw, guestCompletedRaw] = await Promise.all([
+          AsyncStorage.getItem('guestCurrentLevel'),
+          AsyncStorage.getItem('guestCompletedLevels'),
+        ]);
+        console.log('[GUEST-PROGRESS] anonymous user override — guestCurrentLevel:', guestLevelRaw, 'guestCompletedLevels:', guestCompletedRaw);
+        let guestCurrentLevel = levels.length > 0 ? levels[0] : 1;
+        let guestCompletedLevels: number[] = [];
+
+        if (guestCompletedRaw) {
+          try {
+            const raw: Record<string, boolean> = JSON.parse(guestCompletedRaw);
+            Object.entries(raw).forEach(([level, isCompleted]) => {
+              if (isCompleted === true) {
+                const levelNum = parseInt(level, 10);
+                if (levels.includes(levelNum)) {
+                  guestCompletedLevels.push(levelNum);
+                }
+              }
+            });
+          } catch {
+            // malformed JSON — treat as no completed levels
+          }
+        }
+
+        if (guestLevelRaw) {
+          const parsed = parseInt(guestLevelRaw, 10);
+          if (!isNaN(parsed) && levels.includes(parsed)) {
+            guestCurrentLevel = parsed;
+          }
+        }
+
+        // Cap guest currentLevel at the guest limit (level 2).
+        // When a guest completes level 2, quiz-screen writes guestCurrentLevel="3"
+        // but guests cannot play beyond level 2 — clamp it so "Continue" doesn't
+        // show level 3.
+        const GUEST_LEVEL_LIMIT = 2;
+        if (guestCurrentLevel > GUEST_LEVEL_LIMIT) {
+          guestCurrentLevel = GUEST_LEVEL_LIMIT;
+        }
+
+        setCompletedLevels(guestCompletedLevels);
+        setCurrentLevel(guestCurrentLevel);
+        setIsLoading(false);
+        return;
+      }
 
       if (userData) {
         let completedLevelsArray: number[] = [];
         if (userData.completedLevels) {
           const raw = userData.completedLevels;
           if (Array.isArray(raw)) {
-            // appData cache stores completedLevels as number[]
-            completedLevelsArray = raw.filter((l: number) => levels.includes(l));
-          } else if (typeof raw === "object") {
+            // Can be number[] (from appData cache: [1, 2, 3])
+            // OR boolean[] (from Firebase RTDB index-based: [null, true, true, ...])
+            raw.forEach((val, idx) => {
+              if (typeof val === "number" && levels.includes(val)) {
+                completedLevelsArray.push(val);
+              } else if (val === true && levels.includes(idx)) {
+                completedLevelsArray.push(idx);
+              }
+            });
+          } else if (typeof raw === "object" && raw !== null) {
             // Firebase stores completedLevels as { "3": true, "5": true }
             Object.entries(raw).forEach(([level, isCompleted]) => {
               if (isCompleted === true) {
-                const levelNum = parseInt(level);
+                const levelNum = parseInt(level, 10);
                 if (levels.includes(levelNum)) {
                   completedLevelsArray.push(levelNum);
                 }
@@ -227,9 +271,12 @@ export default function LevelSelect() {
         }
         setCompletedLevels(completedLevelsArray);
 
+        const maxAvailableLevel = levels.length > 0 ? levels[levels.length - 1] : 1;
         let userCurrentLevel = userData.currentLevel || 1;
 
-        if (!levels.includes(userCurrentLevel)) {
+        if (userCurrentLevel > maxAvailableLevel) {
+          userCurrentLevel = maxAvailableLevel;
+        } else if (!levels.includes(userCurrentLevel)) {
           userCurrentLevel = levels[0];
         }
 
@@ -244,14 +291,55 @@ export default function LevelSelect() {
           }
 
           if (!foundNext) {
-            userCurrentLevel = levels[levels.length - 1];
+            // All levels are completed! Stay on the highest level so all levels remain unlocked
+            userCurrentLevel = maxAvailableLevel;
           }
         }
 
         setCurrentLevel(userCurrentLevel);
       } else {
-        if (levels.length > 0) {
-          setCurrentLevel(levels[0]);
+        // userData is null — this is always the case for anonymous/guest users.
+        // Check whether a previous guest session wrote progress keys.
+        if (auth.currentUser?.isAnonymous) {
+          const [guestLevelRaw, guestCompletedRaw] = await Promise.all([
+            AsyncStorage.getItem('guestCurrentLevel'),
+            AsyncStorage.getItem('guestCompletedLevels'),
+          ]);
+
+          let guestCurrentLevel = levels.length > 0 ? levels[0] : 1;
+          let guestCompletedLevels: number[] = [];
+
+          if (guestCompletedRaw) {
+            try {
+              const raw: Record<string, boolean> = JSON.parse(guestCompletedRaw);
+              // Same parsing logic as the userData.completedLevels object branch above
+              Object.entries(raw).forEach(([level, isCompleted]) => {
+                if (isCompleted === true) {
+                  const levelNum = parseInt(level, 10);
+                  if (levels.includes(levelNum)) {
+                    guestCompletedLevels.push(levelNum);
+                  }
+                }
+              });
+            } catch {
+              // malformed JSON — treat as no completed levels
+            }
+          }
+
+          if (guestLevelRaw) {
+            const parsed = parseInt(guestLevelRaw, 10);
+            if (!isNaN(parsed) && levels.includes(parsed)) {
+              guestCurrentLevel = parsed;
+            }
+          }
+
+          setCompletedLevels(guestCompletedLevels);
+          setCurrentLevel(guestCurrentLevel);
+        } else {
+          // Non-guest, no userData cache yet — default to first level
+          if (levels.length > 0) {
+            setCurrentLevel(levels[0]);
+          }
         }
       }
 
@@ -402,25 +490,28 @@ export default function LevelSelect() {
   // Show loading screen while fetching data
   if (isLoading) {
     return (
-      <SafeAreaView className="flex-1 bg-white">
-        <View className="flex-1 bg-white">
-          <ImageBackground
-            source={require("../../assets/gradient.jpg")}
-            style={{ overflow: "hidden", marginTop: 20 }}
+      <SafeAreaView className="flex-1 bg-background dark:bg-dark-bg">
+        <View className="flex-1 bg-background dark:bg-dark-bg">
+          <LinearGradient
+            colors={isDark ? ["#F0441F", "#FF6A00"] : ["#FF4B1F", "#FF7A00"]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={{ marginHorizontal: 4, marginTop: 12, borderRadius: 17, overflow: "hidden" }}
+            className="h-[72px]"
           >
-            <View className="px-4 py-4">
-              <View className="flex-row justify-center items-center gap-2">
+            <View className="flex-1 flex-row items-center justify-center px-5">
+              <View className="w-[42px] h-[42px] rounded-full bg-white/15 border border-white/30 items-center justify-center mr-3">
                 <Image
                   source={require("../../assets/icons/quiz.png")}
-                  style={{ width: 24, height: 24 }}
-                  tintColor="#FF6B35"
+                  style={{ width: 20, height: 20 }}
+                  tintColor="#FFFFFF"
                 />
-                <Text className="text-white text-3xl font-black">
-                  Daily Speed Challenge
-                </Text>
               </View>
+              <Text className="text-white text-[22px] font-black tracking-tight">
+                Daily Speed Challenge
+              </Text>
             </View>
-          </ImageBackground>
+          </LinearGradient>
 
           <View className="flex-1 justify-center">
             <AnimatedProgressBar />
@@ -431,26 +522,29 @@ export default function LevelSelect() {
   }
 
   return (
-    <SafeAreaView className="flex-1 bg-white">
-      <View className="flex-1 bg-white">
-        <ImageBackground
-          source={require("../../assets/gradient.jpg")}
-          style={{ overflow: "hidden", marginTop: 20 }}
+    <SafeAreaView className="flex-1 bg-background dark:bg-dark-bg">
+      <View className="flex-1 bg-background dark:bg-dark-bg">
+        <LinearGradient
+          colors={isDark ? ["#F0441F", "#FF6A00"] : ["#FF4B1F", "#FF7A00"]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
+          style={{ marginHorizontal: 4, marginTop: 12, borderRadius: 17, overflow: "hidden" }}
+          className="h-[72px]"
         >
-          <View className="px-4 py-4">
-            <View className="flex-row justify-center items-center gap-2">
+          <View className="flex-1 flex-row items-center justify-center px-5">
+            <View className="w-[42px] h-[42px] rounded-full bg-white/15 border border-white/30 items-center justify-center mr-3">
               <Image
                 source={require("../../assets/icons/quiz.png")}
-                style={{ width: 24, height: 24 }}
-                tintColor="#FF6B35"
+                style={{ width: 20, height: 20 }}
+                tintColor="#FFFFFF"
               />
-              <Text className="text-white text-3xl font-black">Daily Speed Challenge</Text>
             </View>
+            <Text className="text-white text-[22px] font-black tracking-tight">Daily Speed Challenge</Text>
           </View>
-        </ImageBackground>
+        </LinearGradient>
         <ScrollView className="flex-1" showsVerticalScrollIndicator={false}>
           <View className="relative py-12">
-            <View className="absolute w-2 left-1/2 top-12 -translate-x-0.5 bg-black h-full"></View>
+            <View className="absolute w-2 left-1/2 top-12 -translate-x-0.5 bg-black dark:bg-gray-600 h-full"></View>
 
             {/* Continue Button */}
             <View className="px-6 mb-8">
@@ -460,15 +554,17 @@ export default function LevelSelect() {
                 disabled={navigationInProgressRef.current || isLoading}
               >
                 <Text className="text-white text-lg font-bold text-center">
-                  Continue Level {currentLevel}
+                  {completedLevels.length >= availableLevels.length && availableLevels.length > 0
+                    ? `Play Level ${currentLevel}`
+                    : `Continue Level ${currentLevel}`}
                 </Text>
               </TouchableOpacity>
             </View>
 
             {/* Select Level Section */}
             <View className="items-center mb-8">
-              <View className="border-4 border-black rounded-full w-40 h-40 justify-center items-center bg-white">
-                <Text className="text-white bg-black rounded-xl px-4 py-2 text-lg font-bold text-center">
+              <View className="border-4 border-black dark:border-dark-border rounded-full w-40 h-40 justify-center items-center bg-white dark:bg-dark-surface">
+                <Text className="text-white bg-black dark:bg-gray-700 rounded-xl px-4 py-2 text-lg font-bold text-center">
                   Select Level
                 </Text>
               </View>
@@ -479,34 +575,48 @@ export default function LevelSelect() {
               {availableLevels.map((level) => {
                 const isCompleted = completedLevels.includes(level);
                 const isCurrent = level === currentLevel;
-                const isUnlocked = level <= currentLevel;
+                const isAllCompleted = availableLevels.length > 0 && availableLevels.every((l) => completedLevels.includes(l));
+                const isUnlocked = isCompleted || isAllCompleted || level <= currentLevel;
+                // Guests can only access the first 2 levels
+                const isLockedForGuest = isGuest && level > 2;
 
                 return (
                   <View key={level} className="items-center mb-4">
                     <TouchableOpacity
-                      className={`w-16 h-16 rounded-full justify-center items-center border-2 border-white shadow-lg ${isCompleted
-                        ? "bg-green-500"
-                        : isCurrent
-                          ? "bg-primary"
+                      className={`w-16 h-16 rounded-full justify-center items-center border-2 border-white shadow-lg ${
+                        isLockedForGuest
+                          ? "bg-gray-400 dark:bg-gray-700"
                           : isUnlocked
                             ? "bg-primary"
-                            : "bg-gray-300"
-                        }`}
-                      onPress={() => isUnlocked && handleLevelSelect(level)}
+                            : "bg-gray-300 dark:bg-gray-600"
+                      }`}
+                      onPress={() => {
+                        if (isLockedForGuest) {
+                          showRegistrationPrompt("Register to unlock all 64 levels");
+                          setGuestPromptVisible(true);
+                          return;
+                        }
+                        isUnlocked && handleLevelSelect(level);
+                      }}
                       disabled={
-                        !isUnlocked ||
+                        (!isUnlocked && !isLockedForGuest) ||
                         navigationInProgressRef.current ||
                         isLoading
                       }
                     >
-                      <Text
-                        className={`text-2xl font-bold ${isUnlocked || isCompleted || isCurrent
-                          ? "text-white"
-                          : "text-gray-500"
+                      {isLockedForGuest ? (
+                        <Ionicons name="lock-closed" size={22} color="#ffffff" />
+                      ) : (
+                        <Text
+                          className={`text-2xl font-bold ${
+                            isUnlocked || isCompleted || isCurrent
+                              ? "text-white"
+                              : "text-gray-500 dark:text-gray-400"
                           }`}
-                      >
-                        {level}
-                      </Text>
+                        >
+                          {level}
+                        </Text>
+                      )}
                     </TouchableOpacity>
                   </View>
                 );
@@ -515,6 +625,16 @@ export default function LevelSelect() {
           </View>
         </ScrollView>
       </View>
+
+      <RegistrationPromptModal
+        visible={guestPromptVisible}
+        onClose={() => setGuestPromptVisible(false)}
+        onRegister={() => {
+          setGuestPromptVisible(false);
+          router.push("/signup");
+        }}
+        reason="Register to unlock all 64 levels"
+      />
     </SafeAreaView>
   );
 }

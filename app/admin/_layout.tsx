@@ -16,6 +16,9 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { auth } from "../../firebase/firebaseConfig";
+import { useTheme } from "../../contexts/ThemeContext";
+import ThemeToggle from "../../components/ThemeToggle";
+import UserListenerService from "../../utils/UserListenerService";
 
 const ACTIVE_COLOR = "#F97316";
 
@@ -36,12 +39,14 @@ const ADMIN_TAB_ROUTES = [
 export default function AdminTabsLayout() {
   const router = useRouter();
   const segments = useSegments();
+  const { isDark } = useTheme();
   const tabHistory = useRef<string[]>(["dashboard"]);
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
   const [authChecked, setAuthChecked] = useState(false);
+  const adminVerifiedUid = useRef<string | null>(null);
 
   useEffect(() => {
     const currentRoute = segments[segments.length - 1];
@@ -98,13 +103,18 @@ export default function AdminTabsLayout() {
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      setCurrentUser(user);
-
       if (user) {
-        await checkAdminStatus(user);
+        setCurrentUser(user);
+        // Only check admin status on first load or if user changed
+        if (adminVerifiedUid.current !== user.uid) {
+          await checkAdminStatus(user);
+          adminVerifiedUid.current = user.uid;
+        }
       } else {
+        setCurrentUser(null);
         setIsAdmin(false);
         setLoading(false);
+        adminVerifiedUid.current = null;
         router.replace("/login");
       }
 
@@ -147,6 +157,7 @@ export default function AdminTabsLayout() {
 
   const handleLogout = async () => {
     try {
+      UserListenerService.getInstance().stop();
       await signOut(auth);
       router.replace("/login");
     } catch (error) {
@@ -163,7 +174,7 @@ export default function AdminTabsLayout() {
 
   if (loading && !authChecked) {
     return (
-      <SafeAreaView style={styles.stateContainer}>
+      <SafeAreaView style={[styles.stateContainer, isDark && styles.stateContainerDark]}>
         <View style={styles.centerBox}>
           <ActivityIndicator size="large" color={ACTIVE_COLOR} />
         </View>
@@ -173,11 +184,11 @@ export default function AdminTabsLayout() {
 
   if (loading && currentUser) {
     return (
-      <SafeAreaView style={styles.stateContainer}>
+      <SafeAreaView style={[styles.stateContainer, isDark && styles.stateContainerDark]}>
         <View style={styles.centerBox}>
           <ActivityIndicator size="large" color={ACTIVE_COLOR} />
-          <Text style={styles.infoText}>Verifying admin access...</Text>
-          <Text style={styles.subInfoText}>Logged in as: {currentUser.email}</Text>
+          <Text style={[styles.infoText, isDark && styles.infoTextDark]}>Verifying admin access...</Text>
+          <Text style={[styles.subInfoText, isDark && styles.subInfoTextDark]}>Logged in as: {currentUser.email}</Text>
         </View>
       </SafeAreaView>
     );
@@ -185,10 +196,10 @@ export default function AdminTabsLayout() {
 
   if (!currentUser) {
     return (
-      <SafeAreaView style={styles.stateContainer}>
+      <SafeAreaView style={[styles.stateContainer, isDark && styles.stateContainerDark]}>
         <View style={styles.centerBoxPad}>
           <Text style={styles.errorTitle}>Authentication Required</Text>
-          <Text style={styles.infoTextCenter}>
+          <Text style={[styles.infoTextCenter, isDark && styles.infoTextDark]}>
             Please log in to access the admin panel.
           </Text>
           <TouchableOpacity
@@ -204,13 +215,13 @@ export default function AdminTabsLayout() {
 
   if (!isAdmin) {
     return (
-      <SafeAreaView style={styles.stateContainer}>
+      <SafeAreaView style={[styles.stateContainer, isDark && styles.stateContainerDark]}>
         <View style={styles.centerBoxPad}>
           <Text style={styles.errorTitle}>Access Denied</Text>
-          <Text style={styles.infoTextCenter}>
+          <Text style={[styles.infoTextCenter, isDark && styles.infoTextDark]}>
             You need admin privileges to access this area.
           </Text>
-          <Text style={styles.subInfoTextCenter}>
+          <Text style={[styles.subInfoTextCenter, isDark && styles.subInfoTextDark]}>
             Logged in as: {currentUser.email}
           </Text>
 
@@ -232,7 +243,7 @@ export default function AdminTabsLayout() {
   }
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={["top"]}>
+    <SafeAreaView style={[styles.safeArea, isDark && styles.safeAreaDark]} edges={["top", "bottom"]}>
       <StatusBar barStyle="light-content" backgroundColor="#F97316" />
       <Tabs
         screenOptions={{
@@ -247,19 +258,22 @@ export default function AdminTabsLayout() {
                   <Text style={styles.adminHeaderTitle}>Admin Panel</Text>
                 </TouchableOpacity>
 
-                <TouchableOpacity onPress={handleLogoutConfirm}>
-                  <View style={styles.logoutChip}>
-                    <Text style={styles.logoutChipText}>Logout</Text>
-                  </View>
-                </TouchableOpacity>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                  <ThemeToggle compact />
+                  <TouchableOpacity onPress={handleLogoutConfirm}>
+                    <View style={styles.logoutChip}>
+                      <Text style={styles.logoutChipText}>Logout</Text>
+                    </View>
+                  </TouchableOpacity>
+                </View>
               </View>
             </ImageBackground>
           ),
-          sceneStyle: styles.scene,
+          sceneStyle: isDark ? styles.sceneDark : styles.scene,
           tabBarShowLabel: true,
           tabBarActiveTintColor: ACTIVE_COLOR,
-          tabBarInactiveTintColor: "#aaaaaa",
-          tabBarStyle: styles.tabBar,
+          tabBarInactiveTintColor: isDark ? "#9CA3AF" : "#6B7280",
+          tabBarStyle: isDark ? styles.tabBarDark : styles.tabBar,
           tabBarItemStyle: styles.tabBarItem,
           tabBarLabelStyle: styles.tabBarLabel,
           tabBarButton: (props: any) => {
@@ -448,12 +462,21 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "#ffffff",
   },
+  safeAreaDark: {
+    backgroundColor: "#1A1A2E",
+  },
   scene: {
     backgroundColor: "#F2F2F2",
+  },
+  sceneDark: {
+    backgroundColor: "#1A1A2E",
   },
   stateContainer: {
     flex: 1,
     backgroundColor: "#F2F2F2",
+  },
+  stateContainerDark: {
+    backgroundColor: "#1A1A2E",
   },
   centerBox: {
     flex: 1,
@@ -475,10 +498,16 @@ const styles = StyleSheet.create({
     color: "#4B5563",
     marginTop: 16,
   },
+  infoTextDark: {
+    color: "#D1D5DB",
+  },
   subInfoText: {
     color: "#6B7280",
     marginTop: 8,
     fontSize: 13,
+  },
+  subInfoTextDark: {
+    color: "#9CA3AF",
   },
   infoTextCenter: {
     color: "#4B5563",
@@ -550,6 +579,14 @@ const styles = StyleSheet.create({
     backgroundColor: "#fff",
     borderTopWidth: 1,
     borderTopColor: "#e0e0e0",
+    height: 65,
+    paddingTop: 5,
+    paddingBottom: 5,
+  },
+  tabBarDark: {
+    backgroundColor: "#25253A",
+    borderTopWidth: 1,
+    borderTopColor: "#374151",
     height: 65,
     paddingTop: 5,
     paddingBottom: 5,

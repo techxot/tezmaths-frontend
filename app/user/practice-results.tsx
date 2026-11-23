@@ -1,6 +1,6 @@
 // app/user/practice-results.tsx
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter, useFocusEffect } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -16,6 +16,7 @@ import ViewShot from "react-native-view-shot";
 import Share from "react-native-share";
 import * as FileSystem from "expo-file-system";
 import SoundManager from "../../components/soundManager";
+import { useTheme } from "../../contexts/ThemeContext";
 
 const logo = require("../../assets/branding/tezmaths-full-logo.png");
 
@@ -33,9 +34,17 @@ const shareConfig = {
 export default function PracticeResults() {
   const router = useRouter();
   const params = useLocalSearchParams();
+  const { isDark } = useTheme();
   const viewShotRef = useRef<ViewShot>(null);
   const cardRef = useRef<View>(null);
   const navigationInProgress = useRef(false);
+
+  // Reset navigation guard when screen gains focus (e.g., coming back from rematch)
+  useFocusEffect(
+    useCallback(() => {
+      navigationInProgress.current = false;
+    }, [])
+  );
 
   const {
     topicId,
@@ -48,6 +57,7 @@ export default function PracticeResults() {
     questionsAttempted,
     totalQuestions,
     level,
+    isCompleted,
   } = params as {
     topicId: string;
     topicName: string;
@@ -59,6 +69,7 @@ export default function PracticeResults() {
     questionsAttempted: string;
     totalQuestions: string;
     level: string;
+    isCompleted?: string;
   };
 
   const scoreValue = parseInt(score);
@@ -227,8 +238,10 @@ ${shareConfig.hashtags}`;
         FileSystem.deleteAsync(fileUri, { idempotent: true }).catch(console.warn);
       }, 10000);
     } catch (error: any) {
-      console.error("Share error details:", error);
-      if (error.message !== "User did not share") {
+      if (error.message === "User did not share") {
+        // User cancelled — not an error, just ignore
+      } else {
+        console.warn("Share error:", error.message);
         Alert.alert(
           "Sharing failed",
           `Error: ${error.message}\n\nTry again or check your device permissions.`
@@ -241,7 +254,7 @@ ${shareConfig.hashtags}`;
 
   if (loading) {
     return (
-      <View className="flex-1 bg-white items-center justify-center">
+      <View className="flex-1 bg-white dark:bg-dark-bg items-center justify-center">
         <ActivityIndicator size="large" color="#F97316" />
       </View>
     );
@@ -249,14 +262,14 @@ ${shareConfig.hashtags}`;
 
   return (
     <ScrollView
-      className="bg-white"
+      className="bg-white dark:bg-dark-bg"
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{
         flexGrow: 1,
       }}
       showsVerticalScrollIndicator={false}
     >
-      <View className="flex-1 bg-white justify-center items-center p-4">
+      <View className="flex-1 bg-white dark:bg-dark-bg justify-center items-center p-4">
         <View className="scale-90 w-full items-center">
           <ViewShot
             ref={viewShotRef}
@@ -266,14 +279,14 @@ ${shareConfig.hashtags}`;
               result: "tmpfile",
               snapshotContentContainer: false,
             }}
-            style={{ backgroundColor: "white" }}
+            style={{ backgroundColor: isDark ? "#111820" : "white" }}
           >
             <View
               ref={cardRef}
               collapsable={false}
-              className="bg-custom-gray border-4 border-white p-4 rounded-3xl shadow-xl w-full"
+              className="bg-custom-gray dark:bg-dark-surface border-4 border-white dark:border-dark-border p-4 rounded-3xl shadow-xl w-full"
               style={{
-                backgroundColor: "#f5f5f5",
+                backgroundColor: isDark ? "#111820" : "#f5f5f5",
                 shadowColor: "#000",
                 shadowOffset: { width: 0, height: 4 },
                 shadowOpacity: 0.3,
@@ -282,12 +295,12 @@ ${shareConfig.hashtags}`;
               }}
             >
               <View className="items-center mb-6">
-                <Text className="text-2xl font-bold text-gray-500">
+                <Text className="text-2xl font-bold text-gray-500 dark:text-gray-300">
                   @{userName}
                 </Text>
               </View>
 
-              <View className="rounded-full h-40 w-40 border-4 border-primary bg-white overflow-hidden mx-auto">
+              <View className="rounded-full h-40 w-40 border-4 border-primary bg-white dark:bg-dark-bg overflow-hidden mx-auto">
                 <Image
                   source={avatarImages(userAvatar)}
                   style={{ width: "100%", height: "100%" }}
@@ -298,13 +311,20 @@ ${shareConfig.hashtags}`;
                 <Text className="text-4xl text-center mt-4 font-black uppercase text-primary">
                   {fullName}
                 </Text>
+                {isCompleted === "true" && (
+                  <View className="bg-yellow-500/20 border border-yellow-500 px-4 py-1.5 rounded-full mt-2">
+                    <Text className="text-yellow-600 dark:text-yellow-400 font-black text-sm">
+                      🏆 All Levels Completed! 🎉
+                    </Text>
+                  </View>
+                )}
               </View>
 
-              <Text className="text-2xl font-bold text-center text-black mb-4">
+              <Text className="text-2xl font-bold text-center text-black dark:text-gray-50 mb-4">
                 {getMotivationalQuote()}
               </Text>
 
-              <Text className="text-3xl font-black text-center text-black mb-1">
+              <Text className="text-3xl font-black text-center text-black dark:text-gray-50 mb-1">
                 Question Attempts: {questionsAttemptedValue}
               </Text>
 
@@ -318,7 +338,7 @@ ${shareConfig.hashtags}`;
 
               <View className="items-center mb-8 mt-3">
                 <Image source={logo} style={{ height: 30, width: 140 }} />
-                <Text className="text-black text-center">
+                <Text className="text-black dark:text-gray-50 text-center">
                   Sharpen your speed, master your math!
                 </Text>
               </View>
@@ -327,66 +347,55 @@ ${shareConfig.hashtags}`;
 
           <View className="flex-row justify-between mt-6 w-full max-w-md gap-1">
             <TouchableOpacity
-              className="py-3 px-4 border border-black rounded-full flex-1"
+              className="py-3 px-4 border border-black dark:border-dark-border rounded-full flex-1"
               onPress={handleHomeNavigation}
-              disabled={navigationInProgress.current}
               activeOpacity={0.7}
             >
               <View className="flex-row items-center justify-center gap-2">
-                {navigationInProgress.current ? (
-                  <ActivityIndicator color="#FF6B35" size="small" />
-                ) : (
-                  <>
-                    <Text className="font-black text-xl text-black">Home</Text>
-                    <Image
-                      source={require("../../assets/icons/home.png")}
-                      style={{ width: 18, height: 18 }}
-                      tintColor="#FF6B35"
-                    />
-                  </>
-                )}
+
+                <Text className="font-black text-xl text-black dark:text-gray-50">Home</Text>
+                <Image
+                  source={require("../../assets/icons/home.png")}
+                  style={{ width: 18, height: 18 }}
+                  tintColor="#FF6B35"
+                />
+
               </View>
             </TouchableOpacity>
 
             <TouchableOpacity
-              className="py-3 px-4 bg-primary border border-black rounded-full flex-1"
+              className="py-3 px-4 bg-primary border border-black dark:border-dark-border rounded-full flex-1"
               onPress={handleRematch}
-              disabled={navigationInProgress.current}
               activeOpacity={0.7}
             >
               <View className="flex-row items-center justify-center gap-2">
-                {navigationInProgress.current ? (
-                  <ActivityIndicator color="white" size="small" />
-                ) : (
-                  <>
-                    <Text className="font-black text-xl text-white">Rematch</Text>
-                  </>
-                )}
+
+                <Text className="font-black text-xl text-white">Rematch</Text>
+
+
               </View>
             </TouchableOpacity>
 
             <TouchableOpacity
-              className="py-3 px-4 border border-black rounded-full flex-1"
+              className="py-3 px-4 border border-black dark:border-dark-border rounded-full flex-1"
               onPress={shareImageAndText}
               disabled={isSharing}
               activeOpacity={0.7}
             >
-              {isSharing ? (
-                <ActivityIndicator color="#FF6B35" />
-              ) : (
-                <View className="flex-row items-center justify-center gap-2">
-                  <Text className="font-black text-xl">Share</Text>
-                  <Image
-                    source={require("../../assets/icons/share.png")}
-                    style={{ width: 18, height: 18 }}
-                    tintColor="#FF6B35"
-                  />
-                </View>
-              )}
+
+              <View className="flex-row items-center justify-center gap-2">
+                <Text className="font-black text-xl text-black dark:text-gray-50">Share</Text>
+                <Image
+                  source={require("../../assets/icons/share.png")}
+                  style={{ width: 18, height: 18 }}
+                  tintColor="#FF6B35"
+                />
+              </View>
+
             </TouchableOpacity>
           </View>
 
-          <Text className="text-primary text-base mt-3">
+          <Text className="text-primary text-base mt-3 dark:text-primary">
             TezMaths - Sharpen Your Speed
           </Text>
         </View>

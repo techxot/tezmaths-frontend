@@ -1,26 +1,33 @@
-// app/user/leaderboard.tsx -= new version
+// app/user/leaderboard.tsx
+import { DataManager } from "@/utils/DataManager";
+import { API_URL } from "@/utils/apiConfig";
 import { FontAwesome } from "@expo/vector-icons";
-import { get, limitToLast, orderByChild, query, ref } from "firebase/database";
+import { LinearGradient } from "expo-linear-gradient";
+import { useFocusEffect } from "expo-router";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
   Image,
-  ImageBackground,
   RefreshControl,
   Text,
   View,
 } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import UserListenerService from "../../utils/UserListenerService";
+import { useTheme } from "../../contexts/ThemeContext";
 import { auth, database } from "../../firebase/firebaseConfig";
-import { DataManager } from "@/utils/DataManager";
+import { get, ref, update } from "firebase/database";
+import { useGuestMode } from "../../utils/GuestModeContext";
 
-interface FirebaseUser {
-  username?: string;
-  highScore?: number;
-  highScoreTime?: number;
-  fullName?: string;
-  email?: string;
-}
+const avatarOptions = [
+  { id: 0, source: require("../../assets/avatars/avatar1.jpg") },
+  { id: 1, source: require("../../assets/avatars/avatar2.jpg") },
+  { id: 2, source: require("../../assets/avatars/avatar3.jpg") },
+  { id: 3, source: require("../../assets/avatars/avatar4.jpg") },
+  { id: 4, source: require("../../assets/avatars/avatar5.jpg") },
+  { id: 5, source: require("../../assets/avatars/avatar6.jpg") },
+];
 
 interface LeaderboardUser {
   id: string;
@@ -28,8 +35,26 @@ interface LeaderboardUser {
   highScore: number;
   highScoreTime: number;
   fullName: string;
-  email: string;
   rank: number;
+}
+
+interface LeaderboardResponse {
+  leaderboard: {
+    userId: string;
+    fullName: string;
+    username: string;
+    highScore: number;
+    highScoreTime: number;
+    rank: number;
+  }[];
+  currentUser?: {
+    userId: string;
+    fullName: string;
+    username: string;
+    highScore: number;
+    highScoreTime: number;
+    rank: number;
+  };
 }
 
 interface Feedback {
@@ -44,7 +69,6 @@ const FEEDBACK_NAMES = [
 ];
 
 const FEEDBACK_MESSAGES = [
-
   "Tezmaths ne meri calculation speed itni improve kar di. Tension hi nahi rahi exams mein. Finally selected!",
   "SSC preparation ke liye speed + accuracy dono chahiye hoti hai. Is app ne dono ek saath improve karne mein help ki. Best practice app.",
   "Pehle maths boring lagti thi. Ab calculation game jaisi lagti hai — roz naya challenge milta hai.",
@@ -57,18 +81,11 @@ const FEEDBACK_MESSAGES = [
   "Har level complete karne ka alag satisfaction hota hai. Pata hi nahi chala kab maths practice aadat ban gayi.",
 ];
 
-const formatNumber = (num: number): string => {
-  if (num >= 1000000) {
-    return (num / 1000000).toFixed(1).replace(/\.0$/, '') + 'M';
-  }
-  if (num >= 1000) {
-    return (num / 1000).toFixed(1).replace(/\.0$/, '') + 'K';
-  }
-  return num.toString();
-};
-
 const formatTime = (milliseconds: number): string => {
   if (!milliseconds || milliseconds <= 0) return "—";
+  // Valid quiz durations are max 2 hours (7,200,000 ms).
+  // Legacy data stored Unix timestamps (~1.7 billion ms) — treat anything > 2h as invalid.
+  if (milliseconds > 7200000) return "—";
   const totalSeconds = Math.floor(milliseconds / 1000);
   const hours = Math.floor(totalSeconds / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
@@ -80,15 +97,29 @@ const formatTime = (milliseconds: number): string => {
 };
 
 export default function LeaderboardScreen() {
-  const currentUserId = auth.currentUser?.uid;
+  const [currentUserId, setCurrentUserId] = useState<string | undefined>(auth.currentUser?.uid);
   const [quizMasters, setQuizMasters] = useState<LeaderboardUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [currentFeedbackIndex, setCurrentFeedbackIndex] = useState(0);
   const [cachedData, setCachedData] = useState<LeaderboardUser[] | null>(null);
   const [lastFetchTime, setLastFetchTime] = useState<number>(0);
+  const { isDark } = useTheme();
+  const { isGuest } = useGuestMode();
 
   const CACHE_DURATION = 10 * 60 * 1000;
+
+  // Ensure we pick up the auth state even if it settles after mount
+  useEffect(() => {
+    if (!currentUserId && auth.currentUser?.uid) {
+      setCurrentUserId(auth.currentUser.uid);
+    }
+    // Also listen for auth changes (login/register)
+    const unsubscribe = auth.onAuthStateChanged((user: any) => {
+      if (user?.uid) setCurrentUserId(user.uid);
+    });
+    return () => unsubscribe();
+  }, []);
 
   const generateFeedbacks = useCallback((): Feedback[] => {
     const feedbacks: Feedback[] = [];
@@ -108,6 +139,36 @@ export default function LeaderboardScreen() {
   }, []);
 
   const [feedbacks] = useState<Feedback[]>(generateFeedbacks());
+  const [userProfile, setUserProfile] = useState<{
+    fullName?: string;
+    username?: string;
+    avatar?: number;
+  }>({});
+
+  useEffect(() => {
+    // Load local user profile so current user name and avatar are always available
+    const cached = UserListenerService.getInstance().getLastData() || DataManager.getUserData();
+    if (cached) {
+      setUserProfile({
+        fullName: cached.fullName || auth.currentUser?.displayName || undefined,
+        username: cached.username || undefined,
+        avatar: typeof cached.avatar === "number" ? cached.avatar : 0,
+      });
+    } else {
+      AsyncStorage.getItem("userData").then((stored) => {
+        if (stored) {
+          try {
+            const parsed = JSON.parse(stored);
+            setUserProfile({
+              fullName: parsed.fullName || auth.currentUser?.displayName || undefined,
+              username: parsed.username || undefined,
+              avatar: typeof parsed.avatar === "number" ? parsed.avatar : 0,
+            });
+          } catch {}
+        }
+      });
+    }
+  }, [currentUserId]);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -115,116 +176,225 @@ export default function LeaderboardScreen() {
     }, 10000);
     return () => clearInterval(interval);
   }, [feedbacks.length]);
-
-  // Initial load only
   useEffect(() => {
-    if (currentUserId) {
-      fetchLeaderboard();
-    }
+    if (!currentUserId) return;
+    const unsubscribe = UserListenerService.getInstance().subscribe((data) => {
+      if (!data || typeof data.highScore !== 'number') return;
+      // When a new or first-time high score is detected, bust cache and immediately refresh & re-rank
+      setLastFetchTime(0);
+      fetchLeaderboard(true);
+    });
+    return () => unsubscribe();
   }, [currentUserId]);
+
+  // Automatically refresh when user navigates/switches to the Leaderboard tab
+  useFocusEffect(
+    useCallback(() => {
+      if (currentUserId) {
+        fetchLeaderboard();
+      }
+    }, [currentUserId])
+  );
 
   const fetchLeaderboard = async (forceRefresh: boolean = false) => {
     try {
       const now = Date.now();
-      if (!forceRefresh && cachedData && now - lastFetchTime < CACHE_DURATION) {
+      const localCachedScore = UserListenerService.getInstance().getLastData()?.highScore;
+      const userInCache = cachedData?.find((u) => u.id === currentUserId || u.id === auth.currentUser?.uid);
+      const isNewHighScore = typeof localCachedScore === 'number' && localCachedScore > 0 && (!userInCache || userInCache.highScore !== localCachedScore);
+
+      if (!forceRefresh && !isNewHighScore && cachedData && now - lastFetchTime < CACHE_DURATION) {
         setQuizMasters(cachedData);
         setLoading(false);
         return;
       }
-      // Show cached data immediately while refreshing in background
+
+      // Show cached data immediately while refreshing in background so user sees zero flicker
       if (cachedData && cachedData.length > 0) {
-        setQuizMasters(cachedData); // instant display of old data
-        setLoading(false);           // no spinner - data already visible
+        setQuizMasters(cachedData);
+        setLoading(false);
       } else {
-        setLoading(true);            // only show spinner if truly empty
+        setLoading(true);
       }
 
-      const topUsersRef = query(
-        ref(database, "users"),
-        orderByChild("highScore"),
-        limitToLast(1000)
-      );
+      // Get Firebase ID token for authenticated request
+      const idToken = await auth.currentUser?.getIdToken();
 
-      const snapshot = await get(topUsersRef);
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+      };
+      if (idToken) {
+        headers["Authorization"] = `Bearer ${idToken}`;
+      }
 
-      if (snapshot.exists()) {
-        const firebaseData = snapshot.val() as Record<string, FirebaseUser>;
+      const response = await fetch(`${API_URL}/api/leaderboard`, { headers });
 
-        const allUsers = Object.entries(firebaseData)
-          .map(([id, user]): LeaderboardUser => ({
-            id,
-            username: user.username || "Unknown",
-            highScore: user.highScore ?? 0,
-            highScoreTime: user.highScoreTime ?? 0,
-            fullName: user.fullName || "Unknown",
-            email: user.email || "",
-            rank: 0,
-          }))
-          .filter(
-            (user) =>
-              user.email !== "tezmaths@admin.com" &&
-              user.username.toLowerCase() !== "admin"
-          )
-          .sort((a, b) => {
-            if (b.highScore !== a.highScore) return b.highScore - a.highScore; // primary: higher score wins
-            if (a.highScoreTime > 0 && b.highScoreTime > 0) {
-              return a.highScoreTime - b.highScoreTime; // tiebreaker: lower time wins
-            }
-            return 0;
-          })
-          .map((user, index) => ({ ...user, rank: index + 1 }));
+      if (!response.ok) {
+        throw new Error(`Leaderboard request failed with status ${response.status}`);
+      }
 
-        // Top 10 for display
-        const topUsers = allUsers.slice(0, 10);
+      const data: LeaderboardResponse = await response.json();
 
-        let finalLeaderboard = [...topUsers];
+      // Map response to LeaderboardUser format for display
+      const localCachedData = UserListenerService.getInstance().getLastData() || DataManager.getUserData();
+      const topUsers: LeaderboardUser[] = data.leaderboard.map((entry) => {
+        const isCurrent = entry.userId === currentUserId || (auth.currentUser?.uid && entry.userId === auth.currentUser.uid);
+        if (isCurrent) {
+          const realScore = typeof localCachedData?.highScore === "number" && localCachedData.highScore > 0
+            ? localCachedData.highScore
+            : entry.highScore;
+          return {
+            id: entry.userId,
+            username: entry.username,
+            highScore: realScore,
+            highScoreTime: entry.highScoreTime,
+            fullName: entry.fullName,
+            rank: entry.rank,
+          };
+        }
+        return {
+          id: entry.userId,
+          username: entry.username,
+          highScore: entry.highScore,
+          highScoreTime: entry.highScoreTime,
+          fullName: entry.fullName,
+          rank: entry.rank,
+        };
+      });
 
-        // Current user — attach with REAL rank from full list
-        const isCurrentUserInTop = topUsers.some(u => u.id === currentUserId);
+      const currentUserUid = data.currentUser?.userId || currentUserId || auth.currentUser?.uid;
+      let finalLeaderboard: LeaderboardUser[] = [...topUsers];
 
-        if (!isCurrentUserInTop && currentUserId) {
-          // Try finding in the already-fetched 1000 users first
-          const currentUserEntry = allUsers.find(u => u.id === currentUserId);
+      // Append or merge current user with their true rank
+      if (currentUserUid && !isGuest) {
+        const localCached = UserListenerService.getInstance().getLastData() || DataManager.getUserData();
+        const fallbackName = localCached?.fullName || userProfile.fullName || auth.currentUser?.displayName || "You";
+        const fallbackUsername = localCached?.username || userProfile.username || "You";
 
-          if (currentUserEntry) {
+        const resolvedFullName = (data.currentUser?.fullName && data.currentUser.fullName !== "Unknown")
+          ? data.currentUser.fullName
+          : fallbackName;
+        const resolvedUsername = (data.currentUser?.username && data.currentUser.username !== "Unknown")
+          ? data.currentUser.username
+          : fallbackUsername;
 
-            finalLeaderboard.push(currentUserEntry);
-          } else {
+        // Ensure real highScore is always used from user stats (ground truth)
+        let resolvedScore = 0;
+        let resolvedTime = 0;
 
-            const currentUserRef = ref(database, `users/${currentUserId}`);
-            const currentUserSnap = await get(currentUserRef);
-
-            if (currentUserSnap.exists()) {
-              const userData = currentUserSnap.val() as FirebaseUser;
-              const currentUserScore = userData.highScore ?? 0;
-
-              // Count how many of the fetched 1000 users scored higher
-              const estimatedRank =
-                allUsers.filter(u => u.highScore > currentUserScore).length + 1;
-
-              finalLeaderboard.push({
-                id: currentUserId,
-                username: userData.username || "Unknown",
-                highScore: currentUserScore,
-                highScoreTime: (userData as any).highScoreTime ?? 0,
-                fullName: userData.fullName || "You",
-                email: userData.email || "",
-                rank: estimatedRank,
-              });
-            }
-          }
+        // 1. Check local cache from UserListenerService
+        if (typeof localCached?.highScore === "number" && localCached.highScore > 0) {
+          resolvedScore = localCached.highScore;
+          resolvedTime = typeof localCached?.highScoreTime === "number" ? localCached.highScoreTime : 0;
         }
 
-        setQuizMasters(finalLeaderboard);
-        setCachedData(finalLeaderboard);
-        setLastFetchTime(now);
-        DataManager.setLeaderboardData(finalLeaderboard);
-      } else {
-        setQuizMasters([]);
+        // 2. Fetch via UserListenerService if not available in immediate cache
+        if (resolvedScore === 0 && currentUserUid) {
+          try {
+            const freshData = await UserListenerService.getInstance().getData(currentUserUid);
+            if (typeof freshData?.highScore === "number" && freshData.highScore > 0) {
+              resolvedScore = freshData.highScore;
+              resolvedTime = typeof freshData?.highScoreTime === "number" ? freshData.highScoreTime : 0;
+            }
+          } catch {}
+        }
+
+        // 3. If still 0, check AsyncStorage userData
+        if (resolvedScore === 0) {
+          try {
+            const rawStored = await AsyncStorage.getItem("userData");
+            if (rawStored) {
+              const parsed = JSON.parse(rawStored);
+              if (typeof parsed?.highScore === "number" && parsed.highScore > 0) {
+                resolvedScore = parsed.highScore;
+              }
+              if (typeof parsed?.highScoreTime === "number" && parsed.highScoreTime > 0 && resolvedTime === 0) {
+                resolvedTime = parsed.highScoreTime;
+              }
+            }
+          } catch {}
+        }
+
+        // 4. Last resort: server currentUser response
+        if (resolvedScore === 0 && typeof data.currentUser?.highScore === "number" && data.currentUser.highScore > 0) {
+          resolvedScore = data.currentUser.highScore;
+          resolvedTime = typeof data.currentUser?.highScoreTime === "number" ? data.currentUser.highScoreTime : 0;
+        }
+
+        // Only sync to Firebase /leaderboard if score is genuinely new/higher, avoiding redundant writes on every view
+        const serverScore = data.currentUser?.highScore || 0;
+        const serverTime = data.currentUser?.highScoreTime || 0;
+        const isBetterScore = resolvedScore > serverScore || (resolvedScore === serverScore && resolvedTime < serverTime && resolvedTime > 0);
+        if (resolvedScore > 0 && currentUserUid && (isBetterScore || !data.currentUser)) {
+          update(ref(database, `leaderboard/${currentUserUid}`), {
+            username: resolvedUsername,
+            fullName: resolvedFullName,
+            highScore: resolvedScore,
+            highScoreTime: resolvedTime,
+          }).catch(() => {});
+        }
+
+        // Dynamically compute true rank against topUsers
+        if (resolvedScore > 0) {
+          // Combine topUsers (excluding current user) with current user
+          const otherUsers = topUsers.filter((u) => u.id !== currentUserUid);
+          const combined = [
+            ...otherUsers,
+            {
+              id: currentUserUid,
+              username: resolvedUsername,
+              highScore: resolvedScore,
+              highScoreTime: resolvedTime,
+              fullName: resolvedFullName,
+              rank: 0,
+            },
+          ];
+
+          // Sort descending by score, ascending by time
+          combined.sort((a, b) => {
+            if (b.highScore !== a.highScore) return b.highScore - a.highScore;
+            if (a.highScoreTime > 0 && b.highScoreTime > 0) return a.highScoreTime - b.highScoreTime;
+            return 0;
+          });
+
+          // Re-calculate ranks
+          const rankedCombined = combined.map((item, idx) => ({ ...item, rank: idx + 1 }));
+          const currentUserEntry = rankedCombined.find((u) => u.id === currentUserUid);
+
+          if (currentUserEntry && currentUserEntry.rank <= 10) {
+            // User rightfully ranks within Top 10!
+            finalLeaderboard = rankedCombined.slice(0, 10);
+          } else {
+            // User is outside Top 10
+            const top10 = rankedCombined.filter((u) => u.id !== currentUserUid).slice(0, 10).map((u, i) => ({ ...u, rank: i + 1 }));
+            const displayRank = (data.currentUser?.rank && data.currentUser.rank > 10)
+              ? data.currentUser.rank
+              : (currentUserEntry?.rank || 11);
+            finalLeaderboard = [
+              ...top10,
+              {
+                id: currentUserUid,
+                username: resolvedUsername,
+                highScore: resolvedScore,
+                highScoreTime: resolvedTime,
+                fullName: resolvedFullName,
+                rank: displayRank,
+              },
+            ];
+          }
+        }
       }
+
+      setQuizMasters(finalLeaderboard);
+      setCachedData(finalLeaderboard);
+      setLastFetchTime(now);
+      DataManager.setLeaderboardData(finalLeaderboard);
     } catch (error) {
       console.error("Failed to fetch leaderboard:", error);
-      setQuizMasters([]);
+      // If we have cached data, keep showing it on error
+      if (!cachedData || cachedData.length === 0) {
+        setQuizMasters([]);
+      }
     } finally {
       setLoading(false);
     }
@@ -233,7 +403,7 @@ export default function LeaderboardScreen() {
   const onRefresh = async () => {
     setRefreshing(true);
     try {
-      await fetchLeaderboard(true); // Force refresh
+      await fetchLeaderboard(true);
     } catch (error) {
       console.error("Refresh error:", error);
     } finally {
@@ -246,18 +416,18 @@ export default function LeaderboardScreen() {
 
     return (
       <View className="mx-4 my-4">
-        <View className="bg-light-orange rounded-xl p-4 border border-primary/30">
-          <View className="bg-white rounded-lg p-3 mb-3">
-            <Text className="text-gray-700 text-sm leading-5 italic">
+        <View className="bg-surface-alt dark:bg-dark-elevated rounded-xl p-4 border border-border-warm dark:border-dark-border">
+          <View className="bg-background dark:bg-dark-bg rounded-lg p-3 mb-3">
+            <Text className="text-text-secondary dark:text-dark-text-secondary text-sm leading-5 italic">
               "{currentFeedback.message}"
             </Text>
           </View>
           <View className="flex-row items-center justify-between">
             <View className="flex-row items-center">
-              <View className="bg-primary/10 rounded-full w-8 h-8 items-center justify-center mr-2">
-                <FontAwesome name="user" size={14} color="#FF6B35" />
+              <View className="bg-[#F4F4F5] dark:bg-[#151D27] rounded-full w-8 h-8 items-center justify-center mr-2">
+                <FontAwesome name="user" size={14} color={isDark ? "#D8B4FE" : "#4B155F"} />
               </View>
-              <Text className="text-sm font-bold text-gray-800">
+              <Text className="text-sm font-bold text-text-primary dark:text-dark-text-primary">
                 {currentFeedback.name}
               </Text>
             </View>
@@ -265,7 +435,7 @@ export default function LeaderboardScreen() {
               {feedbacks.map((_, index) => (
                 <View
                   key={index}
-                  className={`w-1.5 h-1.5 rounded-full mx-0.5 ${index === currentFeedbackIndex ? "bg-primary w-4" : "bg-gray-300"
+                  className={`w-1.5 h-1.5 rounded-full mx-0.5 ${index === currentFeedbackIndex ? "bg-primary w-4" : "bg-gray-300 dark:bg-gray-600"
                     }`}
                 />
               ))}
@@ -285,77 +455,105 @@ export default function LeaderboardScreen() {
 
     const getMedalIcon = (rank: number) => {
       switch (rank) {
-        case 1: return <FontAwesome name="trophy" size={20} color="#FFD700" />;
-        case 2: return <FontAwesome name="trophy" size={18} color="#C0C0C0" />;
-        case 3: return <FontAwesome name="trophy" size={16} color="#CD7F32" />;
-        default: return null;
+        case 1:
+          return <FontAwesome name="trophy" size={21} color="#FFD21F" />;
+        case 2:
+          return <FontAwesome name="trophy" size={20} color="#D4D7DC" />;
+        case 3:
+          return <FontAwesome name="trophy" size={19} color="#D9792B" />;
+        default:
+          return <FontAwesome name="trophy" size={18} color="#FF9B67" />;
       }
     };
 
     return (
       <>
         {showSeparator && (
-          <View className="mx-4 my-3 flex-row items-center">
-            <View className="flex-1 h-px bg-gray-300" />
-            <Text className="mx-3 text-gray-500 text-sm font-medium">Your Rank</Text>
-            <View className="flex-1 h-px bg-gray-300" />
+          <View className="mx-[22px] my-[13px] flex-row items-center">
+            <View className="flex-1 h-px bg-border-warm dark:bg-dark-divider" />
+            <Text className="mx-3 text-text-muted dark:text-dark-text-muted text-[13px] font-bold">
+              Your Rank
+            </Text>
+            <View className="flex-1 h-px bg-border-warm dark:bg-dark-divider" />
           </View>
         )}
 
-        <View className={`flex-row items-center p-4 mb-0 mx-0 ${isCurrentUser ? "bg-primary/10 border-l-4 border-primary" : ""
+        <View
+          className={`min-h-[88px] flex-row items-center px-[16px] py-[12px] border-b ${
+            isCurrentUser
+              ? "bg-primary/5 dark:bg-primary/10 border-l-4 border-l-primary"
+              : "bg-surface dark:bg-dark-bg"
+          } border-border-warm dark:border-dark-divider`}
+        >
+          <View className={`w-[38px] h-[38px] rounded-[12px] justify-center items-center mr-[12px] shadow-md ${
+            isCurrentUser ? "bg-[#FF5A1F]" : "bg-[#F4F4F5] dark:bg-[#151D27]"
           }`}>
-          <View className={`min-w-12 w-fit h-8 rounded-full justify-center items-center mr-4 ${isCurrentUser ? "bg-primary border-2 border-primary" : "bg-primary"
-            }`}>
-            <Text className="text-white text font-black">{item.rank}</Text>
+            <Text className={`text-xl font-bold ${isCurrentUser ? "text-white" : "text-[#4B155F] dark:text-[#D8B4FE]"}`}>{item.rank}</Text>
           </View>
 
-          <View className="flex-1">
-            <View className="flex-row items-center mb-1">
-              <FontAwesome
-                name={isCurrentUser ? "user" : "user-circle"}
-                size={16}
-                color={isCurrentUser ? "#FF6B35" : "#6B7280"}
-                className="mr-2"
+          <View className="w-[38px] h-[38px] rounded-full bg-surface-alt dark:bg-dark-elevated justify-center items-center mr-[12px] overflow-hidden">
+            {isCurrentUser && userProfile.avatar !== undefined && avatarOptions[userProfile.avatar] ? (
+              <Image
+                source={avatarOptions[userProfile.avatar].source}
+                style={{ width: 38, height: 38, borderRadius: 19 }}
               />
-              <Text className={`text-base font-semibold ${isCurrentUser ? "text-primary" : "text-black"
-                }`}>
-                {isCurrentUser ? `${item.fullName} (You)` : item.fullName}
+            ) : (
+              <FontAwesome
+                name="user"
+                size={18}
+                color={isDark ? "#F0F2F4" : "#7A818C"}
+              />
+            )}
+          </View>
+
+          <View className="flex-1 min-w-0">
+            <Text
+              numberOfLines={1}
+              className={`text-xl leading-[20px] font-semibold tracking-tight mb-[2px] ${
+                isCurrentUser
+                  ? "text-primary"
+                  : "text-text-primary dark:text-dark-text-primary"
+              }`}
+            >
+              {(() => {
+                if (isCurrentUser) {
+                  const name = (item.fullName && item.fullName !== "Unknown")
+                    ? item.fullName
+                    : (userProfile.fullName || auth.currentUser?.displayName || "You");
+                  return name.toLowerCase() === "you" ? "You" : `${name} (You)`;
+                }
+                return (!item.fullName || item.fullName === "Unknown")
+                  ? (item.username && item.username !== "Unknown" ? item.username : "Quiz Master")
+                  : item.fullName;
+              })()}
+            </Text>
+
+            <View className="flex-row items-center mt-0.5">
+              <FontAwesome name="star" size={12} color="#F5B400" />
+              <Text className="text-base ml-[5px] font-normal text-text-secondary dark:text-dark-text-secondary">
+                {item.highScore % 1 !== 0
+                  ? Math.round(item.highScore * 10) / 10
+                  : item.highScore || 0}{" "}
+                HS
               </Text>
             </View>
-            <View className="flex-col">
-              <View className="flex-row items-center">
-                <FontAwesome
-                  name="star"
-                  size={14}
-                  color={isCurrentUser ? "#FF6B35" : "#F59E0B"}
-                  className="mr-1"
-                />
-                <Text className={`text-sm ${isCurrentUser ? "text-primary font-semibold" : "text-gray-600"}`}>
-                  {item.highScore % 1 !== 0
-                    ? (Math.round(item.highScore * 10) / 10)
-                    : (item.highScore || 0)}{" "}
-                  pts
-                </Text>
-              </View>
+
+            {item.highScoreTime > 0 && item.highScoreTime <= 7200000 && (
               <View className="flex-row items-center mt-0.5">
                 <FontAwesome
                   name="clock-o"
                   size={12}
-                  color={isCurrentUser ? "#FF6B35" : "#9CA3AF"}
-                  className="mr-1"
+                  color={isDark ? "#D5D8DC" : "#777D85"}
                 />
-                <Text className={`text-xs ${isCurrentUser ? "text-primary" : "text-gray-400"}`}>
+                <Text className="text-sm leading-[16px] ml-[5px] font-normal text-text-muted dark:text-dark-text-muted">
                   {formatTime(item.highScoreTime)}
                 </Text>
               </View>
-            </View>
+            )}
           </View>
 
-          <View className="ml-2">
+          <View className="w-[40px] h-[40px] rounded-full border border-border-warm dark:border-dark-border bg-surface dark:bg-dark-bg justify-center items-center ml-2 shadow-sm">
             {getMedalIcon(item.rank)}
-            {isCurrentUser && !getMedalIcon(item.rank) && (
-              <FontAwesome name="star" size={16} color="#FF6B35" />
-            )}
           </View>
         </View>
 
@@ -365,47 +563,52 @@ export default function LeaderboardScreen() {
   };
 
   const renderHeader = () => (
-    <ImageBackground
-      source={require("../../assets/gradient.jpg")}
-      style={{ overflow: "hidden", marginTop: 20 }}
+    <LinearGradient
+      colors={isDark ? ["#F0441F", "#FF6A00"] : ["#FF4B1F", "#FF7A00"]}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 0 }}
+      style={{ overflow: "hidden", marginTop: 16, marginHorizontal: 4, borderRadius: 17 }}
+      className="h-[72px] shadow-lg"
     >
-      <View className="px-4 py-4">
-        <View className="flex-row justify-center items-center gap-2">
+      <View className="flex-1 px-5 flex-row justify-center items-center">
+        <View className="w-[46px] h-[46px] rounded-full bg-white/15 border border-white/30 justify-center items-center mr-3">
           <Image
             source={require("../../assets/icons/leaderboard.png")}
-            style={{ width: 24, height: 24 }}
-            tintColor="#FF6B35"
+            style={{ width: 30, height: 30 }}
+            tintColor="#FFFFFF"
           />
-          <Text className="text-white text-3xl font-black">Leaderboard</Text>
         </View>
+        <Text className="text-white text-2xl leading-[32px] font-black tracking-tight">
+          Leaderboard
+        </Text>
       </View>
-    </ImageBackground>
+    </LinearGradient>
   );
 
   const renderEmptyState = () => (
     <View className="flex-1 justify-center items-center py-8">
-      <FontAwesome name="trophy" size={48} color="#D1D5DB" />
-      <Text className="text-gray-500 text-lg font-medium mt-4">
+      <FontAwesome name="trophy" size={48} color={isDark ? "#6B7280" : "#D1D5DB"} />
+      <Text className="text-gray-500 dark:text-gray-400 text-lg font-medium mt-4">
         No rankings available yet
       </Text>
-      <Text className="text-gray-400 text-sm mt-2 text-center px-4">
+      <Text className="text-gray-400 dark:text-gray-500 text-sm mt-2 text-center px-4">
         Start playing quizzes to see your ranking on the leaderboard
       </Text>
     </View>
   );
 
   return (
-    <View className="flex-1 bg-white">
+    <View className="flex-1 bg-background dark:bg-dark-bg">
       {loading ? (
         <View className="flex-1 justify-center items-center">
           <ActivityIndicator size="large" color="#F05A2A" />
-          <Text className="text-gray-600 text-base mt-4">Opening Leaderboard...</Text>
+          <Text className="text-gray-600 dark:text-gray-300 text-base mt-4">Opening Leaderboard...</Text>
         </View>
       ) : (
         <View className="flex-1">
           {renderHeader()}
           <View className="p-4 flex-1">
-            <View className="flex-1 py-4 border border-black rounded-2xl">
+            <View className="flex-1 border border-border-warm dark:border-dark-border rounded-[21px] bg-surface dark:bg-dark-bg overflow-hidden shadow-lg">
               {quizMasters.length > 0 ? (
                 <FlatList
                   data={quizMasters}
@@ -415,18 +618,19 @@ export default function LeaderboardScreen() {
                     <RefreshControl
                       refreshing={refreshing}
                       onRefresh={onRefresh}
-                      tintColor="#FF6B35"
-                      colors={["#FF6B35"]}
+                      tintColor="#F97316"
+                      colors={["#F97316"]}
+                      progressBackgroundColor={isDark ? "#111820" : "#ffffff"}
                     />
                   }
                   ListHeaderComponent={() => (
-                    <View className="flex flex-row items-center gap-1 justify-center pb-4 border-b border-black mb-4">
+                    <View className="h-[72px] px-[16px] py-[14px] flex-row items-center justify-center border-b border-border-warm dark:border-dark-divider relative">
                       <Image
                         source={require("../../assets/icons/ribbon-badge.png")}
                         style={{ width: 28, height: 28 }}
-                        tintColor={"#FF6B35"}
+                        tintColor={"#FF5A16"}
                       />
-                      <Text className="font-black text-center text-3xl text-custom-purple">
+                      <Text className="font-black text-center text-3xl leading-[28px] tracking-tight ml-2 text-custom-purple dark:text-dark-text-primary">
                         Top Quiz Masters
                       </Text>
                     </View>
@@ -436,13 +640,13 @@ export default function LeaderboardScreen() {
                 />
               ) : (
                 <View className="flex-1">
-                  <View className="flex flex-row items-center gap-1 justify-center pb-4 border-b border-black mb-4">
+                  <View className="h-[72px] px-[16px] py-[14px] flex-row items-center justify-center border-b border-border-warm dark:border-dark-divider relative">
                     <Image
                       source={require("../../assets/icons/ribbon-badge.png")}
                       style={{ width: 28, height: 28 }}
-                      tintColor={"#FF6B35"}
+                      tintColor={"#FF5A16"}
                     />
-                    <Text className="font-black text-center text-3xl text-custom-purple">
+                    <Text className="font-black text-center text-3xl leading-[28px] tracking-tight ml-2 text-custom-purple dark:text-dark-text-primary">
                       Top Quiz Masters
                     </Text>
                   </View>

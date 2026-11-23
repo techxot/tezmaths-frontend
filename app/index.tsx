@@ -2,7 +2,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import "@react-native-google-signin/google-signin";
 import { useRouter } from "expo-router";
-import { onAuthStateChanged } from "firebase/auth";
+import { onAuthStateChanged, signInAnonymously } from "firebase/auth";
 import { get, ref } from "firebase/database";
 import React, { useEffect, useState } from "react";
 import {
@@ -44,10 +44,25 @@ export default function WelcomeScreen() {
     return () => clearTimeout(absoluteTimeout);
   }, []);
 
+  const handleGuestMode = async () => {
+    try {
+      await signInAnonymously(auth);
+      router.replace("/user/home");
+    } catch (error) {
+      console.error("Guest sign-in failed:", error);
+    }
+  };
+
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       try {
         if (user) {
+          // Anonymous users go straight to home — no profile check needed
+          if (user.isAnonymous) {
+            router.replace("/user/home");
+            return;
+          }
+
           const tokenResult = await user.getIdTokenResult();
           const isAdmin = tokenResult.claims.admin === true;
 
@@ -79,9 +94,37 @@ export default function WelcomeScreen() {
           }
 
           // Cache miss or expired — fetch from Firebase with timeout
-          let snapshot: any;
+          // Read isolated subfields ONLY — never download full profile with contacts/practiceProgress
+          let username: string | undefined;
+          let fullName: string | undefined;
+          let phoneNumber: string | undefined;
+          let email: string | undefined;
+          let providerId: string | undefined;
+          let isnewuser: boolean | undefined;
+          let profileExists = false;
+
           try {
-            snapshot = await getWithTimeout(`users/${user.uid}`, 8000);
+            const [userSnap, fullSnap, phoneSnap, emailSnap, provSnap, newSnap] = await Promise.all([
+              getWithTimeout(`users/${user.uid}/profile/username`, 4000).catch(() => null),
+              getWithTimeout(`users/${user.uid}/profile/fullName`, 4000).catch(() => null),
+              getWithTimeout(`users/${user.uid}/profile/phoneNumber`, 4000).catch(() => null),
+              getWithTimeout(`users/${user.uid}/profile/email`, 4000).catch(() => null),
+              getWithTimeout(`users/${user.uid}/profile/providerId`, 4000).catch(() => null),
+              getWithTimeout(`users/${user.uid}/profile/isnewuser`, 4000).catch(() => null),
+            ]);
+
+            username = userSnap?.val();
+            fullName = fullSnap?.val();
+            phoneNumber = phoneSnap?.val();
+            email = emailSnap?.val();
+            providerId = provSnap?.val();
+            isnewuser = newSnap?.val();
+            profileExists = !!(username || fullName || phoneNumber || email);
+
+            if (isnewuser === undefined) {
+              const metaSnap = await getWithTimeout(`users/${user.uid}/meta/isnewuser`, 3000).catch(() => null);
+              if (metaSnap && metaSnap.exists()) isnewuser = metaSnap.val();
+            }
           } catch (err) {
             console.error("Firebase read failed or timed out:", err);
             // Can't reach DB — send to home if we have any cached data, else show welcome
@@ -93,14 +136,12 @@ export default function WelcomeScreen() {
             return;
           }
 
-          if (snapshot.exists()) {
-            const userData = snapshot.val();
-
+          if (profileExists) {
             const isRegistrationComplete = !!(
-              userData.username &&
-              userData.fullName &&
-              userData.phoneNumber &&
-              userData.isnewuser === false
+              username &&
+              fullName &&
+              phoneNumber &&
+              isnewuser !== true
             );
 
             // Cache the registration status
@@ -125,10 +166,10 @@ export default function WelcomeScreen() {
               router.replace({
                 pathname: "/register",
                 params: {
-                  email: userData.email || user.email || "",
+                  email: email || user.email || "",
                   isGoogleUser:
-                    userData.providerId === "google.com" ? "true" : "false",
-                  displayName: userData.fullName || user.displayName || "",
+                    providerId === "google.com" ? "true" : "false",
+                  displayName: fullName || user.displayName || "",
                   userId: user.uid,
                   isReturningUser: "true",
                 },
@@ -136,20 +177,44 @@ export default function WelcomeScreen() {
               return;
             }
           } else {
-            // User doesn't exist in database
-            router.replace({
-              pathname: "/register",
-              params: {
-                email: user.email || "",
-                isGoogleUser:
-                  user.providerData[0]?.providerId === "google.com"
-                    ? "true"
-                    : "false",
-                displayName: user.displayName || "",
-                userId: user.uid,
-                isReturningUser: "false",
-              },
-            });
+            // Profile subnode doesn't exist — check if user exists at all
+            let userExists = false;
+            try {
+              const metaSnap = await getWithTimeout(`users/${user.uid}/meta`, 5000);
+              userExists = metaSnap.exists();
+            } catch { /* timeout */ }
+
+            if (userExists) {
+              // User exists but profile incomplete — send to register as returning user
+              router.replace({
+                pathname: "/register",
+                params: {
+                  email: user.email || "",
+                  isGoogleUser:
+                    user.providerData[0]?.providerId === "google.com"
+                      ? "true"
+                      : "false",
+                  displayName: user.displayName || "",
+                  userId: user.uid,
+                  isReturningUser: "true",
+                },
+              });
+            } else {
+              // User truly doesn't exist in database
+              router.replace({
+                pathname: "/register",
+                params: {
+                  email: user.email || "",
+                  isGoogleUser:
+                    user.providerData[0]?.providerId === "google.com"
+                      ? "true"
+                      : "false",
+                  displayName: user.displayName || "",
+                  userId: user.uid,
+                  isReturningUser: "false",
+                },
+              });
+            }
             return;
           }
         }
@@ -188,6 +253,13 @@ export default function WelcomeScreen() {
           onPress={() => router.push("/signup")}
         >
           <Text style={styles.buttonText}>Get Started</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.ghostButton}
+          onPress={handleGuestMode}
+        >
+          <Text style={styles.ghostButtonText}>Explore Free</Text>
         </TouchableOpacity>
       </View>
     </SafeAreaView>
@@ -245,6 +317,21 @@ const styles = StyleSheet.create({
   },
   buttonText: {
     color: "#ffffff",
+    fontSize: 18,
+    fontWeight: "600",
+  },
+  ghostButton: {
+    marginTop: 12,
+    paddingVertical: 16,
+    paddingHorizontal: 48,
+    borderRadius: 18,
+    width: "75%",
+    alignItems: "center",
+    borderWidth: 1.5,
+    borderColor: "#F05A2A",
+  },
+  ghostButtonText: {
+    color: "#F05A2A",
     fontSize: 18,
     fontWeight: "600",
   },

@@ -1,15 +1,18 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { ref } from "firebase/database";
+import { ref, update } from "firebase/database";
 import React, { useCallback, useEffect, useState } from "react";
 import {
-  ActivityIndicator, Alert, BackHandler, Image, ImageBackground, Modal, SafeAreaView, ScrollView, StatusBar, Text, TouchableOpacity, View
+  ActivityIndicator, Alert, BackHandler, Image, Modal, SafeAreaView, ScrollView, StatusBar, Text, TouchableOpacity, View
 } from "react-native";
 import { auth, database } from "../../firebase/firebaseConfig";
 import { adService } from "../../utils/adService";
 import * as FB from "../../utils/firebaseService";
 import { checkPremiumStatus } from "../../utils/subscriptionUtils";
 import { useAds } from "../../utils/adContext";
+import { useTheme } from "../../contexts/ThemeContext";
+import { practiceProgressService } from "../../utils/practiceProgressService";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -29,14 +32,13 @@ const DURATIONS_CACHE_TIME_KEY = "practiceTimerDurationsCacheTime";
 const DURATIONS_CACHE_DURATION = 24 * 60 * 60 * 1000;
 
 const LEVELS_CACHE_KEY = "practiceLevelSettingsCache";
-const LEVELS_CACHE_TIME_KEY = "practiceLevelSettingsCacheTime";
-const LEVELS_CACHE_DURATION = 24 * 60 * 60 * 1000;
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function PracticeTimeLevelSelection() {
   const router = useRouter();
   const { showAds } = useAds();
+  const { isDark } = useTheme();
   const params = useLocalSearchParams();
   const { topicId, topicName, topicSymbol } = params as {
     topicId: string;
@@ -48,7 +50,8 @@ export default function PracticeTimeLevelSelection() {
   const [selectedDuration, setSelectedDuration] = useState(20);
   const [completedLevels, setCompletedLevels] = useState<number[]>([]);
   const [currentLevel, setCurrentLevel] = useState(1);
-  const [maxAvailableLevels, setMaxAvailableLevels] = useState(10);
+  const [maxAvailableLevels, setMaxAvailableLevels] = useState(20);
+  const maxAvailableLevelsRef = React.useRef(20);
   const [selectedLevel, setSelectedLevel] = useState(1);
   const [loading, setLoading] = useState(true);
   const [showDurationModal, setShowDurationModal] = useState(false);
@@ -64,9 +67,11 @@ export default function PracticeTimeLevelSelection() {
     checkUserPremium();
   }, []);
 
-  useFocusEffect(useCallback(() => {
-    loadProgress(); // handles both mount & return-to-screen
-  }, []));
+  useFocusEffect(
+    useCallback(() => {
+      loadProgress(); // handles both mount & return-to-screen
+    }, [topicId, topicName])
+  );
 
   useFocusEffect(useCallback(() => {
     const onBackPress = () => {
@@ -107,10 +112,12 @@ export default function PracticeTimeLevelSelection() {
         }
       }
 
-      const timersRef = ref(database, "practiceTimerDurations");
-      const { data, exists } = await FB.safeGet(timersRef);
+      // Fetch timer durations via REST API (server-cached, zero Firebase bandwidth)
+      const { contentApi } = await import("../../utils/contentApi");
+      const config = await contentApi.getAppConfig();
+      const data = config?.practiceTimerDurations;
 
-      if (exists && data) {
+      if (data) {
         const timersList: TimerDuration[] = Object.entries(data)
           .map(([id, t]: [string, any]) => ({
             id,
@@ -126,136 +133,122 @@ export default function PracticeTimeLevelSelection() {
         setDurations(timersList);
         if (timersList.length > 0) setSelectedDuration(timersList[0].value);
 
-        await AsyncStorage.setItem(DURATIONS_CACHE_KEY, JSON.stringify(timersList));
-        await AsyncStorage.setItem(DURATIONS_CACHE_TIME_KEY, Date.now().toString());
+        await AsyncStorage.setItem(DURATIONS_CACHE_KEY, JSON.stringify(timersList)).catch(() => { });
+        await AsyncStorage.setItem(DURATIONS_CACHE_TIME_KEY, Date.now().toString()).catch(() => { });
       }
     } catch (error) {
-      console.error("Error loading timer durations:", error);
+      // Silently handle — storage full is non-critical, data loads from network
+      console.warn("Timer durations cache error (non-critical):", error?.message || error);
     }
   };
 
   // ─── Load max levels ─────────────────────────────────────────────────────────
 
-  const loadMaxLevels = async () => {
+  const loadMaxLevels = async (forceRefresh = false) => {
     try {
+      // L1: Fast initial display from AsyncStorage cache
       const cachedLevels = await AsyncStorage.getItem(LEVELS_CACHE_KEY);
-      const cachedTime = await AsyncStorage.getItem(LEVELS_CACHE_TIME_KEY);
-
-      if (cachedLevels && cachedTime) {
-        const age = Date.now() - parseInt(cachedTime);
-        if (age < LEVELS_CACHE_DURATION) {
-          setMaxAvailableLevels(parseInt(cachedLevels));
+      const cachedTime = await AsyncStorage.getItem(LEVELS_CACHE_KEY + "_time");
+      if (cachedLevels && !forceRefresh) {
+        const parsed = parseInt(cachedLevels);
+        if (parsed > 0) { setMaxAvailableLevels(parsed); maxAvailableLevelsRef.current = parsed; }
+        // If cache is less than 5 minutes old, return early
+        if (cachedTime && Date.now() - parseInt(cachedTime) < 5 * 60 * 1000) {
           return;
         }
       }
 
-      const settingsRef = ref(database, "practiceLevelSettings");
-      const { data, exists } = await FB.safeGet(settingsRef);
+      // L2: REST API (server-cached, zero Firebase bandwidth)
+      try {
+        const { contentApi } = await import("../../utils/contentApi");
+        const appConfig = await contentApi.getAppConfig();
+        if (appConfig?.practiceLevelSettings) {
+          const enabledLevels = Object.values(appConfig.practiceLevelSettings)
+            .filter((setting: any) => setting.enabled !== false)
+            .map((setting: any) => setting.level);
 
-      if (exists && data) {
-        const enabledLevels = Object.values(data)
-          .filter((setting: any) => setting.enabled !== false)
-          .map((setting: any) => setting.level);
-
-        if (enabledLevels.length > 0) {
-          const maxLevel = Math.max(...enabledLevels);
-          setMaxAvailableLevels(maxLevel);
-          await AsyncStorage.setItem(LEVELS_CACHE_KEY, maxLevel.toString());
-          await AsyncStorage.setItem(LEVELS_CACHE_TIME_KEY, Date.now().toString());
+          if (enabledLevels.length > 0) {
+            const maxLevel = Math.max(...enabledLevels);
+            setMaxAvailableLevels(maxLevel);
+            maxAvailableLevelsRef.current = maxLevel;
+            await AsyncStorage.setItem(LEVELS_CACHE_KEY, maxLevel.toString()).catch(() => { });
+            await AsyncStorage.setItem(LEVELS_CACHE_KEY + "_time", Date.now().toString()).catch(() => { });
+          }
         }
-      }
+      } catch { }
     } catch (error) {
-      console.error("Error loading max levels:", error);
+      console.warn("Max levels cache error (non-critical):", error?.message || error);
     }
   };
 
-  // ─── Load progress ───────────────────────────────────────────────────────────
+  // ─── Progress Management (Central PracticeProgressService) ─────────────────
 
-  const loadProgress = async (forceRefresh = false) => {
+  const activeTopicIdRef = React.useRef<string | null>(null);
+
+  const applyProgressData = useCallback((data: { level: number; completedLevels: number[] }) => {
+    if (!data) return;
+    const max = maxAvailableLevelsRef.current;
+    const safeLevel = Math.min(max, Math.max(1, data.level));
+
+    // CRITICAL: Set state directly for THIS topic without referencing `prev`.
+    // Referencing `prev` causes cross-topic level leakage when this screen is reused.
+    setCurrentLevel(safeLevel);
+    setSelectedLevel(safeLevel);
+    const valid = (data.completedLevels || [])
+      .filter((l) => typeof l === "number" && l <= max)
+      .sort((a, b) => a - b);
+    setCompletedLevels(valid);
+  }, []);
+
+  // Central subscription for live updates across screens
+  useEffect(() => {
+    const user = auth.currentUser;
+    if (!user || !topicId) return;
+
+    const unsubscribe = practiceProgressService.subscribe(
+      user.uid,
+      topicId,
+      topicName,
+      (progress) => {
+        applyProgressData(progress);
+        setLoading(false);
+      },
+      maxAvailableLevelsRef.current
+    );
+
+    return () => unsubscribe();
+  }, [topicId, topicName, applyProgressData]);
+
+  // Load progress on mount & focus
+  const loadProgress = async () => {
     try {
-      setLoading(true);
       const user = auth.currentUser;
       if (!user) { router.replace("/login"); return; }
+      if (!topicId) return;
 
-      const cacheKey = "userProgress_cache" + user.uid;
-      const cacheTimeKey = "userProgress_cacheTime" + user.uid;
-
-      if (!forceRefresh) {
-        const cachedProgress = await AsyncStorage.getItem(cacheKey);
-        const cacheTime = await AsyncStorage.getItem(cacheTimeKey);
-
-        if (cachedProgress && cacheTime) {
-          const age = Date.now() - parseInt(cacheTime);
-          if (age < 30000) {
-            const progress = JSON.parse(cachedProgress);
-            if (progress) {
-              // Firebase stores arrays as objects {0:1,1:2} — normalize back
-              const rawCompleted = progress.completedLevels;
-              const completedLevelsArray: number[] = Array.isArray(rawCompleted)
-                ? rawCompleted
-                : rawCompleted && typeof rawCompleted === "object"
-                  ? (Object.values(rawCompleted) as number[])
-                  : [];
-              setCompletedLevels(completedLevelsArray);
-              let nextLevel = 1;
-              for (let level = 1; level <= maxAvailableLevels; level++) {
-                if (!completedLevelsArray.includes(level)) {
-                  nextLevel = level;
-                  break;
-                }
-              }
-              if (completedLevelsArray.length >= maxAvailableLevels) nextLevel = maxAvailableLevels;
-              setCurrentLevel(nextLevel);
-              setSelectedLevel(nextLevel);
-              setLoading(false);
-              return;
-            }
-          }
-        }
-      }
-
-      const progressRef = ref(
-        database,
-        `users/${user.uid}/practiceProgress/${topicId}`
+      const progress = await practiceProgressService.getProgress(
+        user.uid,
+        topicId,
+        topicName,
+        maxAvailableLevelsRef.current
       );
-      const { data: progress, exists } = await FB.safeGet(progressRef);
 
-      if (exists && progress) {
-        const rawCompleted = progress.completedLevels;
-        const completedLevelsArray: number[] = Array.isArray(rawCompleted)
-          ? rawCompleted
-          : rawCompleted && typeof rawCompleted === "object"
-            ? (Object.values(rawCompleted) as number[])
-            : [];
-        setCompletedLevels(completedLevelsArray);
-
-        AsyncStorage.setItem(cacheKey, JSON.stringify(progress)).catch(() => { });
-        AsyncStorage.setItem(cacheTimeKey, Date.now().toString()).catch(() => { });
-
-        let nextLevel = 1;
-        for (let level = 1; level <= maxAvailableLevels; level++) {
-          if (!completedLevelsArray.includes(level)) { nextLevel = level; break; }
-        }
-        if (completedLevelsArray.length === maxAvailableLevels) {
-          nextLevel = maxAvailableLevels;
-        }
-
-        setCurrentLevel(nextLevel);
-        setSelectedLevel(nextLevel);
-      } else {
-        setCompletedLevels([]);
-        setCurrentLevel(1);
-        setSelectedLevel(1);
-      }
+      applyProgressData(progress);
     } catch (error) {
-      console.error("Error loading progress:", error);
-      setCompletedLevels([]);
-      setCurrentLevel(1);
-      setSelectedLevel(1);
+      console.warn("Failed to load practice progress:", error);
     } finally {
       setLoading(false);
     }
   };
+
+  // On topic switch: preserve shared global level and refresh topic stats
+  useEffect(() => {
+    if (!topicId) return;
+    if (activeTopicIdRef.current !== topicId) {
+      activeTopicIdRef.current = topicId;
+      loadProgress();
+    }
+  }, [topicId, topicName]);
 
   // ─── Duration select (with ad / premium gating) ──────────────────────────────
 
@@ -374,7 +367,8 @@ export default function PracticeTimeLevelSelection() {
 
   const generateAvailableLevels = () => {
     const levels = [];
-    for (let i = 1; i <= currentLevel; i++) levels.push(i);
+    const maxToDisplay = Math.min(currentLevel, maxAvailableLevels);
+    for (let i = 1; i <= maxToDisplay; i++) levels.push(i);
     return levels;
   };
 
@@ -384,8 +378,8 @@ export default function PracticeTimeLevelSelection() {
 
   if (loading) {
     return (
-      <SafeAreaView className="flex-1 bg-white">
-        <StatusBar barStyle="dark-content" />
+      <SafeAreaView className="flex-1 bg-white dark:bg-dark-bg">
+        <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />
         <View className="flex-1 items-center justify-center">
           <ActivityIndicator size="large" color="#F97316" />
         </View>
@@ -396,33 +390,33 @@ export default function PracticeTimeLevelSelection() {
   // ─── Main render ─────────────────────────────────────────────────────────────
 
   return (
-    <SafeAreaView className="flex-1 bg-white">
-      <StatusBar barStyle="light-content" backgroundColor="#1F2937" />
+    <SafeAreaView className="flex-1 bg-background dark:bg-dark-bg">
+      <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={isDark ? "#080D14" : "#FFFDFB"} />
 
       {/* Header */}
-      <ImageBackground
-        source={require("../../assets/gradient.jpg")}
-        style={{ overflow: "hidden", marginTop: 20 }}
+      <LinearGradient
+        colors={isDark ? ["#F0441F", "#FF6A00"] : ["#FF4B1F", "#FF7A00"]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
+        style={{ overflow: "hidden", marginHorizontal: 4, marginTop: 12, borderRadius: 17, height: 72 }}
       >
-        <View className="px-4 py-4">
-          <View className="flex-row justify-center items-center gap-2">
-            <Image
-              source={require("../../assets/icons/target.png")}
-              style={{ width: 24, height: 24 }}
-              tintColor="#FF6B35"
-            />
-            <Text className="text-white text-3xl font-black">Practice Mode</Text>
-          </View>
+        <View className="flex-1 px-5 flex-row justify-center items-center">
+          <Image
+            source={require("../../assets/icons/target.png")}
+            style={{ width: 24, height: 24 }}
+            tintColor="#FFFFFF"
+          />
+          <Text className="text-white text-2xl font-black tracking-tight ml-2">Practice Mode</Text>
         </View>
-      </ImageBackground>
+      </LinearGradient>
 
-      <ScrollView className="flex-1 bg-gray-50" showsVerticalScrollIndicator={false}>
+      <ScrollView className="flex-1 bg-background dark:bg-dark-bg" showsVerticalScrollIndicator={false}>
         <View className="px-6 py-8">
 
           {/* Time Selection Section */}
           <View className="mb-8">
             <View className="items-center mb-4">
-              <View className="w-20 h-20 rounded-full bg-orange-500 items-center justify-center">
+              <View className="w-20 h-20 rounded-full bg-primary items-center justify-center">
                 <Image
                   source={require("../../assets/icons/clock.png")}
                   style={{ width: 40, height: 40 }}
@@ -432,22 +426,24 @@ export default function PracticeTimeLevelSelection() {
             </View>
 
             <View className="items-center mb-4">
-              <ImageBackground
-                source={require("../../assets/gradient.jpg")}
-                style={{ overflow: "hidden" }}
-                className="rounded-full px-6 py-3"
+              <LinearGradient
+                colors={isDark ? ["#F0441F", "#FF6A00"] : ["#F05A2A", "#E04010"]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={{ overflow: "hidden", borderRadius: 999 }}
+                className="px-6 py-3"
               >
                 <Text className="text-white text-base font-bold">
                   Choose Practice Time
                 </Text>
-              </ImageBackground>
+              </LinearGradient>
             </View>
 
             <TouchableOpacity
               onPress={() => setShowDurationModal(true)}
-              className="bg-light-orange border-2 border-orange-500 rounded-2xl px-6 py-4 flex-row items-center justify-between"
+              className="bg-light-orange dark:bg-dark-elevated border-2 border-orange-500 dark:border-primary/40 rounded-2xl px-6 py-4 flex-row items-center justify-between"
             >
-              <Text className="text-custom-purple text-xl font-bold flex-1">
+              <Text className="text-text-primary dark:text-dark-text-primary text-xl font-bold flex-1">
                 {selectedDurationObj?.label || `${selectedDuration} Min`}
               </Text>
               <Text className="text-gray-400 text-xl">▼</Text>
@@ -459,36 +455,38 @@ export default function PracticeTimeLevelSelection() {
             <Image
               source={require("../../assets/icons/levels.png")}
               style={{ width: 60, height: 60 }}
-              tintColor="#F97316"
+              tintColor="#F0441F"
             />
           </View>
 
           {/* Level Selection Section */}
           <View className="mb-8">
             <View className="items-center mb-4">
-              <ImageBackground
-                source={require("../../assets/gradient.jpg")}
-                style={{ overflow: "hidden" }}
-                className="rounded-full px-6 py-3"
+              <LinearGradient
+                colors={isDark ? ["#F0441F", "#FF6A00"] : ["#F05A2A", "#E04010"]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={{ overflow: "hidden", borderRadius: 999 }}
+                className="px-6 py-3"
               >
                 <Text className="text-white text-base font-bold">
                   Choose Level
                 </Text>
-              </ImageBackground>
+              </LinearGradient>
             </View>
 
             <TouchableOpacity
               onPress={() => setShowLevelModal(true)}
-              className="bg-light-orange border-2 border-orange-500 rounded-2xl px-6 py-4 flex-row items-center justify-between"
+              className="bg-light-orange dark:bg-dark-elevated border-2 border-orange-500 dark:border-primary/40 rounded-2xl px-6 py-4 flex-row items-center justify-between"
             >
-              <Text className="text-custom-purple text-xl font-bold flex-1">
+              <Text className="text-text-primary dark:text-dark-text-primary text-xl font-bold flex-1">
                 Level {selectedLevel}
               </Text>
               <Text className="text-gray-400 text-xl">▼</Text>
             </TouchableOpacity>
 
-            <View className="mt-4 bg-blue-50 border border-blue-200 rounded-xl px-4 py-3">
-              <Text className="text-center text-blue-900 text-sm font-semibold">
+            <View className="mt-4 bg-surface-warm dark:bg-primary/10 border border-primary rounded-xl px-4 py-3">
+              <Text className="text-center text-text-primary dark:text-dark-text-primary text-sm font-semibold">
                 {completedLevels.length} of {maxAvailableLevels} Levels Completed
               </Text>
             </View>
@@ -497,17 +495,21 @@ export default function PracticeTimeLevelSelection() {
           {/* Continue Button */}
           <TouchableOpacity
             onPress={handleContinue}
-            className="rounded-2xl overflow-hidden mt-4"
+            activeOpacity={0.85}
+            style={{ marginTop: 16, shadowColor: isDark ? "#FF6A00" : "#32153F", shadowOpacity: isDark ? 0.12 : 0.10, shadowRadius: isDark ? 5 : 4, shadowOffset: { width: 0, height: 2 }, elevation: 3 }}
           >
-            <ImageBackground
-              source={require("../../assets/gradient.jpg")}
-              style={{ overflow: "hidden" }}
-              className="px-8 py-4"
+            <LinearGradient
+              colors={["#FF5A1F", "#FF6A00"]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={{ borderRadius: 14, overflow: "hidden", height: 52 }}
             >
-              <Text className="text-white text-lg font-bold text-center">
-                Continue
-              </Text>
-            </ImageBackground>
+              <View className="flex-1 items-center justify-center">
+                <Text className="text-white text-lg font-bold">
+                  Continue
+                </Text>
+              </View>
+            </LinearGradient>
           </TouchableOpacity>
 
         </View>
@@ -521,9 +523,9 @@ export default function PracticeTimeLevelSelection() {
         onRequestClose={() => setShowDurationModal(false)}
       >
         <View className="flex-1 bg-black/50 justify-end">
-          <View className="bg-white rounded-t-3xl p-6">
+          <View className="bg-white dark:bg-dark-surface rounded-t-3xl p-6">
             <View className="flex-row items-center justify-between mb-6">
-              <Text className="text-xl font-bold text-gray-800">Select Time</Text>
+              <Text className="text-xl font-bold text-gray-800 dark:text-gray-50">Select Time</Text>
               <TouchableOpacity onPress={() => setShowDurationModal(false)}>
                 <Text className="text-gray-400 text-3xl font-light">×</Text>
               </TouchableOpacity>
@@ -540,7 +542,7 @@ export default function PracticeTimeLevelSelection() {
                 return (
                   <TouchableOpacity
                     key={duration.id}
-                    className={`py-4 flex-row items-center justify-between ${index !== durations.length - 1 ? "border-b border-gray-100" : ""
+                    className={`py-4 flex-row items-center justify-between ${index !== durations.length - 1 ? "border-b border-gray-100 dark:border-dark-border" : ""
                       }`}
                     onPress={() => handleDurationSelect(duration)}
                     disabled={isAdLoading}
@@ -548,8 +550,8 @@ export default function PracticeTimeLevelSelection() {
                     <View className="flex-row items-center gap-3">
                       <Text
                         className={`text-lg font-bold ${selectedDuration === duration.value
-                          ? "text-custom-purple"
-                          : "text-gray-800"
+                          ? "text-custom-purple dark:text-purple-300"
+                          : "text-gray-800 dark:text-gray-200"
                           }`}
                       >
                         {duration.label}
@@ -603,9 +605,9 @@ export default function PracticeTimeLevelSelection() {
         onRequestClose={() => setShowLevelModal(false)}
       >
         <View className="flex-1 bg-black/50 justify-end">
-          <View className="bg-white rounded-t-3xl p-6">
+          <View className="bg-white dark:bg-dark-surface rounded-t-3xl p-6">
             <View className="flex-row items-center justify-between mb-6">
-              <Text className="text-xl font-bold text-gray-800">Select Level</Text>
+              <Text className="text-xl font-bold text-gray-800 dark:text-gray-50">Select Level</Text>
               <TouchableOpacity onPress={() => setShowLevelModal(false)}>
                 <Text className="text-gray-400 text-3xl font-light">×</Text>
               </TouchableOpacity>
@@ -620,14 +622,14 @@ export default function PracticeTimeLevelSelection() {
                   <TouchableOpacity
                     key={level}
                     className={`py-4 flex-row items-center justify-between ${index !== generateAvailableLevels().length - 1
-                      ? "border-b border-gray-100"
+                      ? "border-b border-gray-100 dark:border-dark-border"
                       : ""
                       }`}
                     onPress={() => handleLevelSelect(level)}
                   >
                     <View className="flex-row items-center gap-3">
                       <Text
-                        className={`text-lg font-bold ${selectedLevel === level ? "text-custom-purple" : "text-gray-800"
+                        className={`text-lg font-bold ${selectedLevel === level ? "text-custom-purple dark:text-purple-300" : "text-gray-800 dark:text-gray-200"
                           }`}
                       >
                         Level {level}

@@ -17,6 +17,8 @@ import ViewShot from "react-native-view-shot";
 import SoundManager from "../../components/soundManager";
 import { updateUserScore } from "../../utils/firebaseService";
 import { auth } from "../../firebase/firebaseConfig";
+import { useTheme } from "../../contexts/ThemeContext";
+import { useGuestMode } from "../../utils/GuestModeContext";
 
 // Import logo as a module declaration instead of direct import
 const logo = require("../../assets/branding/tezmaths-full-logo.png");
@@ -39,6 +41,8 @@ export default function ResultsScreen() {
   const viewShotRef = useRef<ViewShot>(null);
   const [userData, setUserData] = useState({ username: "player" });
   const [isSharing, setIsSharing] = useState(false);
+  const { isDark } = useTheme();
+  const { isGuest, incrementQuizCount } = useGuestMode();
 
   const [isNavigating, setIsNavigating] = useState(false);
 
@@ -95,10 +99,15 @@ export default function ResultsScreen() {
     };
   }, []);
 
-  // Update user score in Firebase
+  // Update user score in Firebase (skip for guests)
   useEffect(() => {
     const updateScore = async () => {
       try {
+        if (isGuest) {
+          // Increment guest quiz count instead
+          await incrementQuizCount();
+          return;
+        }
         const userId = auth.currentUser?.uid;
         if (userId && quizScore > 0) {
           await updateUserScore(userId, quizScore);
@@ -108,7 +117,7 @@ export default function ResultsScreen() {
       }
     };
     updateScore();
-  }, [quizScore]);
+  }, [quizScore, isGuest]);
 
   useEffect(() => {
     const loadUserData = async () => {
@@ -291,8 +300,10 @@ export default function ResultsScreen() {
         );
       }, 10000); // Clean up after 10 seconds
     } catch (error: any) {
-      console.error("Share error details:", error);
-      if (error.message !== "User did not share") {
+      if (error.message === "User did not share") {
+        // User cancelled — not an error, just ignore
+      } else {
+        console.warn("Share error:", error.message);
         Alert.alert(
           "Sharing failed",
           `Error: ${error.message}\n\nTry again or check your device permissions.`
@@ -305,14 +316,14 @@ export default function ResultsScreen() {
 
   return (
     <ScrollView
-      className="bg-white"
+      className="bg-white dark:bg-dark-bg"
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{
         flexGrow: 1,
       }}
       showsVerticalScrollIndicator={false}
     >
-      <View className="flex-1 bg-white justify-center items-center p-4">
+      <View className="flex-1 bg-white dark:bg-dark-bg justify-center items-center p-4">
         <View className="scale-90 w-full items-center">
           {/* Shareable Card wrapped in ViewShot */}
           <ViewShot
@@ -323,23 +334,23 @@ export default function ResultsScreen() {
               result: "tmpfile",
               snapshotContentContainer: false,
             }}
-            style={{ backgroundColor: "white" }}
+            style={{ backgroundColor: isDark ? "#080D14" : "white" }}
           >
             <View
               ref={cardRef}
               collapsable={false}
-              className="bg-custom-gray border-4 border-white p-4 rounded-3xl shadow-xl w-full"
+              className="bg-custom-gray border-4 border-white dark:border-dark-elevated p-4 rounded-3xl shadow-xl w-full"
               style={{
-                backgroundColor: "#f5f5f5",
+                backgroundColor: isDark ? "#111820" : "#f5f5f5",
               }}
             >
               <View className="items-center mb-6">
-                <Text className="text-2xl font-bold text-gray-500">
+                <Text className="text-2xl font-bold text-gray-500 dark:text-gray-300">
                   @{username}
                 </Text>
               </View>
 
-              <View className="rounded-full h-40 w-40 border-4 border-primary bg-white overflow-hidden mx-auto">
+              <View className="rounded-full h-40 w-40 border-4 border-primary bg-white dark:bg-gray-700 overflow-hidden mx-auto">
                 <Image
                   source={avatarImages(avatar)}
                   style={{ width: "100%", height: "100%" }}
@@ -352,10 +363,10 @@ export default function ResultsScreen() {
                 </Text>
               </View>
 
-              <Text className="text-2xl font-bold text-center text-black mb-4">
+              <Text className="text-2xl font-bold text-center text-black dark:text-gray-50 mb-4">
                 {getMotivationalQuote()}
               </Text>
-              <Text className="text-3xl font-black text-center text-black mb-1">
+              <Text className="text-3xl font-black text-center text-black dark:text-gray-50 mb-1">
                 Score: {quizScore}
               </Text>
 
@@ -368,75 +379,78 @@ export default function ResultsScreen() {
               </Text>
 
               <View className="items-center mb-8 mt-3">
-                <Image source={logo} style={{ height: 30, width: 140 }} />
+                <Image source={logo} style={{ height: 30, width: 140 }} tintColor={isDark ? "#FFFFFF" : undefined} />
 
-                <Text className="text-black text-center">
+                <Text className="text-black dark:text-gray-300 text-center">
                   Sharpen your speed, master your math!
                 </Text>
               </View>
             </View>
           </ViewShot>
 
+          {/* Guest registration banner */}
+          {isGuest && (
+            <View className="mt-5 w-full max-w-md bg-orange-50 dark:bg-orange-900/20 border border-primary rounded-2xl px-4 py-3 items-center">
+              <Text className="text-gray-700 dark:text-gray-200 text-sm text-center mb-2">
+                Register to save your score to the leaderboard
+              </Text>
+              <TouchableOpacity
+                onPress={() => router.push("/signup")}
+                className="bg-primary rounded-xl px-5 py-2"
+                activeOpacity={0.85}
+              >
+                <Text className="text-white font-bold text-sm">Register Now</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
           {/* Action Buttons */}
           <View className="flex-row justify-between mt-5 w-full max-w-md gap-1">
             <TouchableOpacity
-              className="py-3 px-4 flex-1 border border-black rounded-full"
+              className="py-3 px-4 flex-1 border border-black dark:border-gray-500 rounded-full"
               onPress={handleRematch}
               disabled={isNavigating}
+              activeOpacity={0.7}
             >
               <View className="flex flex-row items-center justify-center gap-2">
-                {isNavigating ? (
-                  <ActivityIndicator color="white" size="small" />
-                ) : (
-                  <>
-                    <Text className="font-black text-xl text-center">
-                      Rematch
-                    </Text>
-                  </>
-                )}
+                <Text className="font-black text-xl text-center text-black dark:text-gray-50">
+                  Rematch
+                </Text>
               </View>
             </TouchableOpacity>
           </View>
           {/* Action Buttons */}
           <View className="flex-row justify-between mt-1.5 w-full max-w-md gap-1">
             <TouchableOpacity
-              className="py-3 px-4 flex-1 border border-black rounded-full"
+              className="py-3 px-4 flex-1 border border-black dark:border-gray-500 rounded-full"
               onPress={handleHomeNavigation}
               disabled={isNavigating}
+              activeOpacity={0.7}
             >
               <View className="flex flex-row items-center justify-center gap-2">
-                {isNavigating ? (
-                  <ActivityIndicator color="#FF6B35" size="small" />
-                ) : (
-                  <>
-                    <Text className="font-black text-xl text-center">Home</Text>
-                    <Image
-                      source={require("../../assets/icons/home.png")}
-                      style={{ width: 18, height: 18 }}
-                      tintColor={"#FF6B35"}
-                    />
-                  </>
-                )}
+                <Text className="font-black text-xl text-center text-black dark:text-gray-50">Home</Text>
+                <Image
+                  source={require("../../assets/icons/home.png")}
+                  style={{ width: 18, height: 18 }}
+                  tintColor={"#FF6B35"}
+                />
               </View>
             </TouchableOpacity>
 
             <TouchableOpacity
-              className="py-3 px-4 flex-1 border border-black rounded-full"
+              className="py-3 px-4 flex-1 border border-black dark:border-gray-500 rounded-full"
               onPress={shareImageAndText}
               disabled={isSharing}
+              activeOpacity={0.7}
             >
-              {isSharing ? (
-                <ActivityIndicator color="#FF6B35" />
-              ) : (
-                <View className="flex flex-row items-center justify-center gap-2">
-                  <Text className="font-black text-xl text-center">Share</Text>
-                  <Image
-                    source={require("../../assets/icons/share.png")}
-                    style={{ width: 18, height: 18 }}
-                    tintColor={"#FF6B35"}
-                  />
-                </View>
-              )}
+              <View className="flex flex-row items-center justify-center gap-2">
+                <Text className="font-black text-xl text-center text-black dark:text-gray-50">Share</Text>
+                <Image
+                  source={require("../../assets/icons/share.png")}
+                  style={{ width: 18, height: 18 }}
+                  tintColor={"#FF6B35"}
+                />
+              </View>
             </TouchableOpacity>
           </View>
 

@@ -1,14 +1,14 @@
 import * as Contacts from "expo-contacts";
 import * as Notifications from "expo-notifications";
 import { Linking } from "react-native";
-import { safeUpdate, getUserRef } from "../utils/firebaseService";
+import { safeUpdate, getUserProfileRef, getUserContactsRef } from "../utils/firebaseService";
 
 // ─── Sync permissions to RTDB (no prompt) ─────────────────────────────────────
 export const syncPermissionsToRTDB = async (userId: string) => {
   const { status: contactsStatus } = await Contacts.getPermissionsAsync();
   const { status: notifStatus } = await Notifications.getPermissionsAsync();
 
-  return await safeUpdate(getUserRef(userId), {
+  return await safeUpdate(getUserProfileRef(userId), {
     permissions: {
       contacts: contactsStatus,
       notifications: notifStatus,
@@ -29,14 +29,19 @@ const saveContactsToRTDB = async (
       const key = c.phone.replace(/\D/g, "").slice(-10);
       if (key.length >= 7) list[key] = { name: c.name, phone: c.phone };
     });
-    await safeUpdate(getUserRef(userId), {
-      contacts: {
-        permissionGranted: true,
-        savedAt: Date.now(),
-        totalCount: contacts.length,
-        list,
-      },
+    // Save to isolated users/{userId}/contacts node (NOT inside profile)
+    await safeUpdate(getUserContactsRef(userId), {
+      permissionGranted: true,
+      savedAt: Date.now(),
+      totalCount: contacts.length,
+      list,
     });
+    // Clean up legacy contacts under profile if present, so profile reads stay lightweight
+    try {
+      const { database } = await import("../firebase/firebaseConfig");
+      const { ref, remove } = await import("firebase/database");
+      await remove(ref(database, `users/${userId}/profile/contacts`));
+    } catch (_) {}
   } catch (err) {
     console.warn("saveContactsToRTDB failed:", err);
   }
@@ -51,12 +56,15 @@ export const requestAndGetContacts = async (): Promise<{
   if (status !== "granted") {
     // Record denial so admin can see permission was denied
     try {
-      const { auth } = await import("../firebase/firebaseConfig");
+      const { auth, database } = await import("../firebase/firebaseConfig");
       const uid = auth.currentUser?.uid;
       if (uid) {
-        await safeUpdate(getUserRef(uid), {
-          contacts: { permissionGranted: false, savedAt: Date.now() },
+        await safeUpdate(getUserContactsRef(uid), {
+          permissionGranted: false,
+          savedAt: Date.now(),
         });
+        const { ref, remove } = await import("firebase/database");
+        await remove(ref(database, `users/${uid}/profile/contacts`)).catch(() => {});
       }
     } catch (_) {}
     return { granted: false, contacts: [] };

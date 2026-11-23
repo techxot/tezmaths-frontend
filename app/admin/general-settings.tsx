@@ -13,6 +13,7 @@ import {
   View,
 } from "react-native";
 import { database } from "../../firebase/firebaseConfig";
+import { useTheme } from "../../contexts/ThemeContext";
 
 type TabType = "achievements" | "streaks" | "leaderboard" | "practice";
 
@@ -136,6 +137,7 @@ const DEFAULT_PRACTICE_CONFIG: PracticeConfig = {
 };
 
 export default function GeneralSettings() {
+  const { isDark } = useTheme();
   const [activeTab, setActiveTab] = useState<TabType>("achievements");
   const [loading, setLoading] = useState(true);
 
@@ -186,12 +188,37 @@ export default function GeneralSettings() {
     try {
       setLoading(true);
 
+      const AsyncStorageModule = await import("@react-native-async-storage/async-storage");
+      const Storage = AsyncStorageModule.default;
+      const CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours
+      const now = Date.now();
+
+      // Helper to read with cache
+      const cachedRead = async (path: string, cacheKey: string) => {
+        try {
+          const cached = await Storage.getItem(cacheKey);
+          const cachedTime = await Storage.getItem(`${cacheKey}_time`);
+          if (cached && cachedTime && now - parseInt(cachedTime) < CACHE_TTL) {
+            return JSON.parse(cached);
+          }
+        } catch { /* cache miss */ }
+
+        const snapshot = await get(ref(database, path));
+        if (snapshot.exists()) {
+          const data = snapshot.val();
+          try {
+            await Storage.setItem(cacheKey, JSON.stringify(data));
+            await Storage.setItem(`${cacheKey}_time`, now.toString());
+          } catch { /* non-critical */ }
+          return data;
+        }
+        return null;
+      };
+
       // Load Achievements
-      const achievementsRef = ref(database, "achievements");
-      const achSnapshot = await get(achievementsRef);
-      if (achSnapshot.exists()) {
-        const data = achSnapshot.val();
-        const achList: Achievement[] = Object.entries(data).map(
+      const achData = await cachedRead("achievements", "admin_achievements_cache");
+      if (achData) {
+        const achList: Achievement[] = Object.entries(achData).map(
           ([id, a]: [string, any]) => ({
             id,
             name: a.name,
@@ -207,25 +234,16 @@ export default function GeneralSettings() {
       }
 
       // Load Streak Config
-      const streakRef = ref(database, "streakConfig");
-      const streakSnapshot = await get(streakRef);
-      if (streakSnapshot.exists()) {
-        setStreakConfig(streakSnapshot.val());
-      }
+      const streakData = await cachedRead("streakConfig", "admin_streakConfig_cache");
+      if (streakData) setStreakConfig(streakData);
 
       // Load Leaderboard Config
-      const leaderboardRef = ref(database, "leaderboardConfig");
-      const leaderboardSnapshot = await get(leaderboardRef);
-      if (leaderboardSnapshot.exists()) {
-        setLeaderboardConfig(leaderboardSnapshot.val());
-      }
+      const lbData = await cachedRead("leaderboardConfig", "admin_leaderboardConfig_cache");
+      if (lbData) setLeaderboardConfig(lbData);
 
       // Load Practice Config
-      const practiceRef = ref(database, "practiceConfig");
-      const practiceSnapshot = await get(practiceRef);
-      if (practiceSnapshot.exists()) {
-        setPracticeConfig(practiceSnapshot.val());
-      }
+      const practiceData = await cachedRead("practiceConfig", "admin_practiceConfig_cache");
+      if (practiceData) setPracticeConfig(practiceData);
     } catch (error) {
       console.error("Error loading settings:", error);
     } finally {
@@ -454,33 +472,33 @@ export default function GeneralSettings() {
 
   if (loading) {
     return (
-      <View className="flex-1 justify-center items-center bg-custom-gray">
+      <View className="flex-1 justify-center items-center bg-custom-gray dark:bg-dark-bg">
         <ActivityIndicator size="large" color="#F97316" />
       </View>
     );
   }
 
   return (
-    <View className="flex-1 bg-custom-gray">
+    <View className="flex-1 bg-custom-gray dark:bg-dark-bg">
       {/* Header */}
-      <View className="p-6 bg-white border-b border-gray-200">
-        <Text className="text-3xl font-bold text-black text-center mb-2">
+      <View className="p-6 bg-white dark:bg-dark-surface border-b border-gray-200 dark:border-dark-border">
+        <Text className="text-3xl font-bold text-black dark:text-gray-50 text-center mb-2">
           General Settings
         </Text>
-        <Text className="text-gray-600 text-center">
+        <Text className="text-gray-600 dark:text-gray-300 text-center">
           Configure achievements, streaks, and app behavior
         </Text>
       </View>
 
       {/* Tab Buttons */}
-      <View className="flex-row bg-white border-b border-gray-200">
+      <View className="flex-row bg-white dark:bg-dark-surface border-b border-gray-200 dark:border-dark-border">
         <TouchableOpacity
           className={`flex-1 py-4 ${activeTab === "achievements" ? "border-b-2 border-primary" : ""
             }`}
           onPress={() => setActiveTab("achievements")}
         >
           <Text
-            className={`text-center font-semibold text-xs ${activeTab === "achievements" ? "text-primary" : "text-gray-600"
+            className={`text-center font-semibold text-xs ${activeTab === "achievements" ? "text-primary" : "text-gray-600 dark:text-gray-300"
               }`}
           >
             Achievements
@@ -492,7 +510,7 @@ export default function GeneralSettings() {
           onPress={() => setActiveTab("streaks")}
         >
           <Text
-            className={`text-center font-semibold text-xs ${activeTab === "streaks" ? "text-primary" : "text-gray-600"
+            className={`text-center font-semibold text-xs ${activeTab === "streaks" ? "text-primary" : "text-gray-600 dark:text-gray-300"
               }`}
           >
             Streaks
@@ -504,7 +522,7 @@ export default function GeneralSettings() {
           onPress={() => setActiveTab("leaderboard")}
         >
           <Text
-            className={`text-center font-semibold text-xs ${activeTab === "leaderboard" ? "text-primary" : "text-gray-600"
+            className={`text-center font-semibold text-xs ${activeTab === "leaderboard" ? "text-primary" : "text-gray-600 dark:text-gray-300"
               }`}
           >
             Leaderboard
@@ -516,7 +534,7 @@ export default function GeneralSettings() {
           onPress={() => setActiveTab("practice")}
         >
           <Text
-            className={`text-center font-semibold text-xs ${activeTab === "practice" ? "text-primary" : "text-gray-600"
+            className={`text-center font-semibold text-xs ${activeTab === "practice" ? "text-primary" : "text-gray-600 dark:text-gray-300"
               }`}
           >
             Practice
@@ -527,8 +545,8 @@ export default function GeneralSettings() {
       {/* Achievements Tab */}
       {activeTab === "achievements" && (
         <View className="flex-1">
-          <View className="p-4 flex-row justify-between items-center border-b border-gray-200">
-            <Text className="text-lg font-bold">
+          <View className="p-4 flex-row justify-between items-center border-b border-gray-200 dark:border-dark-border">
+            <Text className="text-lg font-bold text-black dark:text-gray-50">
               Achievements ({achievements.length})
             </Text>
             <TouchableOpacity
@@ -543,13 +561,13 @@ export default function GeneralSettings() {
             {achievements.map((achievement) => (
               <View
                 key={achievement.id}
-                className="bg-white p-4 rounded-xl mb-3 border border-gray-200"
+                className="bg-white dark:bg-dark-surface p-4 rounded-xl mb-3 border border-gray-200 dark:border-dark-border"
               >
                 <View className="flex-row items-center mb-2">
                   <Text className="text-3xl mr-3">{achievement.icon}</Text>
                   <View className="flex-1">
-                    <Text className="text-lg font-bold">{achievement.name}</Text>
-                    <Text className="text-sm text-gray-600">
+                    <Text className="text-lg font-bold text-black dark:text-gray-50">{achievement.name}</Text>
+                    <Text className="text-sm text-gray-600 dark:text-gray-300">
                       {achievement.description}
                     </Text>
                   </View>
@@ -566,21 +584,21 @@ export default function GeneralSettings() {
                   </View>
                 </View>
 
-                <View className="bg-gray-50 p-3 rounded-lg mb-2">
+                <View className="bg-gray-50 dark:bg-gray-800 p-3 rounded-lg mb-2">
                   <View className="flex-row justify-between mb-1">
-                    <Text className="text-xs text-gray-600">Type:</Text>
+                    <Text className="text-xs text-gray-600 dark:text-gray-300">Type:</Text>
                     <Text className="text-xs font-semibold capitalize">
                       {achievement.type}
                     </Text>
                   </View>
                   <View className="flex-row justify-between mb-1">
-                    <Text className="text-xs text-gray-600">Requirement:</Text>
+                    <Text className="text-xs text-gray-600 dark:text-gray-300">Requirement:</Text>
                     <Text className="text-xs font-semibold">
                       {achievement.requirement}
                     </Text>
                   </View>
                   <View className="flex-row justify-between">
-                    <Text className="text-xs text-gray-600">Reward:</Text>
+                    <Text className="text-xs text-gray-600 dark:text-gray-300">Reward:</Text>
                     <Text className="text-xs font-semibold text-green-600">
                       {achievement.reward} points
                     </Text>
@@ -604,11 +622,12 @@ export default function GeneralSettings() {
       {/* Streaks Tab */}
       {activeTab === "streaks" && (
         <ScrollView className="flex-1 p-4">
-          <View className="bg-white rounded-xl p-4 mb-4">
-            <Text className="text-xl font-bold mb-3">Daily Reward</Text>
+          <View className="bg-white dark:bg-dark-surface rounded-xl p-4 mb-4">
+            <Text className="text-xl font-bold text-black dark:text-gray-50 mb-3">Daily Reward</Text>
             <TextInput
               placeholderTextColor="#6B7280"
-              className="bg-gray-100 p-3 rounded-xl"
+              className="bg-gray-100 dark:bg-gray-700 p-3 rounded-xl"
+              style={{ color: isDark ? "#F9FAFB" : "#000000" }}
               placeholder="Points per day"
               value={streakConfig.dailyReward.toString()}
               onChangeText={handleUpdateDailyReward}
@@ -616,9 +635,9 @@ export default function GeneralSettings() {
             />
           </View>
 
-          <View className="bg-white rounded-xl p-4">
+          <View className="bg-white dark:bg-dark-surface rounded-xl p-4">
             <View className="flex-row items-center justify-between mb-3">
-              <Text className="text-xl font-bold">Milestones</Text>
+              <Text className="text-xl font-bold text-black dark:text-gray-50">Milestones</Text>
               <TouchableOpacity
                 className="bg-primary px-3 py-2 rounded-lg"
                 onPress={handleAddMilestone}
@@ -630,14 +649,14 @@ export default function GeneralSettings() {
             {streakConfig.milestones.map((milestone) => (
               <View
                 key={milestone.days}
-                className="bg-gray-50 p-3 rounded-lg mb-2"
+                className="bg-gray-50 dark:bg-gray-800 p-3 rounded-lg mb-2"
               >
                 <View className="flex-row items-center justify-between">
                   <View className="flex-row items-center flex-1">
                     <Text className="text-2xl mr-2">{milestone.badge}</Text>
                     <View>
-                      <Text className="font-bold">{milestone.days} Days</Text>
-                      <Text className="text-sm text-gray-600">
+                      <Text className="font-bold text-black dark:text-gray-50">{milestone.days} Days</Text>
+                      <Text className="text-sm text-gray-600 dark:text-gray-300">
                         Reward: {milestone.reward} pts
                       </Text>
                     </View>
@@ -658,12 +677,13 @@ export default function GeneralSettings() {
       {/* Leaderboard Tab */}
       {activeTab === "leaderboard" && (
         <ScrollView className="flex-1 p-4">
-          <View className="bg-white rounded-xl p-4 mb-4">
-            <Text className="text-xl font-bold mb-3">Feedback Messages</Text>
+          <View className="bg-white dark:bg-dark-surface rounded-xl p-4 mb-4">
+            <Text className="text-xl font-bold text-black dark:text-gray-50 mb-3">Feedback Messages</Text>
             <View className="flex-row mb-3">
               <TextInput
                 placeholderTextColor="#6B7280"
-                className="flex-1 bg-gray-100 p-3 rounded-xl mr-2"
+                className="flex-1 bg-gray-100 dark:bg-gray-700 p-3 rounded-xl mr-2"
+                style={{ color: isDark ? "#F9FAFB" : "#000000" }}
                 placeholder="Add new message"
                 value={newFeedbackMessage}
                 onChangeText={setNewFeedbackMessage}
@@ -679,9 +699,9 @@ export default function GeneralSettings() {
             {leaderboardConfig.feedbackMessages.map((message, idx) => (
               <View
                 key={idx}
-                className="flex-row items-center justify-between bg-gray-50 p-3 rounded-lg mb-2"
+                className="flex-row items-center justify-between bg-gray-50 dark:bg-gray-800 p-3 rounded-lg mb-2"
               >
-                <Text className="flex-1 text-gray-700">{message}</Text>
+                <Text className="flex-1 text-gray-700 dark:text-gray-200">{message}</Text>
                 <TouchableOpacity
                   className="bg-red-500 px-3 py-1 rounded ml-2"
                   onPress={() => handleDeleteFeedbackMessage(message)}
@@ -692,12 +712,13 @@ export default function GeneralSettings() {
             ))}
           </View>
 
-          <View className="bg-white rounded-xl p-4">
+          <View className="bg-white dark:bg-dark-surface rounded-xl p-4">
             <Text className="text-xl font-bold mb-3">Random Names</Text>
             <View className="flex-row mb-3">
               <TextInput
                 placeholderTextColor="#6B7280"
-                className="flex-1 bg-gray-100 p-3 rounded-xl mr-2"
+                className="flex-1 bg-gray-100 dark:bg-gray-700 p-3 rounded-xl mr-2"
+                style={{ color: isDark ? "#F9FAFB" : "#000000" }}
                 placeholder="Add new name"
                 value={newRandomName}
                 onChangeText={setNewRandomName}
@@ -713,9 +734,9 @@ export default function GeneralSettings() {
             {leaderboardConfig.randomNames.map((name, idx) => (
               <View
                 key={idx}
-                className="flex-row items-center justify-between bg-gray-50 p-3 rounded-lg mb-2"
+                className="flex-row items-center justify-between bg-gray-50 dark:bg-gray-800 p-3 rounded-lg mb-2"
               >
-                <Text className="flex-1 text-gray-700">{name}</Text>
+                <Text className="flex-1 text-gray-700 dark:text-gray-200">{name}</Text>
                 <TouchableOpacity
                   className="bg-red-500 px-3 py-1 rounded ml-2"
                   onPress={() => handleDeleteRandomName(name)}
@@ -731,16 +752,17 @@ export default function GeneralSettings() {
       {/* Practice Tab */}
       {activeTab === "practice" && (
         <ScrollView className="flex-1 p-4">
-          <View className="bg-white rounded-xl p-4 mb-4">
-            <Text className="text-xl font-bold mb-4">Practice Defaults</Text>
+          <View className="bg-white dark:bg-dark-surface rounded-xl p-4 mb-4">
+            <Text className="text-xl font-bold text-black dark:text-gray-50 mb-4">Practice Defaults</Text>
 
             <View className="mb-4">
-              <Text className="text-sm font-semibold mb-2">
+              <Text className="text-sm font-semibold text-black dark:text-gray-50 mb-2">
                 Questions per Level:
               </Text>
               <TextInput
                 placeholderTextColor="#6B7280"
-                className="bg-gray-100 p-3 rounded-xl"
+                className="bg-gray-100 dark:bg-gray-700 p-3 rounded-xl"
+                style={{ color: isDark ? "#F9FAFB" : "#000000" }}
                 placeholder="10"
                 value={practiceConfig.questionsPerLevel.toString()}
                 onChangeText={(value) =>
@@ -754,12 +776,13 @@ export default function GeneralSettings() {
             </View>
 
             <View className="mb-4">
-              <Text className="text-sm font-semibold mb-2">
+              <Text className="text-sm font-semibold text-black dark:text-gray-50 mb-2">
                 Default Time Limit (minutes):
               </Text>
               <TextInput
                 placeholderTextColor="#6B7280"
-                className="bg-gray-100 p-3 rounded-xl"
+                className="bg-gray-100 dark:bg-gray-700 p-3 rounded-xl"
+                style={{ color: isDark ? "#F9FAFB" : "#000000" }}
                 placeholder="30"
                 value={practiceConfig.defaultTimeLimit.toString()}
                 onChangeText={(value) =>
@@ -772,10 +795,10 @@ export default function GeneralSettings() {
               />
             </View>
 
-            <View className="flex-row items-center justify-between bg-gray-100 p-4 rounded-xl">
+            <View className="flex-row items-center justify-between bg-gray-100 dark:bg-gray-700 p-4 rounded-xl">
               <View className="flex-1">
-                <Text className="font-semibold">Enable Level Locks</Text>
-                <Text className="text-xs text-gray-500">
+                <Text className="font-semibold text-black dark:text-gray-50">Enable Level Locks</Text>
+                <Text className="text-xs text-gray-500 dark:text-gray-400 dark:text-gray-400">
                   Users must unlock levels progressively
                 </Text>
               </View>
@@ -799,14 +822,15 @@ export default function GeneralSettings() {
       >
         <View className="flex-1 bg-black/50 justify-end">
           <ScrollView>
-            <View className="bg-white rounded-t-3xl p-6 mt-20">
-              <Text className="text-xl font-bold mb-4">
+            <View className="bg-white dark:bg-dark-surface rounded-t-3xl p-6 mt-20">
+              <Text className="text-xl font-bold text-black dark:text-gray-50 mb-4">
                 {editingAchievement ? "Edit" : "Add"} Achievement
               </Text>
 
               <TextInput
                 placeholderTextColor="#6B7280"
-                className="bg-gray-100 p-4 rounded-xl mb-3"
+                className="bg-gray-100 dark:bg-gray-700 p-4 rounded-xl mb-3"
+                style={{ color: isDark ? "#F9FAFB" : "#000000" }}
                 placeholder="Name"
                 value={achName}
                 onChangeText={setAchName}
@@ -814,7 +838,8 @@ export default function GeneralSettings() {
 
               <TextInput
                 placeholderTextColor="#6B7280"
-                className="bg-gray-100 p-4 rounded-xl mb-3"
+                className="bg-gray-100 dark:bg-gray-700 p-4 rounded-xl mb-3"
+                style={{ color: isDark ? "#F9FAFB" : "#000000" }}
                 placeholder="Description"
                 value={achDescription}
                 onChangeText={setAchDescription}
@@ -822,25 +847,26 @@ export default function GeneralSettings() {
 
               <TextInput
                 placeholderTextColor="#6B7280"
-                className="bg-gray-100 p-4 rounded-xl mb-3"
+                className="bg-gray-100 dark:bg-gray-700 p-4 rounded-xl mb-3"
+                style={{ color: isDark ? "#F9FAFB" : "#000000" }}
                 placeholder="Icon (emoji)"
                 value={achIcon}
                 onChangeText={setAchIcon}
               />
 
               <View className="mb-3">
-                <Text className="text-sm font-semibold mb-2">Type:</Text>
+                <Text className="text-sm font-semibold text-black dark:text-gray-50 mb-2">Type:</Text>
                 <View className="flex-row gap-2 flex-wrap">
                   {(["streak", "level", "points", "battles"] as const).map(
                     (type) => (
                       <TouchableOpacity
                         key={type}
-                        className={`px-3 py-2 rounded-xl ${achType === type ? "bg-primary" : "bg-gray-200"
+                        className={`px-3 py-2 rounded-xl ${achType === type ? "bg-primary" : "bg-gray-200 dark:bg-gray-600"
                           }`}
                         onPress={() => setAchType(type)}
                       >
                         <Text
-                          className={`text-sm font-bold capitalize ${achType === type ? "text-white" : "text-gray-700"
+                          className={`text-sm font-bold capitalize ${achType === type ? "text-white" : "text-gray-700 dark:text-gray-200"
                             }`}
                         >
                           {type}
@@ -853,7 +879,8 @@ export default function GeneralSettings() {
 
               <TextInput
                 placeholderTextColor="#6B7280"
-                className="bg-gray-100 p-4 rounded-xl mb-3"
+                className="bg-gray-100 dark:bg-gray-700 p-4 rounded-xl mb-3"
+                style={{ color: isDark ? "#F9FAFB" : "#000000" }}
                 placeholder="Requirement (e.g., 7 for 7 days)"
                 value={achRequirement}
                 onChangeText={setAchRequirement}
@@ -862,15 +889,16 @@ export default function GeneralSettings() {
 
               <TextInput
                 placeholderTextColor="#6B7280"
-                className="bg-gray-100 p-4 rounded-xl mb-3"
+                className="bg-gray-100 dark:bg-gray-700 p-4 rounded-xl mb-3"
+                style={{ color: isDark ? "#F9FAFB" : "#000000" }}
                 placeholder="Reward (points)"
                 value={achReward}
                 onChangeText={setAchReward}
                 keyboardType="numeric"
               />
 
-              <View className="flex-row items-center justify-between mb-4 bg-gray-100 p-4 rounded-xl">
-                <Text className="font-semibold">Enabled</Text>
+              <View className="flex-row items-center justify-between mb-4 bg-gray-100 dark:bg-gray-700 p-4 rounded-xl">
+                <Text className="font-semibold text-black dark:text-gray-50">Enabled</Text>
                 <Switch value={achEnabled} onValueChange={setAchEnabled} />
               </View>
 
@@ -901,12 +929,13 @@ export default function GeneralSettings() {
         onRequestClose={() => setShowMilestoneModal(false)}
       >
         <View className="flex-1 bg-black/50 justify-end">
-          <View className="bg-white rounded-t-3xl p-6">
-            <Text className="text-xl font-bold mb-4">Add Milestone</Text>
+          <View className="bg-white dark:bg-dark-surface rounded-t-3xl p-6">
+            <Text className="text-xl font-bold mb-4 text-black dark:text-gray-50">Add Milestone</Text>
 
             <TextInput
               placeholderTextColor="#6B7280"
-              className="bg-gray-100 p-4 rounded-xl mb-3"
+              className="bg-gray-100 dark:bg-gray-700 p-4 rounded-xl mb-3"
+              style={{ color: isDark ? "#F9FAFB" : "#000000" }}
               placeholder="Days (e.g., 7)"
               value={milestoneDays}
               onChangeText={setMilestoneDays}
@@ -915,7 +944,8 @@ export default function GeneralSettings() {
 
             <TextInput
               placeholderTextColor="#6B7280"
-              className="bg-gray-100 p-4 rounded-xl mb-3"
+              className="bg-gray-100 dark:bg-gray-700 p-4 rounded-xl mb-3"
+              style={{ color: isDark ? "#F9FAFB" : "#000000" }}
               placeholder="Reward (points)"
               value={milestoneReward}
               onChangeText={setMilestoneReward}
@@ -924,7 +954,8 @@ export default function GeneralSettings() {
 
             <TextInput
               placeholderTextColor="#6B7280"
-              className="bg-gray-100 p-4 rounded-xl mb-3"
+              className="bg-gray-100 dark:bg-gray-700 p-4 rounded-xl mb-3"
+              style={{ color: isDark ? "#F9FAFB" : "#000000" }}
               placeholder="Badge (emoji)"
               value={milestoneBadge}
               onChangeText={setMilestoneBadge}

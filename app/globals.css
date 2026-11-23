@@ -2,7 +2,15 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ── Force light mode at the CSS layer ──────────────────────────────── */
-:root {
-  color-scheme: light;
+/* ── Base text color with dark mode override ────────────────────────── */
+/* NativeWind v4 doesn't set a default text color, so RN uses the       */
+/* system theme default which can be white on dark-mode Android devices. */
+/* The .dark override ensures white text when dark theme is active.      */
+@layer base {
+  * {
+    color: #000000;
+  }
+  .dark * {
+    color: #ffffff;
+  }
 }

@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Modal, View, Text, TouchableOpacity, Alert, ActivityIndicator } from 'react-native';
 import { FontAwesome } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { ref, get } from 'firebase/database';
 import { database } from '../firebase/firebaseConfig';
 import { adService } from '../utils/adService';
 import { useAds } from '../utils/adContext';
+import { useTheme } from '../contexts/ThemeContext';
 
 interface AdSettings {
   scorecard: boolean;
@@ -22,6 +24,10 @@ interface GameOverAdPopupProps {
   score: number;
   hideRevive?: boolean;
   hideScore?: boolean;
+  title?: string;
+  subtitle?: string;
+  icon?: any;
+  iconColor?: string;
 }
 
 const DEFAULT_AD_SETTINGS: AdSettings = {
@@ -32,6 +38,10 @@ const DEFAULT_AD_SETTINGS: AdSettings = {
   revivesPerSession: 1,
 };
 
+let _cachedAdSettings: AdSettings | null = null;
+let _cachedAdSettingsTime = 0;
+const AD_SETTINGS_TTL = 60 * 60 * 1000; // 1 hour
+
 export default function GameOverAdPopup({
   visible,
   onContinueWithAd,
@@ -40,21 +50,26 @@ export default function GameOverAdPopup({
   score,
   hideRevive = false,
   hideScore = false,
+  title = "Game Over!",
+  subtitle = "What would you like to do?",
+  icon = "gamepad",
+  iconColor = "#FF5A1F",
 }: GameOverAdPopupProps) {
-  const [adSettings, setAdSettings] = useState<AdSettings | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [adSettings, setAdSettings] = useState<AdSettings | null>(_cachedAdSettings);
+  const [loading, setLoading] = useState(!_cachedAdSettings);
   const [showingAd, setShowingAd] = useState(false);
   const { showAds } = useAds();
+  const { isDark } = useTheme();
 
   // Prevent double-taps / re-entrancy on the revive button
   const rewardedInFlight = useRef(false);
 
   // Load ad settings once per visibility open
   useEffect(() => {
-    if (visible && adSettings === null) {
+    if (visible && (!adSettings || Date.now() - _cachedAdSettingsTime >= AD_SETTINGS_TTL)) {
       loadAdSettings();
     }
-  }, [visible]); // intentionally only [visible] — we want to re-check when popup re-opens
+  }, [visible]);
 
   // Reset showingAd if popup is hidden externally
   useEffect(() => {
@@ -66,10 +81,34 @@ export default function GameOverAdPopup({
 
   const loadAdSettings = async () => {
     try {
+      // L1: Memory cache
+      if (_cachedAdSettings && Date.now() - _cachedAdSettingsTime < AD_SETTINGS_TTL) {
+        setAdSettings(_cachedAdSettings);
+        setLoading(false);
+        return;
+      }
+
+      // L2: REST API via contentApi (server-cached, 0 Firebase bandwidth)
+      try {
+        const { contentApi } = await import('../utils/contentApi');
+        const config = await contentApi.getAppConfig();
+        if (config?.adSettings) {
+          _cachedAdSettings = config.adSettings;
+          _cachedAdSettingsTime = Date.now();
+          setAdSettings(config.adSettings);
+          setLoading(false);
+          return;
+        }
+      } catch (_) {}
+
+      // L3: Firebase RTDB fallback
       setLoading(true);
       const settingsRef = ref(database, 'adSettings');
       const snapshot = await get(settingsRef);
-      setAdSettings(snapshot.exists() ? snapshot.val() : DEFAULT_AD_SETTINGS);
+      const val = snapshot.exists() ? snapshot.val() : DEFAULT_AD_SETTINGS;
+      _cachedAdSettings = val;
+      _cachedAdSettingsTime = Date.now();
+      setAdSettings(val);
     } catch {
       setAdSettings(DEFAULT_AD_SETTINGS);
     } finally {
@@ -143,9 +182,9 @@ export default function GameOverAdPopup({
     return (
       <Modal visible={visible} transparent animationType="fade">
         <View className="flex-1 bg-black/70 items-center justify-center">
-          <View className="bg-white rounded-3xl p-8">
+          <View className="bg-white dark:bg-dark-surface rounded-3xl p-8">
             <ActivityIndicator size="large" color="#F97316" />
-            <Text className="text-gray-600 mt-4">Loading...</Text>
+            <Text className="text-gray-600 dark:text-gray-300 mt-4">Loading...</Text>
           </View>
         </View>
       </Modal>
@@ -156,10 +195,10 @@ export default function GameOverAdPopup({
     return (
       <Modal visible={visible} transparent animationType="fade">
         <View className="flex-1 bg-black/90 items-center justify-center">
-          <View className="bg-white rounded-3xl p-8 items-center">
+          <View className="bg-white dark:bg-dark-surface rounded-3xl p-8 items-center">
             <ActivityIndicator size="large" color="#F97316" />
-            <Text className="text-gray-800 text-lg font-bold mt-4">Loading ad...</Text>
-            <Text className="text-gray-500 text-sm mt-2">Please wait</Text>
+            <Text className="text-gray-800 dark:text-gray-50 text-lg font-bold mt-4">Loading ad...</Text>
+            <Text className="text-gray-500 dark:text-gray-400 text-sm mt-2">Please wait</Text>
           </View>
         </View>
       </Modal>
@@ -169,12 +208,14 @@ export default function GameOverAdPopup({
   return (
     <Modal visible={visible} transparent animationType="fade">
       <View className="flex-1 bg-black/70 items-center justify-center px-6">
-        <View className="bg-white rounded-3xl p-6 w-full max-w-md">
+        <View className="bg-white dark:bg-dark-surface rounded-3xl p-6 w-full max-w-md">
 
           {/* Header */}
           <View className="items-center mb-4">
-            <FontAwesome name="gamepad" size={48} color="#F97316" />
-            <Text className="text-3xl font-black text-gray-800 mt-3">Game Over!</Text>
+            <FontAwesome name={icon} size={48} color={iconColor} />
+            <Text className="text-3xl font-black text-gray-800 dark:text-gray-50 mt-3 text-center">
+              {title}
+            </Text>
             {!hideScore && (
               <Text className="text-xl font-bold text-orange-600 mt-2">
                 Score: {score}
@@ -182,9 +223,9 @@ export default function GameOverAdPopup({
             )}
           </View>
 
-          <View className="border-t border-gray-200 pt-4 mb-4">
-            <Text className="text-gray-600 text-center text-base">
-              What would you like to do?
+          <View className="border-t border-gray-200 dark:border-dark-border pt-4 mb-4">
+            <Text className="text-gray-600 dark:text-gray-300 text-center text-base">
+              {subtitle}
             </Text>
           </View>
 
@@ -218,8 +259,8 @@ export default function GameOverAdPopup({
 
           {/* Revive limit reached */}
           {!hideRevive && !canRevive && (
-            <View className="bg-gray-100 py-3 px-4 rounded-2xl mb-3">
-              <Text className="text-gray-600 text-center text-sm">
+            <View className="bg-gray-100 dark:bg-gray-800 py-3 px-4 rounded-2xl mb-3">
+              <Text className="text-gray-600 dark:text-gray-300 text-center text-sm">
                 ❌ Revive limit reached for this session
               </Text>
             </View>
@@ -227,26 +268,32 @@ export default function GameOverAdPopup({
 
           {/* Scorecard button */}
           <TouchableOpacity
-            className="bg-orange-500 py-4 px-6 rounded-2xl"
             onPress={handleSeeScorecard}
-            activeOpacity={0.8}
+            activeOpacity={0.85}
             style={{
-              shadowColor: '#000',
+              shadowColor: isDark ? '#FF6A00' : '#32153F',
               shadowOffset: { width: 0, height: 2 },
-              shadowOpacity: 0.25,
-              shadowRadius: 3.84,
-              elevation: 5,
+              shadowOpacity: isDark ? 0.12 : 0.10,
+              shadowRadius: isDark ? 5 : 4,
+              elevation: 3,
             }}
           >
-            <View className="flex-row items-center justify-center">
-              <FontAwesome name="bar-chart" size={20} color="white" />
-              <Text className="text-white text-center font-bold text-lg ml-2">
-                See Your Scorecard
-              </Text>
-            </View>
+            <LinearGradient
+              colors={['#FF5A1F', '#FF6A00']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={{ borderRadius: 16, overflow: 'hidden', paddingVertical: 16, paddingHorizontal: 24 }}
+            >
+              <View className="flex-row items-center justify-center">
+                <FontAwesome name="bar-chart" size={20} color="white" />
+                <Text className="text-white text-center font-bold text-base ml-2">
+                  See Your Scorecard
+                </Text>
+              </View>
+            </LinearGradient>
           </TouchableOpacity>
 
-          <Text className="text-gray-400 text-xs text-center mt-4">
+          <Text className="text-gray-400 dark:text-gray-500 text-xs text-center mt-4">
             {hideRevive
               ? 'View your results below'
               : canRevive

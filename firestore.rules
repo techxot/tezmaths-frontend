@@ -1,0 +1,52 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // ─── Rooms Collection ─────────────────────────────────────────────
+    match /rooms/{roomId} {
+      // Any authenticated user can read room data
+      allow read: if request.auth != null;
+      
+      // Any authenticated user can create a room
+      allow create: if request.auth != null
+        && request.resource.data.hostId == request.auth.uid;
+      
+      // Any authenticated player in the room can update during gameplay
+      // Host authority is enforced at the application layer (BattleManager)
+      allow update: if request.auth != null;
+      
+      // Only host can delete room
+      allow delete: if request.auth != null
+        && resource.data.hostId == request.auth.uid;
+    }
+    
+    // ─── Room Questions Collection ────────────────────────────────────
+    match /roomQuestions/{roomId} {
+      // Any authenticated user can read questions (needed during battle)
+      allow read: if request.auth != null;
+      
+      // Only the room's host can write questions
+      allow create, update: if request.auth != null
+        && get(/databases/$(database)/documents/rooms/$(roomId)).data.hostId == request.auth.uid;
+      
+      // Only host can delete
+      allow delete: if request.auth != null
+        && get(/databases/$(database)/documents/rooms/$(roomId)).data.hostId == request.auth.uid;
+    }
+    
+    // ─── Matchmaking Collection ───────────────────────────────────────
+    match /matchmaking/{roomId} {
+      // Any authenticated user can read (for finding matches)
+      allow read: if request.auth != null;
+      
+      // Any authenticated user can create (when hosting)
+      allow create: if request.auth != null;
+      
+      // Any authenticated user can update (when joining)
+      allow update: if request.auth != null;
+      
+      // Host can delete (when battle starts or room closes)
+      allow delete: if request.auth != null;
+    }
+  }
+}

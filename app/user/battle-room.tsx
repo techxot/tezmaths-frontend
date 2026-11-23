@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Animated,
   ScrollView,
   Share,
   Text,
@@ -80,6 +81,7 @@ export default function BattleRoom() {
     }
   }, [roomId, isSearchingMode]);
 
+
   const [room, setRoom] = useState<Room | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<any>(null);
@@ -101,6 +103,28 @@ export default function BattleRoom() {
   const matchmakingRoomRef = useRef<string | null>(null);
   const cancelledRef = useRef(false);
   const searchStartedAtRef = useRef<number>(0);
+
+  // ─── Search progress for UI timer bar ─────────────────────────────────────
+  const SEARCH_BUDGET_MS = 15000;
+  const [searchProgress, setSearchProgress] = useState(0); // 0–1
+  const searchProgressRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    if (!isSearchingMode) return;
+    setSearchProgress(0);
+    const startTime = Date.now();
+    searchProgressRef.current = setInterval(() => {
+      const elapsed = Date.now() - startTime;
+      const progress = Math.min(elapsed / SEARCH_BUDGET_MS, 1);
+      setSearchProgress(progress);
+      if (progress >= 1) {
+        if (searchProgressRef.current) clearInterval(searchProgressRef.current);
+      }
+    }, 100);
+    return () => {
+      if (searchProgressRef.current) clearInterval(searchProgressRef.current);
+    };
+  }, [isSearchingMode, rematchKey]);
 
   const performCleanup = useCallback(async () => {
     if (cleanupRef.current) return;
@@ -134,7 +158,11 @@ export default function BattleRoom() {
     }
   }, [roomId]);
 
-  useBattleStartListener(isSearchingMode ? '' : roomId as string, isHost === "true");
+  // useBattleStartListener is only needed in searching mode where validateAndListen
+  // isn't running yet. In room mode, validateAndListen is the single source of truth
+  // for navigation to battle-screen — running both creates two identical onValue
+  // subscriptions on rooms/{roomId} simultaneously.
+  useBattleStartListener(isSearchingMode ? roomId as string : '', isHost === "true");
 
   useFocusEffect(
     useCallback(() => {
@@ -254,7 +282,10 @@ export default function BattleRoom() {
   }, [roomId]);
 
   useEffect(() => {
-    if (!roomId || !isMounted) return;
+    // Skip validateAndListen in searching mode — useBattleStartListener is the
+    // single listener in that flow. Running both creates two simultaneous onValue
+    // subscriptions on the same room once a roomId is found during matchmaking.
+    if (!roomId || !isMounted || isSearchingMode) return;
 
     const validateAndListen = async () => {
       try {
@@ -323,7 +354,7 @@ export default function BattleRoom() {
                 params: {
                   roomId,
                   isHost,
-                  ...(computerCreated === 'true' ? { battleMode: 'random' } : {}),
+                  ...(computerCreated === 'true' ? { battleMode: 'computer' } : {}),
                 },
               });
             }
@@ -355,7 +386,7 @@ export default function BattleRoom() {
         validateListenerRef.current = null;
       }
     };
-  }, [roomId, isMounted, userId, isHost]);
+  }, [roomId, isMounted, userId, isHost, isSearchingMode]);
 
   // ─── Random mode matchmaking effect — untouched ───────────────────────────
   useEffect(() => {
@@ -367,6 +398,10 @@ export default function BattleRoom() {
     computerTimerStarted.current = false;
     navigationInProgress.current = false;
     matchmakingRoomRef.current = null;
+    setOpponentFound(false);
+    setBattleStarting(false);
+    setError(null);
+    setRoom(null);
 
     const user = auth.currentUser;
     if (!user?.uid) {
@@ -397,7 +432,7 @@ export default function BattleRoom() {
           if (cancelledRef.current || cancelled) return;
 
           const roomName = `Battle-${user.displayName || 'Player'}`;
-          const roomData = await battleManager.createRoom(roomName, 2);
+          const roomData = await battleManager.createRoom(roomName, 2, { forBot: true });
           const createdRoomId = roomData.roomId;
           if (cancelledRef.current || cancelled) { battleManager.leaveRoom(createdRoomId).catch(console.warn); return; }
           matchmakingRoomRef.current = createdRoomId;
@@ -412,7 +447,7 @@ export default function BattleRoom() {
 
           router.replace({
             pathname: '/user/battle-screen',
-            params: { roomId: createdRoomId, isHost: 'true', battleMode: 'random' },
+            params: { roomId: createdRoomId, isHost: 'true', battleMode: 'computer' },
           });
         } catch (err: any) {
           if (cancelledRef.current || cancelled) return;
@@ -477,7 +512,7 @@ export default function BattleRoom() {
 
           if (!foundRoomId) {
             const roomName = `Battle-${user.displayName || 'Player'}`
-            const roomData = await battleManager.createRoom(roomName, 2)
+            const roomData = await battleManager.createRoom(roomName, 2, { forBot: true })
             foundRoomId = roomData.roomId
             foundIsHost = true
           } else if (!foundIsHost) {
@@ -514,7 +549,7 @@ export default function BattleRoom() {
 
             if (!foundRoomId) {
               const roomName = `Battle-${user.displayName || 'Player'}`
-              const roomData = await battleManager.createRoom(roomName, 2)
+              const roomData = await battleManager.createRoom(roomName, 2, { forBot: true })
               foundRoomId = roomData.roomId
               foundIsHost = true
             } else {
@@ -684,7 +719,7 @@ export default function BattleRoom() {
 
   if (error) {
     return (
-      <View className="flex-1 justify-center items-center">
+      <View className="flex-1 justify-center items-center bg-white dark:bg-dark-bg">
         <Text className="text-red-500 text-xl">{error.message}</Text>
         <TouchableOpacity
           onPress={() => router.replace("/user/multiplayer-mode-selection")}
@@ -696,19 +731,20 @@ export default function BattleRoom() {
   }
 
   if (loading || isSearchingMode) return (
-    <View className="flex-1 justify-center items-center p-4">
+    <View className="flex-1 justify-center items-center p-4 bg-white dark:bg-dark-bg">
       <ActivityIndicator size="large" color="#9333ea" />
-      <Text className="text-2xl mt-4 font-bold">
+      <Text className="text-2xl mt-4 font-bold text-primary">
         {isSearchingMode ? "Finding Opponent..." : "Starting Battle..."}
       </Text>
       {isSearchingMode && (
-        <Text className="text-gray-500 mt-2">Searching for the best match</Text>
+        <Text className="text-gray-500 dark:text-gray-400 mt-2">Searching for the best match</Text>
       )}
       {isSearchingMode && (
         <TouchableOpacity
-          className="mt-6 bg-gray-200 px-4 py-2 rounded-lg"
+          className="mt-6 bg-gray-200 dark:bg-dark-surface px-4 py-2 rounded-lg"
           onPress={() => {
             cancelledRef.current = true;
+            if (searchProgressRef.current) clearInterval(searchProgressRef.current);
             if (matchmakingRoomRef.current) {
               battleManager.leaveRoom(matchmakingRoomRef.current).catch(console.warn);
               matchmakingRoomRef.current = null;
@@ -717,7 +753,7 @@ export default function BattleRoom() {
             router.replace('/user/multiplayer-mode-selection');
           }}
         >
-          <Text className="text-gray-700 font-bold">Cancel Search</Text>
+          <Text className="text-gray-700 dark:text-gray-200 font-bold">Cancel Search</Text>
         </TouchableOpacity>
       )}
     </View>
@@ -725,8 +761,8 @@ export default function BattleRoom() {
 
   if (!room) {
     return (
-      <View className="flex-1 justify-center items-center">
-        <Text>Room not found</Text>
+      <View className="flex-1 justify-center items-center bg-white dark:bg-dark-bg">
+        <Text className="text-gray-900 dark:text-gray-50">Room not found</Text>
         <TouchableOpacity onPress={() => router.replace('/user/multiplayer-mode-selection')}>
           <Text className="text-blue-500 mt-4">Go Back</Text>
         </TouchableOpacity>
@@ -739,10 +775,10 @@ export default function BattleRoom() {
     // Random/computer mode: results screen handles rematch, just show spinner
     if (forceComputer === 'true') {
       return (
-        <View className="flex-1 justify-center items-center p-4">
+        <View className="flex-1 justify-center items-center p-4 bg-white dark:bg-dark-bg">
           <ActivityIndicator size="large" color="#9333ea" />
-          <Text className="text-xl mt-4 font-bold text-center">Finding next opponent...</Text>
-          <Text className="text-gray-500 mt-2 text-center">Get ready!</Text>
+          <Text className="text-xl mt-4 font-bold text-center text-black dark:text-gray-50">Finding next opponent...</Text>
+          <Text className="text-gray-500 dark:text-gray-400 mt-2 text-center">Get ready!</Text>
         </View>
       );
     }
@@ -750,24 +786,24 @@ export default function BattleRoom() {
     // Show spinner while host is creating the rematch room
     if (battleStarting) {
       return (
-        <View className="flex-1 justify-center items-center p-4">
+        <View className="flex-1 justify-center items-center p-4 bg-white dark:bg-dark-bg">
           <ActivityIndicator size="large" color="#9333ea" />
-          <Text className="text-xl mt-4 font-bold text-center">Starting Rematch...</Text>
-          <Text className="text-gray-500 mt-2 text-center">Get ready!</Text>
+          <Text className="text-xl mt-4 font-bold text-center text-black dark:text-gray-50">Starting Rematch...</Text>
+          <Text className="text-gray-500 dark:text-gray-400 mt-2 text-center">Get ready!</Text>
         </View>
       );
     }
 
     return (
-      <ScrollView className="flex-1 bg-white p-4">
-        <Text className="text-2xl font-bold text-center my-4">{room.roomName}</Text>
-        <Text className="text-center text-gray-500 mb-4">Battle Complete!</Text>
+      <ScrollView className="flex-1 bg-white dark:bg-dark-bg p-4">
+        <Text className="text-2xl font-bold text-center my-4 text-black dark:text-gray-50">{room.roomName}</Text>
+        <Text className="text-center text-gray-500 dark:text-gray-400 mb-4">Battle Complete!</Text>
 
         <View className="mb-6">
-          <Text className="text-xl font-semibold mb-2">Players</Text>
+          <Text className="text-xl font-semibold mb-2 text-black dark:text-gray-50">Players</Text>
           {Object.entries(room.players || {}).map(([id, player]) => (
-            <View key={id} className="flex-row items-center py-2 border-b">
-              <Text className="flex-1 text-lg">
+            <View key={id} className="flex-row items-center py-2 border-b border-gray-200 dark:border-dark-border">
+              <Text className="flex-1 text-lg text-black dark:text-gray-50">
                 {(player as RoomPlayer).name}{" "}
                 {(player as RoomPlayer).isHost ? "(Host)" : ""}
                 {id === userId ? " (You)" : ""}
@@ -790,9 +826,9 @@ export default function BattleRoom() {
             </Text>
           </TouchableOpacity>
         ) : (
-          <View className="py-4 rounded-xl mb-4 bg-gray-100 items-center">
+          <View className="py-4 rounded-xl mb-4 bg-gray-100 dark:bg-dark-surface items-center">
             <ActivityIndicator size="small" color="#9333ea" style={{ marginBottom: 6 }} />
-            <Text className="text-gray-600 text-center font-medium">
+            <Text className="text-gray-600 dark:text-gray-300 text-center font-medium">
               Waiting for host to start the rematch...
             </Text>
           </View>
@@ -817,10 +853,10 @@ export default function BattleRoom() {
     (Date.now() - room.rematchAt < 30000)
   ) {
     return (
-      <View className="flex-1 justify-center items-center p-4">
+      <View className="flex-1 justify-center items-center p-4 bg-white dark:bg-dark-bg">
         <ActivityIndicator size="large" color="#9333ea" />
-        <Text className="text-xl mt-4 font-bold text-center">Waiting for host to start...</Text>
-        <Text className="text-gray-500 mt-2 text-center">Get ready!</Text>
+        <Text className="text-xl mt-4 font-bold text-center text-black dark:text-gray-50">Waiting for host to start...</Text>
+        <Text className="text-gray-500 dark:text-gray-400 mt-2 text-center">Get ready!</Text>
       </View>
     );
   }
@@ -828,9 +864,9 @@ export default function BattleRoom() {
   if (room.matchmakingRoom) {
     if (matchmakingTimeout) {
       return (
-        <View className="flex-1 justify-center items-center p-4">
-          <Text className="text-2xl text-center mb-4">⏱️ Matchmaking Timed Out</Text>
-          <Text className="text-gray-600 text-center mb-6">
+        <View className="flex-1 justify-center items-center p-4 bg-white dark:bg-dark-bg">
+          <Text className="text-2xl text-center mb-4 text-black dark:text-gray-50">⏱️ Matchmaking Timed Out</Text>
+          <Text className="text-gray-600 dark:text-gray-300 text-center mb-6">
             We couldn't find an opponent. Please try again.
           </Text>
           <TouchableOpacity
@@ -845,19 +881,19 @@ export default function BattleRoom() {
 
     const playerCount = Object.keys(room.players || {}).length;
     return (
-      <View className="flex-1 justify-center items-center p-4">
+      <View className="flex-1 justify-center items-center p-4 bg-white dark:bg-dark-bg">
         <ActivityIndicator size="large" color="#9333ea" />
-        <Text className="text-2xl mt-4 font-bold">
+        <Text className="text-2xl mt-4 font-bold text-black dark:text-gray-50">
           {playerCount >= 2 ? "⚡ Battle Starting..." : "🔍 Finding Opponent..."}
         </Text>
         {playerCount < 2 && (
           <>
-            <Text className="text-gray-500 mt-2">Searching for the best match</Text>
+            <Text className="text-gray-500 dark:text-gray-400 mt-2">Searching for the best match</Text>
             <TouchableOpacity
-              className="mt-6 bg-gray-200 px-4 py-2 rounded-lg"
+              className="mt-6 bg-gray-200 dark:bg-dark-surface px-4 py-2 rounded-lg"
               onPress={() => { performCleanup(); router.replace("/user/multiplayer-mode-selection"); }}
             >
-              <Text className="text-gray-700 font-bold">Cancel Search</Text>
+              <Text className="text-gray-700 dark:text-gray-200 font-bold">Cancel Search</Text>
             </TouchableOpacity>
           </>
         )}
@@ -868,29 +904,29 @@ export default function BattleRoom() {
   const connectedCount = Object.values(room.players || {}).filter((p: any) => p.connected !== false).length;
 
   return (
-    <ScrollView className="flex-1 bg-white p-4">
-      <Text className="text-2xl font-bold text-center my-4">{room.roomName}</Text>
+    <ScrollView className="flex-1 bg-white dark:bg-dark-bg p-4">
+      <Text className="text-2xl font-bold text-center my-4 text-black dark:text-gray-50">{room.roomName}</Text>
 
       {/* Room code row — with Share button for host */}
       <View className="flex-row items-center justify-center mb-6 gap-3">
-        <Text className="text-center text-lg">Room Code: {room.code}</Text>
+        <Text className="text-center text-lg text-black dark:text-gray-50">Room Code: {room.code}</Text>
         {isHost === "true" && (
           <TouchableOpacity
             onPress={handleShareRoomCode}
-            className="bg-gray-200 px-3 py-1 rounded-lg"
+            className="bg-gray-200 dark:bg-dark-surface px-3 py-1 rounded-lg"
           >
-            <Text className="text-sm font-bold">📤 Share</Text>
+            <Text className="text-sm font-bold text-black dark:text-gray-50">📤 Share</Text>
           </TouchableOpacity>
         )}
       </View>
 
       <View className="mb-6">
-        <Text className="text-xl font-semibold mb-2">
+        <Text className="text-xl font-semibold mb-2 text-black dark:text-gray-50">
           Players {connectedCount}/{room.maxPlayers ?? Object.keys(room.players).length}
         </Text>
         {Object.entries(room.players).map(([id, player]) => (
-          <View key={id} className="flex-row items-center py-2 border-b">
-            <Text className="flex-1 text-lg">
+          <View key={id} className="flex-row items-center py-2 border-b border-gray-200 dark:border-dark-border">
+            <Text className="flex-1 text-lg text-black dark:text-gray-50">
               {(player as RoomPlayer).name}{" "}
               {(player as RoomPlayer).isHost && "(Host)"}
               {id === userId && " (You)"}
@@ -905,14 +941,14 @@ export default function BattleRoom() {
       {computerCreated === 'true' ? (
         <View className="flex-1 justify-center items-center p-4">
           <ActivityIndicator size="large" color="#9333ea" />
-          <Text className="text-xl mt-4 font-bold text-center">Starting Battle...</Text>
-          <Text className="text-gray-500 mt-2 text-center">Get ready!</Text>
+          <Text className="text-xl mt-4 font-bold text-center text-black dark:text-gray-50">Starting Battle...</Text>
+          <Text className="text-gray-500 dark:text-gray-400 mt-2 text-center">Get ready!</Text>
         </View>
       ) : battleStarting ? (
         <View className="flex-1 justify-center items-center p-4">
           <ActivityIndicator size="large" color="#9333ea" />
-          <Text className="text-xl mt-4 font-bold text-center">Starting Rematch...</Text>
-          <Text className="text-gray-500 mt-2 text-center">Get ready!</Text>
+          <Text className="text-xl mt-4 font-bold text-center text-black dark:text-gray-50">Starting Rematch...</Text>
+          <Text className="text-gray-500 dark:text-gray-400 mt-2 text-center">Get ready!</Text>
         </View>
       ) : isHost === 'true' ? (
         <TouchableOpacity
@@ -925,11 +961,11 @@ export default function BattleRoom() {
           </Text>
         </TouchableOpacity>
       ) : (
-        <View className="py-4 rounded-xl mb-4 bg-gray-100 items-center">
-          <Text className="text-gray-600 text-center font-medium">
+        <View className="py-4 rounded-xl mb-4 bg-gray-100 dark:bg-dark-surface items-center">
+          <Text className="text-gray-600 dark:text-gray-300 text-center font-medium">
             Waiting for host to start the battle...
           </Text>
-          <Text className="text-gray-400 text-center text-sm mt-1">
+          <Text className="text-gray-400 dark:text-gray-500 text-center text-sm mt-1">
             {connectedCount}/2 players connected
           </Text>
         </View>

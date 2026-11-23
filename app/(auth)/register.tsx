@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { get, ref, set, update } from "firebase/database";
+import { get, ref, update } from "firebase/database";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   Alert,
@@ -15,7 +15,13 @@ import {
   View,
 } from "react-native";
 import { auth, database } from "../../firebase/firebaseConfig";
+import { useTheme } from "../../contexts/ThemeContext";
+import { useGuestMode } from "../../utils/GuestModeContext";
 import { ReferralHandler } from "../../utils/referralsHandler";
+import {
+  checkUsernameAvailability as checkUsernameAvailabilityService,
+  buildRegistrationUpdate,
+} from "../../utils/usernameService";
 
 // Define the user data interface
 interface UserData {
@@ -50,6 +56,8 @@ const avatarOptions = [
 
 export default function RegisterScreen() {
   const router = useRouter();
+  const { isDark } = useTheme();
+  const { clearGuestMode } = useGuestMode();
   const params = useLocalSearchParams();
   const { email, isGoogleUser, displayName, userId, isReturningUser } = params;
 
@@ -105,20 +113,19 @@ export default function RegisterScreen() {
 
         try {
           const userIdToUse = Array.isArray(userId) ? userId[0] : userId;
-          const userRef = ref(database, `users/${userIdToUse}`);
-          const snapshot = await get(userRef);
+          // Read isolated fields — avoids downloading contacts under profile node
+          const [fSnap, uSnap, pSnap, aSnap] = await Promise.all([
+            get(ref(database, `users/${userIdToUse}/profile/fullName`)),
+            get(ref(database, `users/${userIdToUse}/profile/username`)),
+            get(ref(database, `users/${userIdToUse}/profile/phoneNumber`)),
+            get(ref(database, `users/${userIdToUse}/profile/avatar`)),
+          ]);
 
-          if (snapshot.exists()) {
-            const userData = snapshot.val();
-
-            // Pre-fill form with existing data
-            if (userData.fullName && !fullName) setFullName(userData.fullName);
-            if (userData.username && !username) setUsername(userData.username);
-            if (userData.phoneNumber && !phoneNumber)
-              setPhoneNumber(userData.phoneNumber);
-            if (userData.avatar !== undefined)
-              setSelectedAvatar(userData.avatar);
-          }
+          // Pre-fill form with existing data
+          if (fSnap.exists() && fSnap.val() && !fullName) setFullName(fSnap.val());
+          if (uSnap.exists() && uSnap.val() && !username) setUsername(uSnap.val());
+          if (pSnap.exists() && pSnap.val() && !phoneNumber) setPhoneNumber(pSnap.val());
+          if (aSnap.exists() && aSnap.val() !== undefined) setSelectedAvatar(aSnap.val());
         } catch (error) {
           console.error("Error loading existing user data:", error);
         }
@@ -128,17 +135,8 @@ export default function RegisterScreen() {
     loadExistingUserData();
   }, [isReturningUser, userId]);
 
-  // **SIMPLIFIED: Auth state check**
-  useEffect(() => {
-    const unsubscribe = auth.onAuthStateChanged((user) => {
-      if (!user) {
-        router.push("/login");
-      }
-      // If user exists, let them complete registration
-    });
-
-    return () => unsubscribe();
-  }, [router]);
+  // Auth is guaranteed by the time we reach this screen (user came from signup/login).
+  // No redirect needed here — if auth somehow lapses, the root layout handles it.
 
   useEffect(() => {
     const keyboardShowListener = Keyboard.addListener(
@@ -175,27 +173,23 @@ export default function RegisterScreen() {
     if (!searchUsername) return null;
 
     try {
-      const usersRef = ref(database, "users");
-      const snapshot = await get(usersRef);
+      // O(1) lookup via usernames index instead of downloading all users
+      const normalized = searchUsername.toLowerCase();
+      const usernameRef = ref(database, `usernames/${normalized}`);
+      const usernameSnap = await get(usernameRef);
 
-      if (!snapshot.exists()) return null;
+      if (!usernameSnap.exists()) return null;
 
-      let userData = null;
-      let userId = null;
+      const userId = usernameSnap.val();
+      if (!userId) return null;
 
-      snapshot.forEach((childSnapshot) => {
-        const user = childSnapshot.val();
-        if (
-          user.username &&
-          user.username.toLowerCase() === searchUsername.toLowerCase()
-        ) {
-          userData = user;
-          userId = childSnapshot.key;
-        }
-      });
+      // Fetch only the specific user's stats data (for referral processing)
+      const userRef = ref(database, `users/${userId}/stats`);
+      const userSnap = await get(userRef);
 
-      if (!userData) return null;
-      return { userId, userData };
+      if (!userSnap.exists()) return null;
+
+      return { userId, userData: userSnap.val() };
     } catch (error) {
       return null;
     }
@@ -232,7 +226,7 @@ export default function RegisterScreen() {
           typeof referrerData.xp === "number" ? referrerData.xp : 0;
         const updatedXP = currentXP + referralXP;
 
-        const referrerRef = ref(database, `users/${referrerId}`);
+        const referrerRef = ref(database, `users/${referrerId}/stats`);
         await update(referrerRef, {
           referrals: updatedReferrals,
           xp: updatedXP,
@@ -250,26 +244,7 @@ export default function RegisterScreen() {
     if (!username) return;
 
     try {
-      const usernameToCheck = username.toLowerCase();
-      const usersRef = ref(database, "users");
-      const snapshot = await get(usersRef);
-
-      if (!snapshot.exists()) {
-        setUsernameAvailable(true);
-        return true;
-      }
-
-      let isAvailable = true;
-      snapshot.forEach((childSnapshot) => {
-        const userData = childSnapshot.val();
-        if (
-          userData.username &&
-          userData.username.toLowerCase() === usernameToCheck
-        ) {
-          isAvailable = false;
-        }
-      });
-
+      const isAvailable = await checkUsernameAvailabilityService(username);
       setUsernameAvailable(isAvailable);
       return isAvailable;
     } catch (error) {
@@ -342,55 +317,169 @@ export default function RegisterScreen() {
         referralSuccess = await processReferral(referralCode.trim());
       }
 
-      // Create user data object with proper typing
-      const userData: UserData = {
+      // Create user data object â€” only profile fields that registration manages
+      // Note: username is handled by buildRegistrationUpdate (writes to both users/{uid}/username and usernames/{normalized})
+      const registrationData: any = {
         fullName,
-        username: username.toLowerCase(),
         phoneNumber,
         email: (Array.isArray(email) ? email[0] : email) || "",
         avatar: selectedAvatar,
         isnewuser: false, // Mark registration as COMPLETE
-        streak: 0,
-        lastCompletionDate: null,
-        highestCompletedLevelCompleted: 0,
-        levelsScores: [],
-        referrals: 0,
-        totalPoints: 0,
-        xp: referralSuccess ? 5 : 0,
-        highScore: 0,
       };
 
-      // If this is a Google user, preserve some Google-specific fields
-      if (isGoogleUser === "true") {
-        const userRef = ref(database, `users/${userIdToUse}`);
-        const existingSnapshot = await get(userRef);
-
-        if (existingSnapshot.exists()) {
-          const existingData = existingSnapshot.val();
-          // Preserve Google-specific fields
-          userData.photoURL = existingData.photoURL || "";
-          userData.providerId = existingData.providerId || "google.com";
-          userData.createdAt =
-            existingData.createdAt || new Date().toISOString();
+      // Only set these defaults for BRAND NEW users, not returning users
+      if (!isReturningIncompleteUser) {
+        registrationData.streak = 0;
+        registrationData.lastCompletionDate = null;
+        registrationData.highestCompletedLevelCompleted = 0;
+        registrationData.levelsScores = [];
+        registrationData.referrals = 0;
+        registrationData.totalPoints = 0;
+        registrationData.xp = referralSuccess ? 5 : 0;
+        registrationData.highScore = 0;
+      } else {
+        // For returning users, only update XP if referral succeeded
+        if (referralSuccess) {
+          const userRef = ref(database, `users/${userIdToUse}/stats`);
+          const existingSnap = await get(userRef);
+          const existingXp = existingSnap.exists() ? (existingSnap.val().xp || 0) : 0;
+          registrationData.xp = existingXp + 5;
         }
       }
 
-      // **IMPORTANT: Save complete user data**
-      const userRef = ref(database, `users/${userIdToUse}`);
-      await set(userRef, userData);
+      // If this is a Google user, preserve some Google-specific fields
+      if (isGoogleUser === "true") {
+        // Read isolated fields only — avoids downloading contacts under profile node
+        const [photoSnap, provSnap, createdSnap] = await Promise.all([
+          get(ref(database, `users/${userIdToUse}/profile/photoURL`)),
+          get(ref(database, `users/${userIdToUse}/profile/providerId`)),
+          get(ref(database, `users/${userIdToUse}/profile/createdAt`)),
+        ]);
+        registrationData.photoURL = photoSnap.val() || "";
+        registrationData.providerId = provSnap.val() || "google.com";
+        registrationData.createdAt = createdSnap.val() || new Date().toISOString();
+      }
 
-      // Set last login time
-      await AsyncStorage.setItem("userData", JSON.stringify(userData));
+      // USE multi-path update to atomically write to both users/{userId} and usernames/{normalized}
+      const registrationUpdates = buildRegistrationUpdate(
+        userIdToUse,
+        username,
+        registrationData
+      );
+      await update(ref(database), registrationUpdates);
+
+      // ── Guest progress migration ─────────────────────────────────────────────
+      // If this user was previously a guest (anonymous), migrate their quiz progress
+      // to Firebase. The guestCompletedLevels / guestCurrentLevel / guestTotalPoints
+      // keys were written by quiz-screen during guest level completions.
+      let migratedCurrentLevel = 1;
+      let migratedTotalPoints = 0;
+      let migratedCompletedLevels: Record<string, boolean> = {};
+
+      const [guestCompletedRaw, guestCurrentLevelRaw, guestTotalPointsRaw] = await Promise.all([
+        AsyncStorage.getItem('guestCompletedLevels').catch(() => null),
+        AsyncStorage.getItem('guestCurrentLevel').catch(() => null),
+        AsyncStorage.getItem('guestTotalPoints').catch(() => null),
+      ]);
+
+      if (guestCompletedRaw || guestCurrentLevelRaw) {
+        migratedCompletedLevels = guestCompletedRaw ? JSON.parse(guestCompletedRaw) : {};
+        migratedCurrentLevel = guestCurrentLevelRaw ? parseInt(guestCurrentLevelRaw, 10) : 1;
+        migratedTotalPoints = guestTotalPointsRaw ? parseInt(guestTotalPointsRaw, 10) : 0;
+
+        const statsRef = ref(database, `users/${userIdToUse}/stats`);
+        const progressRef = ref(database, `users/${userIdToUse}/progress`);
+
+        const migratedStatsUpdates: Record<string, any> = {};
+        if (migratedCurrentLevel > 1) {
+          migratedStatsUpdates.currentLevel = migratedCurrentLevel;
+        }
+        if (migratedTotalPoints > 0) {
+          migratedStatsUpdates.totalPoints = migratedTotalPoints;
+        }
+
+        const migratedProgressUpdates: Record<string, boolean> = {};
+        Object.entries(migratedCompletedLevels).forEach(([level, completed]) => {
+          if (completed === true) {
+            migratedProgressUpdates[`completedLevels/${level}`] = true;
+          }
+        });
+
+        await Promise.all([
+          Object.keys(migratedStatsUpdates).length > 0
+            ? update(statsRef, migratedStatsUpdates)
+            : Promise.resolve(),
+          Object.keys(migratedProgressUpdates).length > 0
+            ? update(progressRef, migratedProgressUpdates)
+            : Promise.resolve(),
+        ]);
+
+        // Clean up guest progress keys
+        await Promise.all([
+          AsyncStorage.removeItem('guestCompletedLevels').catch(() => {}),
+          AsyncStorage.removeItem('guestCurrentLevel').catch(() => {}),
+          AsyncStorage.removeItem('guestTotalPoints').catch(() => {}),
+        ]);
+      }
+      // ── End guest progress migration ─────────────────────────────────────────
+
+      // Build cache from data we already have in memory — no re-read needed.
+      // buildRegistrationUpdate categorizes fields into profile/stats/progress,
+      // so we reconstruct the flat user object from the same source data.
+      const fullUserData = {
+        username: username.toLowerCase(),
+        fullName,
+        avatar: selectedAvatar,
+        email: (Array.isArray(email) ? email[0] : email) || "",
+        phoneNumber,
+        streak: registrationData.streak ?? 0,
+        totalPoints: migratedTotalPoints > 0 ? migratedTotalPoints : (registrationData.totalPoints ?? 0),
+        xp: registrationData.xp ?? 0,
+        highScore: registrationData.highScore ?? 0,
+        referrals: registrationData.referrals ?? 0,
+        currentLevel: migratedCurrentLevel > 1 ? migratedCurrentLevel : (registrationData.currentLevel ?? 1),
+        highestCompletedLevelCompleted: registrationData.highestCompletedLevelCompleted ?? 0,
+        lastCompletionDate: registrationData.lastCompletionDate ?? null,
+        completedLevels: Object.keys(migratedCompletedLevels).length > 0 ? migratedCompletedLevels : (registrationData.completedLevels ?? {}),
+        isnewuser: false,
+      };
+      await AsyncStorage.setItem("userData", JSON.stringify(fullUserData));
       await AsyncStorage.setItem("lastLogin", Date.now().toString());
+      // Cache registration status so index.tsx skips the Firebase re-read on next open
+      await AsyncStorage.setItem("regStatus", "complete");
+      await AsyncStorage.setItem("regStatusTime", Date.now().toString());
 
       // Show success message for returning users
       if (isReturningIncompleteUser) {
         Alert.alert(
           "Profile Complete!",
           "Welcome back! Your profile has been completed successfully.",
-          [{ text: "Continue", onPress: () => router.replace("/user/home") }]
+          [{
+            text: "Continue",
+            onPress: async () => {
+              clearGuestMode();
+              await AsyncStorage.removeItem("guestQuizCount").catch(() => {});
+              // Update UserListenerService cache so profile/home show updated data instantly
+              try {
+                const ULS = (await import("../../utils/UserListenerService")).default;
+                ULS.getInstance().updateProfileLocally(fullUserData);
+                ULS.getInstance().updateStatsLocally(fullUserData);
+                await ULS.getInstance().refresh(true);
+              } catch (_) {}
+              router.replace("/user/home");
+            }
+          }]
         );
       } else {
+        clearGuestMode();
+        await AsyncStorage.removeItem("guestQuizCount").catch(() => {});
+        // Update UserListenerService cache so profile/home show updated data instantly
+        try {
+          const ULS = (await import("../../utils/UserListenerService")).default;
+          ULS.getInstance().updateProfileLocally(fullUserData);
+          ULS.getInstance().updateStatsLocally(fullUserData);
+          await ULS.getInstance().refresh(true);
+        } catch (_) {}
         router.replace("/user/home");
       }
     } catch (error) {
@@ -419,7 +508,7 @@ export default function RegisterScreen() {
   ]);
 
   return (
-    <SafeAreaView className="flex-1 bg-white">
+    <SafeAreaView className="flex-1 bg-white dark:bg-dark-bg">
       <ScrollView
         contentContainerStyle={{
           flexGrow: 1,
@@ -427,20 +516,19 @@ export default function RegisterScreen() {
           alignItems: "center",
           paddingHorizontal: 20,
           paddingVertical: 40,
-          backgroundColor: "white",
           paddingBottom: keyboardHeight > 0 ? keyboardHeight - 30 : 30,
         }}
         keyboardShouldPersistTaps="handled"
       >
-        <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
+        <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={isDark ? "#1A1A2E" : "#ffffff"} />
 
-        <Text className="text-4xl text-black font-black text-center mb-4 font-['Poppins-Bold']">
+        <Text className="text-4xl text-black dark:text-gray-50 font-black text-center mb-4 font-['Poppins-Bold']">
           {getHeaderText()}
         </Text>
 
         {/* Avatar Selection */}
         <View className="mb-6 w-full">
-          <Text className="text-lg text-black font-semibold text-center mb-4 font-['Poppins-SemiBold']">
+          <Text className="text-lg text-black dark:text-gray-50 font-semibold text-center mb-4 font-['Poppins-SemiBold']">
             Choose your avatar
           </Text>
           <View className="flex-row flex-wrap justify-center">
@@ -450,7 +538,7 @@ export default function RegisterScreen() {
                 onPress={() => setSelectedAvatar(avatar.id)}
                 className={`m-2 p-2 rounded-full border-2 ${selectedAvatar === avatar.id
                     ? "border-primary"
-                    : "border-gray-300"
+                    : "border-gray-300 dark:border-dark-border"
                   }`}
                 activeOpacity={0.8}
               >
@@ -466,16 +554,16 @@ export default function RegisterScreen() {
 
         {/* Name Input */}
         <View className="mb-4 w-full">
-          <Text className="text-base text-black font-medium mb-2 font-['Poppins-Medium']">
+          <Text className="text-base text-black dark:text-gray-50 font-medium mb-2 font-['Poppins-Regular']">
             Name
           </Text>
           <TextInput
-            className={`bg-gray-100 text-black py-4 px-5 rounded-xl mb-4 w-full text-base font-['Poppins-Regular'] ${focusField === "fullname" ? "border-2 border-primary" : ""
+            className={`bg-gray-100 dark:bg-gray-800 text-black dark:text-gray-50 py-4 px-5 rounded-xl mb-4 w-full text-base font-['Poppins-Regular'] dark:border-dark-border ${focusField === "fullname" ? "border-2 border-primary" : ""
               }`}
             onFocus={() => setFocusField("fullname")}
             onBlur={() => setFocusField(null)}
             placeholder="Enter your full name"
-            placeholderTextColor="#6B7280"
+            placeholderTextColor={isDark ? "#9CA3AF" : "#6B7280"}
             onChangeText={setFullName}
             value={fullName}
             returnKeyType="next"
@@ -486,12 +574,12 @@ export default function RegisterScreen() {
         {/* Username Input */}
         <View className="mb-4 w-full">
           <View className="flex-row justify-between items-center mb-2">
-            <Text className="text-base text-black font-medium font-['Poppins-Medium']">
+            <Text className="text-base text-black dark:text-gray-50 font-medium font-['Poppins-Regular']">
               Username
             </Text>
             {username ? (
               <Text
-                className={`text-sm font-medium font-['Poppins-Medium'] ${usernameAvailable ? "text-green-600" : "text-red-500"
+                className={`text-sm font-medium font-['Poppins-Regular'] ${usernameAvailable ? "text-green-600" : "text-red-500"
                   }`}
               >
                 {usernameAvailable ? "Available" : "Taken"}
@@ -499,7 +587,7 @@ export default function RegisterScreen() {
             ) : null}
           </View>
           <TextInput
-            className={`bg-gray-100 text-black py-4 px-5 rounded-xl mb-4 w-full text-base font-['Poppins-Regular'] ${focusField === "username" ? "border-2 border-primary" : ""
+            className={`bg-gray-100 dark:bg-gray-800 text-black dark:text-gray-50 py-4 px-5 rounded-xl mb-4 w-full text-base font-['Poppins-Regular'] dark:border-dark-border ${focusField === "username" ? "border-2 border-primary" : ""
               }`}
             onFocus={() => setFocusField("username")}
             onBlur={() => {
@@ -507,7 +595,7 @@ export default function RegisterScreen() {
               checkUsernameAvailability();
             }}
             placeholder="Choose a username"
-            placeholderTextColor="#6B7280"
+            placeholderTextColor={isDark ? "#9CA3AF" : "#6B7280"}
             onChangeText={handleUsernameChange}
             value={username}
             returnKeyType="next"
@@ -517,11 +605,11 @@ export default function RegisterScreen() {
 
         {/* Phone Input */}
         <View className="mb-4 w-full">
-          <Text className="text-base text-black font-medium mb-2 font-['Poppins-Medium']">
+          <Text className="text-base text-black dark:text-gray-50 font-medium mb-2 font-['Poppins-Regular']">
             Phone
           </Text>
           <TextInput
-            className={`bg-gray-100 text-black py-4 px-5 rounded-xl mb-4 w-full text-base font-['Poppins-Regular'] ${focusField === "phonenumber" ? "border-2 border-primary" : ""
+            className={`bg-gray-100 dark:bg-gray-800 text-black dark:text-gray-50 py-4 px-5 rounded-xl mb-4 w-full text-base font-['Poppins-Regular'] dark:border-dark-border ${focusField === "phonenumber" ? "border-2 border-primary" : ""
               }`}
             onFocus={() => setFocusField("phonenumber")}
             onBlur={() => {
@@ -529,7 +617,7 @@ export default function RegisterScreen() {
               validatePhoneNumber();
             }}
             placeholder="Enter your phone number"
-            placeholderTextColor="#6B7280"
+            placeholderTextColor={isDark ? "#9CA3AF" : "#6B7280"}
             keyboardType="numeric"
             onChangeText={setPhoneNumber}
             value={phoneNumber}
@@ -545,16 +633,16 @@ export default function RegisterScreen() {
 
         {/* Referral Code Input */}
         <View className="mb-6 w-full">
-          <Text className="text-base text-black font-medium mb-2 font-['Poppins-Medium']">
+          <Text className="text-base text-black dark:text-gray-50 font-medium mb-2 font-['Poppins-Regular']">
             Referral Code (Optional)
           </Text>
           <TextInput
-            className={`bg-gray-100 text-black py-4 px-5 rounded-xl mb-4 w-full text-base font-['Poppins-Regular'] ${focusField === "refercode" ? "border-2 border-primary" : ""
+            className={`bg-gray-100 dark:bg-gray-800 text-black dark:text-gray-50 py-4 px-5 rounded-xl mb-4 w-full text-base font-['Poppins-Regular'] dark:border-dark-border ${focusField === "refercode" ? "border-2 border-primary" : ""
               }`}
             onFocus={() => setFocusField("refercode")}
             onBlur={() => setFocusField(null)}
             placeholder="Enter friend's username"
-            placeholderTextColor="#6B7280"
+            placeholderTextColor={isDark ? "#9CA3AF" : "#6B7280"}
             onChangeText={setReferralCode}
             value={referralCode}
             returnKeyType="done"

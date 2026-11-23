@@ -2,7 +2,7 @@
   "expo": {
     "name": "TezMaths",
     "slug": "tezmaths",
-    "version": "2.0.2",
+    "version": "2.9.0",
     "orientation": "portrait",
     "icon": "./assets/branding/main-logo.png",
     "scheme": "tezmaths",
@@ -30,10 +30,11 @@
         "foregroundImage": "./assets/branding/main-logo.png",
         "backgroundColor": "#ffffff"
       },
-      "edgeToEdgeEnabled": true,
+      "edgeToEdgeEnabled": false,
+      "usesCleartextTraffic": true,
       "package": "com.tezmathsteam.tezmaths",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 33,
+      "versionCode": 42,
       "useNextNotificationsApi": true,
       "permissions": [
         "RECEIVE_BOOT_COMPLETED",
@@ -62,6 +63,7 @@
       "iosDisplayInForeground": true
     },
     "plugins": [
+      "./plugins/withAsyncStorageSize",
       "expo-router",
       "expo-dev-client",
       "expo-contacts",
@@ -117,7 +119,7 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": ""
+        "projectId": "d0bb7500-b2e0-4a13-b556-4ff0cffde6d1"
       }
     },
     "owner": "tezmathsteam"

@@ -1,14 +1,14 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
+import { LinearGradient } from "expo-linear-gradient";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { onValue, ref, off } from "firebase/database";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import { onValue, ref } from "firebase/database";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     ActivityIndicator,
     Animated,
     BackHandler,
     Image,
-    ImageBackground,
     ScrollView,
     Text,
     TextInput,
@@ -18,10 +18,15 @@ import {
 import Svg, { Circle } from "react-native-svg";
 import SoundManager from "../../components/soundManager";
 import { auth, database } from "../../firebase/firebaseConfig";
-import { battleManager } from "../../utils/battleManager";
+import { battleManager, isRoomBlocked } from "../../utils/battleManager";
+import { getRoomQuestions, safeGet } from "../../utils/firebaseService";
+import { subscribeToRoom, getRoomQuestions as getFirestoreRoomQuestions } from "../../utils/firestoreService";
 import LeaveConfirmationModal from "@/components/LeaveConfirmationModal";
 import { adService } from "@/utils/adService";
 import { useAds } from "@/utils/adContext";
+import { useTheme } from "../../contexts/ThemeContext";
+import { useLocalBattle } from "../../hooks/useLocalBattle";
+import { persistResults } from "../../utils/scoreWriter";
 
 // Type definitions
 interface Player {
@@ -88,12 +93,14 @@ const CircularProgress = ({
     strokeWidth,
     color,
     text,
+    trackColor = "#e0e0e0",
 }: {
     size: number;
     progress: number;
     strokeWidth: number;
     color: string;
     text?: string;
+    trackColor?: string;
 }) => {
     const radius = (size - strokeWidth) / 2;
     const circumference = radius * 2 * Math.PI;
@@ -103,7 +110,7 @@ const CircularProgress = ({
         <View style={{ position: "relative", width: size, height: size }}>
             <Svg width={size} height={size}>
                 <Circle
-                    stroke="#e0e0e0"
+                    stroke={trackColor}
                     fill="none"
                     cx={size / 2}
                     cy={size / 2}
@@ -151,6 +158,7 @@ const CircularProgress = ({
 export default function BattleScreen() {
     const { roomId, battleMode: paramBattleMode, isHost: paramIsHost } = useLocalSearchParams();
     const { showAds } = useAds();
+    const { isDark } = useTheme();
     const [roomData, setRoomData] = useState<RoomData | null>(null);
     const [timeLeft, setTimeLeft] = useState(15);
     const [userAnswer, setUserAnswer] = useState("");
@@ -163,6 +171,8 @@ export default function BattleScreen() {
     const timeExpiryHandled = useRef(false);
     const [userData, setUserData] = useState({ avatar: 0 });
     const [networkError, setNetworkError] = useState(false);
+    const [battleQuestions, setBattleQuestions] = useState<Question[]>([]);
+    const questionsLoadedRef = useRef(false);
 
     const [showBetterLuckMessage, setShowBetterLuckMessage] = useState(false);
     const [betterLuckCountdown, setBetterLuckCountdown] = useState(0);
@@ -177,7 +187,7 @@ export default function BattleScreen() {
 
     const [showLeaveModal, setShowLeaveModal] = useState(false);
 
-    const [serverOffset, setServerOffset] = useState(0);
+    const [serverOffset, setServerOffset] = useState<number | null>(null);
 
     // Track if this is a fresh battle start
     const battleInitialized = useRef(false)
@@ -185,12 +195,148 @@ export default function BattleScreen() {
     const adNavigationStarted = useRef(false)
     const roomUnsubscribeRef = useRef<(() => void) | null>(null);
 
+    // Guard against setState after unmount
+    const isMounted = useRef(true);
+    // Track all loose setTimeout IDs for cleanup
+    const pendingTimeouts = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+
     // Simplified timer management
     const timerManager = useRef({
         mainTimer: null,
         transitionTimer: null,
         questionTimer: null,
     });
+
+    /** Safe setTimeout that auto-clears on unmount and skips callback if unmounted */
+    const safeTimeout = useCallback((callback: () => void, delay: number): ReturnType<typeof setTimeout> => {
+        const id = setTimeout(() => {
+            pendingTimeouts.current.delete(id);
+            if (isMounted.current) callback();
+        }, delay);
+        pendingTimeouts.current.add(id);
+        return id;
+    }, []);
+
+    // Determine if this is a bot battle (client-side engine) or human battle (Firebase)
+    const opponentUserId = useMemo(() => {
+        if (!roomData?.players || !userId) return undefined;
+        const playerIds = Object.keys(roomData.players);
+        return playerIds.find((id) => id !== userId);
+    }, [roomData?.players, userId]);
+
+    const isBotBattle = useMemo(() => {
+        return paramBattleMode === 'computer' ||
+            (opponentUserId?.startsWith('cpu_') ?? false);
+    }, [paramBattleMode, opponentUserId]);
+
+    // ─── Local Battle Hook (bot battles only) ────────────────────────────────
+    // Call the hook unconditionally (rules of hooks) but only use its output when isBotBattle
+    const hostUsername = (userData as any)?.username || (userData as any)?.name || '';
+    const localBattleConfig = useMemo(() => ({
+        roomId: roomId as string,
+        hostPlayer: {
+            name: hostUsername || 'Player',
+            username: hostUsername || 'Player',
+            avatar: userData?.avatar || 0,
+            userId: userId || '',
+            connected: true,
+            isHost: true,
+        },
+    }), [roomId, userId, userData, hostUsername]);
+
+    const localBattle = useLocalBattle(
+        isBotBattle && !!userId && !!hostUsername
+            ? { ...localBattleConfig, enabled: true }
+            : { hostPlayer: { name: '', username: '', avatar: 0, userId: '', connected: false, isHost: false }, enabled: false }
+    );
+
+    // ─── Map LocalBattleEngine state to the same variables the UI uses ───────
+    // When isBotBattle is true and the engine has state, override roomData and battleQuestions
+    // so the rendering code works identically for both paths.
+    useEffect(() => {
+        if (!isBotBattle || !localBattle.battleState) return;
+
+        // Map BattleState to the RoomData shape the UI expects
+        const bs = localBattle.battleState;
+
+        // ─── DEBUG: Confirm local engine is driving the UI ───────────────────
+        if (bs.currentQuestion === 0 && !bs.currentWinner) {
+            console.log('🟢 [LocalBattle] Engine active — ZERO Firebase reads during gameplay');
+            console.log(`   Host: ${bs.players[bs.hostId]?.username}, Opponent: ${Object.values(bs.players).find(p => p.isComputer)?.name}`);
+            console.log(`   Questions: ${bs.totalQuestions}, Status: ${bs.status}`);
+        }
+
+        const mappedRoomData: RoomData = {
+            status: bs.status,
+            currentQuestion: bs.currentQuestion,
+            totalQuestions: bs.totalQuestions,
+            questionStartedAt: bs.questionStartedAt,
+            questionTimeLimit: bs.questionTimeLimit,
+            questionTransition: bs.questionTransition,
+            nextQuestionStartTime: bs.nextQuestionStartTime ?? undefined,
+            hostId: bs.hostId,
+            currentLevel: bs.currentLevel,
+            players: bs.players,
+            currentWinner: bs.currentWinner ?? undefined,
+            gameEndReason: bs.gameEndReason ?? undefined,
+            results: bs.results,
+        };
+
+        setRoomData(mappedRoomData);
+
+        // Map current question to battleQuestions array for the UI
+        // The engine holds all questions internally; we expose them via currentQuestion
+        if (localBattle.currentQuestion) {
+            // Build a questions array that always has the current question at the right index
+            // For bot battles we keep a single-source-of-truth from the engine's state
+            setBattleQuestions((prev) => {
+                const arr = [...prev];
+                arr[bs.currentQuestion] = localBattle.currentQuestion!;
+                return arr;
+            });
+        }
+    }, [isBotBattle, localBattle.battleState, localBattle.currentQuestion]);
+
+    // For bot battles, also set serverOffset to 0 (no server time needed)
+    useEffect(() => {
+        if (isBotBattle && serverOffset === null) {
+            setServerOffset(0);
+        }
+    }, [isBotBattle, serverOffset]);
+
+    // ─── Bot Battle End: persist score and navigate to results ────────────────
+    useEffect(() => {
+        if (!isBotBattle) return;
+        if (!localBattle.battleState) return;
+        if (localBattle.battleState.status !== 'finished') return;
+        if (navigationInProgress.current) return;
+
+        navigationInProgress.current = true;
+        setIsLeaving(true);
+        cleanupTimers();
+
+        const bs = localBattle.battleState;
+        const playerArray = bs.results || calculatePlayerScores(bs.players || {});
+        const hostScore = bs.players?.[userId!]?.score || 0;
+
+        // Fire-and-forget: persist the score to Firebase
+        if (userId && hostScore > 0) {
+            persistResults(userId, hostScore).catch((err) =>
+                console.error('[BotBattle] persistResults error:', err)
+            );
+        }
+
+        // Navigate to results in the same format the results screen expects
+        navigateToResultsWithAd({
+            roomId: (roomId as string) || 'bot-battle',
+            players: JSON.stringify(playerArray),
+            totalQuestions: bs.totalQuestions?.toString() || '25',
+            currentUserId: userId!,
+            endReason: bs.gameEndReason || 'game_completed',
+            battleMode: (paramBattleMode as string) || 'computer',
+            isHost: 'true',
+        });
+    }, [isBotBattle, localBattle.battleState?.status]);
 
     useEffect(() => {
         const checkBlockedRoom = async () => {
@@ -208,16 +354,20 @@ export default function BattleScreen() {
         checkBlockedRoom();
     }, [roomId]);
 
-    useEffect(() => {
-        const offsetRef = ref(database, ".info/serverTimeOffset");
-        const unsubscribe = onValue(offsetRef, (snapshot) => {
-            setServerOffset(snapshot.val() || 0);
-        });
 
-        return () => {
-            off(offsetRef, "value", unsubscribe);
-        };
-    }, []);
+    // One-shot read — serverTimeOffset only needs to be fetched once at mount.
+    // Using onValue here was a bug: it leaked because off() received the unsubscribe
+    // fn instead of the handler, and fired repeatedly on every reconnect.
+    // Skip for bot battles — no server time needed, we use local timestamps.
+    useEffect(() => {
+        if (isBotBattle) return;
+        const { get: fbGet } = require("firebase/database");
+        fbGet(ref(database, ".info/serverTimeOffset"))
+            .then((snapshot: any) => {
+                setServerOffset(snapshot.val() ?? 0);
+            })
+            .catch(() => { setServerOffset(0); }); // default to 0 on failure so timer still runs
+    }, [isBotBattle]);
 
     const cleanupTimers = useCallback(() => {
         Object.values(timerManager.current).forEach((timer) => {
@@ -240,6 +390,12 @@ export default function BattleScreen() {
             clearTimeout(submitTimeoutRef.current);
             submitTimeoutRef.current = null;
         }
+
+        // Clear all tracked loose timeouts
+        for (const id of pendingTimeouts.current) {
+            clearTimeout(id);
+        }
+        pendingTimeouts.current.clear();
     }, []);
 
     const clearBattleState = useCallback(async () => {
@@ -255,6 +411,7 @@ export default function BattleScreen() {
         setIsAnswered(false);
         setIsProcessing(false);
         setNetworkError(false);
+        setBattleQuestions([]);
         setShowBetterLuckMessage(false);
         setBetterLuckCountdown(0);
         setShowNextQuestionCountdown(false);
@@ -266,6 +423,7 @@ export default function BattleScreen() {
         // Reset refs
         timeExpiryHandled.current = false;
         battleInitialized.current = false;
+        questionsLoadedRef.current = false;
         otherWinnerAnnouncedRef.current = false;
         adNavigationStarted.current = false;
 
@@ -298,34 +456,59 @@ export default function BattleScreen() {
             router.replace({ pathname: '/user/battle-results', params });
         };
 
-        if (showAds) {
-            // Free user — navigate directly, no interstitial
+        if (!showAds) {
+            // Subscriber — skip ads, navigate directly
+            // Use raw setTimeout because isMounted may already be false when isLeaving is set
             setTimeout(doNavigate, 100);
             return;
         }
 
-        // Subscriber path: show interstitial, with a 5-second hard fallback
+        // Free user path: show interstitial, with a 1.5-second fallback
         // in case the ad service never fires onAdClosed / onAdError.
         let navigated = false;
-        const fallback = setTimeout(() => {
+        const fallback = safeTimeout(() => {
             if (!navigated) { navigated = true; doNavigate(); }
-        }, 5000);
+        }, 1500);
 
         try {
             await adService.showInterstitialAd({
                 onAdClosed: () => {
-                    if (!navigated) { navigated = true; clearTimeout(fallback); setTimeout(doNavigate, 400); }
+                    if (!navigated) { navigated = true; clearTimeout(fallback); pendingTimeouts.current.delete(fallback); safeTimeout(doNavigate, 200); }
                 },
                 onAdError: () => {
-                    if (!navigated) { navigated = true; clearTimeout(fallback); doNavigate(); }
+                    if (!navigated) { navigated = true; clearTimeout(fallback); pendingTimeouts.current.delete(fallback); doNavigate(); }
                 },
             });
         } catch {
-            if (!navigated) { navigated = true; clearTimeout(fallback); doNavigate(); }
+            if (!navigated) { navigated = true; clearTimeout(fallback); pendingTimeouts.current.delete(fallback); doNavigate(); }
         }
-    }, [showAds]); // showAds added — was [] (stale closure bug)
+    }, [showAds, safeTimeout]);
 
     const handleTimeExpiry = useCallback(() => {
+        // For bot battles, the LocalBattleEngine handles time expiry internally
+        // via its own timer — just show the "Better Luck" message for UI feedback
+        if (isBotBattle) {
+            if (!roomData?.questionTransition) {
+                setShowBetterLuckMessage(true);
+                setBetterLuckCountdown(1);
+
+                const countdownInterval = setInterval(() => {
+                    setBetterLuckCountdown((prev) => {
+                        if (prev <= 1) {
+                            clearInterval(countdownInterval);
+                            setShowBetterLuckMessage(false);
+                            return 0;
+                        }
+                        return prev - 1;
+                    });
+                }, 1000);
+
+                timerManager.current.transitionTimer = countdownInterval;
+            }
+            return;
+        }
+
+        // Human battle path: host drives the transition via Firebase
         if (roomData?.hostId === userId && !roomData.questionTransition) {
             setShowBetterLuckMessage(true);
             setBetterLuckCountdown(1);
@@ -344,11 +527,13 @@ export default function BattleScreen() {
 
             timerManager.current.transitionTimer = countdownInterval;
         }
-    }, [roomData?.hostId, roomData?.questionTransition, userId, roomId]);
+    }, [roomData?.hostId, roomData?.questionTransition, userId, roomId, isBotBattle]);
 
     useEffect(() => {
         if (roomId !== currentRoomId.current) {
             currentRoomId.current = roomId;
+            battleInitialized.current = false;
+            questionsLoadedRef.current = false;
             // Make this non-blocking
             clearBattleState().catch(console.error);
         }
@@ -390,6 +575,43 @@ export default function BattleScreen() {
         loadUserData();
     }, []);
 
+    // Load battle questions from separate roomQuestions node (with fallback)
+    // Skip for bot battles — QuizQuestionProvider sources questions locally
+    useEffect(() => {
+        if (!roomId || questionsLoadedRef.current || isBotBattle) return;
+
+        const loadBattleQuestions = async () => {
+            try {
+                // Human battles: load from Firestore roomQuestions collection
+                const { questions } = await getFirestoreRoomQuestions(roomId as string);
+                if (questions && questions.length > 0) {
+                    setBattleQuestions(questions);
+                    questionsLoadedRef.current = true;
+                    return;
+                }
+
+                // Fallback for rooms created before migration: RTDB roomQuestions/{roomId}
+                const { data, exists } = await getRoomQuestions(roomId as string);
+                if (exists && data) {
+                    setBattleQuestions(Object.values(data));
+                    questionsLoadedRef.current = true;
+                    return;
+                }
+
+                // Last fallback: rooms/{roomId}/questions in RTDB
+                const { data: roomQuestionsData } = await safeGet(ref(database, `rooms/${roomId}/questions`));
+                if (roomQuestionsData) {
+                    setBattleQuestions(Object.values(roomQuestionsData));
+                }
+                questionsLoadedRef.current = true;
+            } catch (error) {
+                console.error("Error loading battle questions:", error);
+            }
+        };
+
+        loadBattleQuestions();
+    }, [roomId]);
+
     useEffect(() => {
         if (
             timeLeft === 0 &&
@@ -419,6 +641,8 @@ export default function BattleScreen() {
     }, [roomData?.currentQuestion]);
 
     useEffect(() => {
+        // Skip for bot battles — LocalBattleEngine handles question advancement internally
+        if (isBotBattle) return;
         if (
             roomData?.questionTransition &&
             roomData?.nextQuestionStartTime &&
@@ -429,8 +653,8 @@ export default function BattleScreen() {
 
             const timeoutId = setTimeout(() => {
                 if (roomData?.questionTransition) {
-                    // Pass roomData to bypass the final network fetch, making the question switch instant!
-                    battleManager.moveToNextQuestion(roomId as string, roomData).catch((error) => {
+                    // Pass roomData and battleQuestions to bypass the final network fetch, making the question switch instant!
+                    battleManager.moveToNextQuestion(roomId as string, roomData, battleQuestions).catch((error) => {
                         console.error("Failed to move to next question:", error);
                     });
                 }
@@ -438,7 +662,7 @@ export default function BattleScreen() {
 
             return () => clearTimeout(timeoutId);
         }
-    }, [roomData?.questionTransition, roomData?.nextQuestionStartTime, roomData?.hostId, userId, roomId]);
+    }, [roomData?.questionTransition, roomData?.nextQuestionStartTime, roomData?.hostId, userId, roomId, isBotBattle]);
 
     useEffect(() => {
         if (roomData?.questionTransition) {
@@ -457,6 +681,11 @@ export default function BattleScreen() {
 
     useEffect(() => {
         if (!roomId) return;
+        // Skip Firebase listeners for bot battles — LocalBattleEngine drives state instead
+        if (isBotBattle) {
+            console.log('🟢 [LocalBattle] Firebase room listener SKIPPED — using local engine');
+            return;
+        }
 
         // Clean up any previous listener before setting up a new one
         if (roomUnsubscribeRef.current) {
@@ -490,98 +719,132 @@ export default function BattleScreen() {
         checkBlockedAndExit().then((isBlocked) => {
             if (isBlocked) return;
 
-            const roomRef = ref(database, `rooms/${roomId}`);
-            const unsubscribe = onValue(
-                roomRef,
-                async (snapshot) => {
-                    const data = snapshot.val();
+            const unsubscribes: (() => void)[] = [];
+            const roomDataRef = { current: null as any };
 
-                    const rid = normalizeRoomId(roomId);
-                    let blockedRooms = [];
-                    try {
-                        blockedRooms = JSON.parse(
-                            (await AsyncStorage.getItem("blockedRooms")) || "[]"
-                        );
-                    } catch (e) { }
-
-                    if (blockedRooms.includes(rid)) {
-                        unsubscribe();
+            // Helper to merge partial updates into roomData
+            const mergeAndUpdate = (path: string, value: any) => {
+                if (value === null && path === "") {
+                    // Room deleted
+                    if (!navigationInProgress.current) {
+                        navigationInProgress.current = true;
+                        unsubscribes.forEach(u => u());
                         roomUnsubscribeRef.current = null;
+                        cleanupTimers();
+                        router.replace("/user/home");
+                    }
+                    return;
+                }
+
+                const prev = roomDataRef.current || {};
+                let merged: any;
+
+                if (path === "") {
+                    merged = value;
+                } else if (path === "players") {
+                    merged = { ...prev, players: value };
+                } else {
+                    merged = { ...prev, [path]: value };
+                }
+
+                roomDataRef.current = merged;
+
+                // Blocked room check
+                const rid = normalizeRoomId(roomId);
+                if (isRoomBlocked(rid)) {
+                    unsubscribes.forEach(u => u());
+                    roomUnsubscribeRef.current = null;
+                    if (!navigationInProgress.current) {
+                        navigationInProgress.current = true;
+                        clearBattleState().then(() => router.replace("/user/home"));
+                    }
+                    return;
+                }
+
+                // Player connectivity check
+                if (merged && merged.status === "playing" && merged.players) {
+                    const currentUserInRoom =
+                        merged.players[userId] && merged.players[userId].connected !== false;
+                    if (!currentUserInRoom) {
                         if (!navigationInProgress.current) {
                             navigationInProgress.current = true;
-                            await clearBattleState();
-                            router.replace("/user/home");
+                            clearBattleState().then(() => router.replace("/user/home"));
                         }
                         return;
                     }
+                }
 
-                    if (data && data.status === "playing" && data.players) {
-                        const currentUserInRoom =
-                            data.players[userId] && data.players[userId].connected !== false;
+                setRoomData(merged);
+                setNetworkError(false);
 
-                        if (!currentUserInRoom) {
+                // Handle finished state
+                if (merged.status === "finished" && !navigationInProgress.current) {
+                    navigationInProgress.current = true;
+                    setIsLeaving(true);
+                    unsubscribes.forEach(u => u());
+                    roomUnsubscribeRef.current = null;
+
+                    const playerArray =
+                        merged.results || calculatePlayerScores(merged.players || {});
+
+                    cleanupTimers();
+                    try { battleManager.removeRoomListener(roomId as string); } catch (_) { }
+
+                    navigateToResultsWithAd({
+                        roomId: roomId as string,
+                        players: JSON.stringify(playerArray),
+                        totalQuestions: merged.totalQuestions?.toString() || "25",
+                        currentUserId: userId,
+                        endReason: merged.gameEndReason || "game_completed",
+                        battleMode: (paramBattleMode as string) || (merged.matchmakingRoom ? "random" : "room"),
+                        isHost: merged.hostId === userId ? "true" : "false",
+                    });
+                }
+            };
+
+            // Single listener approach — one subscription per battle, regardless of type.
+            // The previous split-listener approach for bot battles (9 separate onValue calls)
+            // did NOT reduce bandwidth in RTDB (RTDB has no field-level delta delivery on client),
+            // and multiplied reconnect spikes by 9×. A single onValue is simpler and cheaper.
+            if (isBotBattle) {
+                // Bot battles: driven entirely by LocalBattleEngine in-memory — ZERO RTDB socket streaming.
+                // LocalBattleEngine manages questions, timing, bot answers, score, and results locally.
+            } else {
+                // Human battles: use Firestore onSnapshot (delivers delta updates)
+                const firestoreUnsub = subscribeToRoom(
+                    roomId as string,
+                    (roomData) => {
+                        if (!roomData) {
+                            // Room deleted or doesn't exist
                             if (!navigationInProgress.current) {
                                 navigationInProgress.current = true;
-                                await clearBattleState();
+                                unsubscribes.forEach(u => u());
+                                roomUnsubscribeRef.current = null;
+                                cleanupTimers();
                                 router.replace("/user/home");
                             }
                             return;
                         }
-                    }
-
-                    if (!data) {
+                        mergeAndUpdate("", roomData);
+                    },
+                    (error) => {
+                        console.error("Firestore listener error:", error);
+                        setNetworkError(true);
                         if (!navigationInProgress.current) {
                             navigationInProgress.current = true;
-                            unsubscribe();
-                            roomUnsubscribeRef.current = null;
-                            cleanupTimers();
-                            router.replace("/user/home");
+                            safeTimeout(async () => {
+                                await clearBattleState();
+                                router.replace("/user/home");
+                            }, 2000);
                         }
-                        return;
                     }
+                );
+                unsubscribes.push(firestoreUnsub);
+            }
 
-                    setRoomData(data);
-                    setNetworkError(false);
-
-                    if (
-                        data.status === "finished" &&
-                        !navigationInProgress.current
-                    ) {
-                        navigationInProgress.current = true;
-                        setIsLeaving(true);
-                        unsubscribe();
-                        roomUnsubscribeRef.current = null;
-
-                        const playerArray =
-                            data.results || calculatePlayerScores(data.players || {});
-
-                        cleanupTimers();
-                        try { battleManager.removeRoomListener(roomId as string); } catch (_) { }
-
-                        navigateToResultsWithAd({
-                            roomId: roomId as string,
-                            players: JSON.stringify(playerArray),
-                            totalQuestions: data.totalQuestions?.toString() || "25",
-                            currentUserId: userId,
-                            endReason: data.gameEndReason || "game_completed",
-                            battleMode: (paramBattleMode as string) || (data.matchmakingRoom ? "random" : "room"),
-                            isHost: data.hostId === userId ? "true" : "false",
-                        });
-                    }
-                },
-                (error) => {
-                    console.error("Database listener error:", error);
-                    setNetworkError(true);
-                    if (!navigationInProgress.current) {
-                        navigationInProgress.current = true;
-                        setTimeout(async () => {
-                            await clearBattleState();
-                            router.replace("/user/home");
-                        }, 2000);
-                    }
-                }
-            );
-            roomUnsubscribeRef.current = unsubscribe;
+            roomUnsubscribeRef.current = () => {
+                unsubscribes.forEach(u => u());
+            };
         });
 
         return () => {
@@ -590,7 +853,7 @@ export default function BattleScreen() {
                 roomUnsubscribeRef.current = null;
             }
         };
-    }, [roomId, userId]); // Removed isLeaving — it caused stale closure + re-run loop
+    }, [roomId, userId, isBotBattle]); // Removed isLeaving — it caused stale closure + re-run loop
 
     // NOTE: The "finished" status is handled exclusively by the onValue listener above.
     // A separate useEffect watching roomData?.status was removed to prevent race conditions
@@ -618,7 +881,7 @@ export default function BattleScreen() {
     }, [roomData?.players, userId]);
 
     useEffect(() => {
-        if (serverOffset === 0) return;
+        if (serverOffset === null) return;
         if (
             roomData &&
             roomData.status === "playing" &&
@@ -626,7 +889,11 @@ export default function BattleScreen() {
             !roomData.questionTransition
         ) {
             cleanupTimers();
-            const startTime = roomData.questionStartedAt;
+            // Handle both epoch ms (number) and Firestore Timestamp objects
+            const rawStartTime = roomData.questionStartedAt as any;
+            const startTime: number = typeof rawStartTime === 'number'
+                ? rawStartTime
+                : (rawStartTime?.toMillis ? rawStartTime.toMillis() : rawStartTime?.seconds ? rawStartTime.seconds * 1000 : Date.now());
             const timeLimit = roomData.questionTimeLimit || 15;
             const updateTimer = () => {
                 const serverNow = Date.now() + serverOffset;
@@ -657,7 +924,7 @@ export default function BattleScreen() {
     ]);
 
     useEffect(() => {
-        if (!roomData?.questionTransition) {
+        if (!roomData?.questionTransition && !isAnswered && timeLeft > 0) {
             const timer = setTimeout(() => {
                 inputRef.current?.focus();
             }, 100);
@@ -665,18 +932,33 @@ export default function BattleScreen() {
         }
     }, [roomData?.currentQuestion, roomData?.questionTransition]);
 
+    // Re-focus input when question changes or transition ends
+    useEffect(() => {
+        if (!roomData?.questionTransition && !isAnswered && timeLeft > 0 && !isProcessing) {
+            const timer = setTimeout(() => {
+                inputRef.current?.focus();
+            }, 100);
+            return () => clearTimeout(timer);
+        }
+    }, [roomData?.currentQuestion, isAnswered, roomData?.questionTransition, isProcessing]);
+
     // Cleanup on unmount
     useEffect(() => {
+        isMounted.current = true;
         return () => {
+            isMounted.current = false;
             navigationInProgress.current = true; // Prevent any new navigation
             cleanupTimers();
 
-            if (roomId && !isLeaving) {
+            // Only run Firebase cleanup for human battles
+            if (roomId && !isLeaving && !isBotBattle) {
                 try {
                     battleManager.removeRoomListener(roomId as string);
                     battleManager
                         .updatePlayerConnection(roomId as string, false)
                         .catch(() => { });
+                    // Clean up per-room Maps in BattleManager
+                    battleManager.cleanupBattleSession(roomId as string);
                 } catch (error) {
                     console.error("Cleanup error:", error);
                 }
@@ -684,7 +966,7 @@ export default function BattleScreen() {
 
             clearBattleState().catch(console.error);
         };
-    }, [roomId, cleanupTimers, clearBattleState, isLeaving]);
+    }, [roomId, cleanupTimers, clearBattleState, isLeaving, isBotBattle]);
 
     const confirmLeave = useCallback(async () => {
         if (isLeaving || navigationInProgress.current) {
@@ -698,6 +980,34 @@ export default function BattleScreen() {
         // Clear all timers immediately
         cleanupTimers();
 
+        // ─── Bot Battle Early Exit ──────────────────────────────────────────
+        if (isBotBattle) {
+            // End the local battle engine, generating results from current state
+            const results = localBattle.endBattle();
+            const hostScore = localBattle.battleState?.players?.[userId!]?.score || 0;
+
+            // Fire-and-forget: persist score for questions completed so far
+            if (userId && hostScore > 0) {
+                persistResults(userId, hostScore).catch((err) =>
+                    console.error('[BotBattle] persistResults on early exit:', err)
+                );
+            }
+
+            const playerArray = results.length > 0 ? results : [];
+
+            navigateToResultsWithAd({
+                roomId: (roomId as string) || 'bot-battle',
+                players: JSON.stringify(playerArray),
+                totalQuestions: (localBattle.battleState?.totalQuestions ?? 25).toString(),
+                currentUserId: userId as string,
+                endReason: 'player_left',
+                battleMode: (paramBattleMode as string) || 'computer',
+                isHost: 'true',
+            });
+            return;
+        }
+
+        // ─── Human Battle Exit (unchanged) ──────────────────────────────────
         try {
             if (roomId) {
                 battleManager.removeRoomListener(roomId as string);
@@ -729,7 +1039,7 @@ export default function BattleScreen() {
             await clearBattleState();
             router.replace("/user/home");
         }
-    }, [isLeaving, roomId, roomData, userId, cleanupTimers, clearBattleState]);
+    }, [isLeaving, roomId, roomData, userId, cleanupTimers, clearBattleState, isBotBattle, localBattle]);
 
     useFocusEffect(
         useCallback(() => {
@@ -750,10 +1060,10 @@ export default function BattleScreen() {
     );
 
     const handleInputChange = async (text: string) => {
-        if (isAnswered || timeLeft <= 0 || roomData?.questionTransition || isProcessing) return;
+        if (isAnswered || timeLeft <= 0 || isProcessing) return;
         const normalizedAnswer = text.trim().toLowerCase();
-        const currentQuestion = roomData?.questions?.[roomData.currentQuestion];
-        const normalizedCorrect = currentQuestion?.correctAnswer?.toLowerCase();
+        const currentQ = battleQuestions?.[roomData.currentQuestion];
+        const normalizedCorrect = currentQ?.correctAnswer?.toLowerCase();
 
         if (normalizedAnswer === normalizedCorrect) {
             handleAnswerSubmit(text);
@@ -762,15 +1072,15 @@ export default function BattleScreen() {
     };
 
     const handleAnswerSubmit = async (answer: string) => {
-        if (!roomData?.questions || !userId || isAnswered || isProcessing) {
+        if (!battleQuestions.length || !userId || isAnswered || isProcessing) {
             return;
         }
 
-        const currentQuestion = roomData.questions[roomData.currentQuestion];
-        if (!currentQuestion) return;
+        const currentQ = battleQuestions[roomData.currentQuestion];
+        if (!currentQ) return;
 
         const normalizedAnswer = answer.trim().toLowerCase();
-        const normalizedCorrect = currentQuestion.correctAnswer.toLowerCase();
+        const normalizedCorrect = currentQ.correctAnswer.toLowerCase();
 
         // Immediate feedback for wrong answers
         if (normalizedAnswer !== normalizedCorrect) {
@@ -778,20 +1088,42 @@ export default function BattleScreen() {
             setFeedback("❌ Wrong answer, try again");
             setUserAnswer("");
 
+            // For bot battles, still notify the engine of the incorrect answer
+            if (isBotBattle) {
+                localBattle.submitAnswer(normalizedAnswer);
+            }
+
             // Clear feedback after 2 seconds
-            setTimeout(() => setFeedback(""), 2000);
+            safeTimeout(() => setFeedback(""), 2000);
             return;
         }
 
         setIsProcessing(true);
         try {
-            // Pass roomData to bypass network fetch! Instant submission.
-            const isFirstCorrect = await battleManager.submitAnswer(
-                roomId as string,
-                roomData.currentQuestion,
-                normalizedAnswer,
-                roomData
-            );
+            let isFirstCorrect = false;
+
+            if (isBotBattle) {
+                // Bot battle path: submit to LocalBattleEngine (synchronous, in-memory)
+                const result = localBattle.submitAnswer(normalizedAnswer);
+                isFirstCorrect = result.isFirstCorrect;
+                console.log(`🟢 [LocalBattle] Answer submitted locally: "${normalizedAnswer}" → ${result.isCorrect ? 'CORRECT' : 'WRONG'} (no Firebase write)`);
+
+                if (!result.accepted) {
+                    // Question already has a winner — answer rejected
+                    setIsProcessing(false);
+                    return;
+                }
+            } else {
+                // Human battle path: submit to Firebase via BattleManager
+                isFirstCorrect = await battleManager.submitAnswer(
+                    roomId as string,
+                    roomData.currentQuestion,
+                    normalizedAnswer,
+                    roomData,
+                    currentQ
+                );
+            }
+
             await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
 
             // Play appropriate sound
@@ -799,16 +1131,14 @@ export default function BattleScreen() {
                 await SoundManager.playSound("rightAnswerSoundEffect");
             }
 
-            const pointsEarned = isFirstCorrect ? 1 : 0;
-
             setIsAnswered(true);
 
             // Clear feedback after showing for a while
-            setTimeout(() => setFeedback(""), 3000);
+            safeTimeout(() => setFeedback(""), 3000);
         } catch (error) {
             console.error("Answer submission error:", error);
             setFeedback("❌ Error submitting answer. Please try again.");
-            setTimeout(() => setFeedback(""), 2000);
+            safeTimeout(() => setFeedback(""), 2000);
         } finally {
             setIsProcessing(false);
         }
@@ -851,7 +1181,7 @@ export default function BattleScreen() {
         players.forEach((player, index) => {
             elements.push(
                 <View key={`player-${player.id}`} className="items-center">
-                    <View className="rounded-full bg-gray-300 items-center justify-center border-2 border-primary">
+                    <View className="rounded-full bg-gray-300 dark:bg-gray-600 items-center justify-center border-2 border-primary">
                         <Image
                             source={avatarImages(player.avatar)}
                             className="w-full h-full rounded-full"
@@ -859,7 +1189,7 @@ export default function BattleScreen() {
                             resizeMode="cover"
                         />
                     </View>
-                    <Text className="text-xs mt-1 text-center max-w-16" numberOfLines={1}>
+                    <Text className="text-xs mt-1 text-center max-w-16 text-black dark:text-gray-50" numberOfLines={1}>
                         {player.username || player.name}
                         {player.id === userId ? " (You)" : ""}
                     </Text>
@@ -875,7 +1205,7 @@ export default function BattleScreen() {
                         <Image
                             source={require("../../assets/icons/swords.png")}
                             style={{ width: 20, height: 20 }}
-                            tintColor="#F05A2A"
+                            tintColor={isDark ? "#FF8C5A" : "#F05A2A"}
                         />
                     </View>
                 );
@@ -899,7 +1229,7 @@ export default function BattleScreen() {
                     Please check your internet connection and try again.
                 </Text>
                 <TouchableOpacity
-                    className="bg-white px-6 py-3 rounded-xl"
+                    className="bg-white dark:bg-dark-surface px-6 py-3 rounded-xl"
                     onPress={() => router.replace("/user/home")}
                 >
                     <Text className="text-primary font-bold">Go Back</Text>
@@ -942,17 +1272,11 @@ export default function BattleScreen() {
         );
     }
 
-    if (!roomData?.questions || roomData.questions.length === 0) {
+    if (!battleQuestions || battleQuestions.length === 0) {
         return (
             <View className="flex-1 bg-primary justify-center items-center">
                 <ActivityIndicator size="large" color="white" />
                 <Text className="text-white mt-4">Loading questions...</Text>
-                <TouchableOpacity
-                    className="mt-4 bg-white px-4 py-2 rounded"
-                    onPress={() => router.push("/user/home")}
-                >
-                    <Text className="text-primary">Go Home</Text>
-                </TouchableOpacity>
             </View>
         );
     }
@@ -969,7 +1293,7 @@ export default function BattleScreen() {
         );
     }
 
-    const questionsArray = roomData.questions ? roomData.questions : [];
+    const questionsArray = battleQuestions.length > 0 ? battleQuestions : [];
     const currentQuestion = questionsArray[roomData.currentQuestion];
 
     if (!currentQuestion) {
@@ -981,37 +1305,39 @@ export default function BattleScreen() {
     }
 
     return (
-        <View className="flex-1 bg-white">
-            <ImageBackground
-                source={require("../../assets/gradient.jpg")}
-                style={{ overflow: "hidden", marginTop: 20 }}
+        <View className="flex-1 bg-background dark:bg-dark-bg">
+            <LinearGradient
+                colors={isDark ? ["#F0441F", "#FF6A00"] : ["#FF4B1F", "#FF7A00"]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={{ marginHorizontal: 4, marginTop: 12, borderRadius: 17, overflow: "hidden" }}
             >
-                <View className="px-4 py-4">
+                <View className="px-4 py-3">
                     <View className="flex-row justify-between items-center">
-                        <Text className="text-white text-3xl font-black">
+                        <Text className="text-white text-[18px] font-black">
                             Level {roomData?.currentLevel || 1}
                         </Text>
                         <View className="flex-row items-center gap-2">
-                            <View className="flex-row items-center bg-primary px-3 py-1 rounded-full">
-                                <Text className="text-white text-sm font-black">
+                            <View className="flex-row items-center bg-white/20 px-2.5 py-1 rounded-full">
+                                <Text className="text-white text-[11px] font-bold">
                                     {roomData?.players?.[userId!]?.score || 0} pts
                                 </Text>
                             </View>
-                            <View className="flex-row items-center bg-blue-500 px-3 py-1 rounded-full">
-                                <Text className="text-white text-sm font-black">
+                            <View className="flex-row items-center bg-white/20 px-2.5 py-1 rounded-full">
+                                <Text className="text-white text-[11px] font-bold">
                                     Battle Mode
                                 </Text>
                             </View>
                             <TouchableOpacity onPress={() => setShowLeaveModal(true)}>
-                                <View className="flex-row items-center bg-red-500 px-3 py-1 rounded-full">
-                                    <Text className="text-white text-sm font-black">Leave</Text>
+                                <View className="flex-row items-center bg-red-500 px-2.5 py-1 rounded-full">
+                                    <Text className="text-white text-[11px] font-bold">Leave</Text>
                                 </View>
                             </TouchableOpacity>
                         </View>
                     </View>
                 </View>
-            </ImageBackground>
-            <ScrollView className="flex-1 bg-white" keyboardShouldPersistTaps="handled" bounces={false}>
+            </LinearGradient>
+            <ScrollView className="flex-1" keyboardShouldPersistTaps="always" bounces={false}>
                 <View className="flex-1 p-2">
                     <View className="flex-row justify-between items-center mb-2">
                         <CircularProgress
@@ -1021,6 +1347,7 @@ export default function BattleScreen() {
                             }
                             strokeWidth={8}
                             color="#F97316"
+                            trackColor={isDark ? "#29313B" : "#e0e0e0"}
                             text={`${roomData?.currentQuestion + 1}/${roomData?.totalQuestions
                                 }`}
                         />
@@ -1029,7 +1356,7 @@ export default function BattleScreen() {
                                 <Text className="text-primary">Time Remaining:</Text>
                                 <Text className="text-primary font-bold">{timeLeft}s</Text>
                             </View>
-                            <View className="bg-gray-300 h-4 rounded-full overflow-hidden">
+                            <View className="bg-gray-300 dark:bg-gray-700 h-4 rounded-full overflow-hidden">
                                 <View
                                     className="h-full rounded-full transition-all duration-1000"
                                     style={{
@@ -1043,20 +1370,21 @@ export default function BattleScreen() {
 
                     {renderProfileImages()}
 
-                    <View className="bg-white overflow-hidden rounded-2xl border border-black">
-                        <Text className="text-2xl font-black bg-light-orange px-2 py-6 text-custom-purple text-center">
+                    <View className="bg-surface dark:bg-dark-surface overflow-hidden rounded-2xl border border-border-warm dark:border-dark-border">
+                        <Text className="text-2xl font-black bg-surface-warm dark:bg-dark-elevated px-2 py-6 text-text-primary dark:text-dark-text-primary text-center">
                             {currentQuestion?.question}
                         </Text>
                         <View className="p-5">
                             <TextInput
-                                className={`bg-custom-gray p-4 py-2 rounded-xl text-xl text-center border ${isAnswered || timeLeft <= 0 || roomData.questionTransition || isProcessing ? 'opacity-50' : ''} border-gray-100`}
+                                className={`bg-custom-gray dark:bg-gray-800 p-4 py-2 rounded-xl text-xl text-center text-black dark:text-gray-50 border ${isAnswered || timeLeft <= 0 || isProcessing ? 'opacity-50' : ''} border-gray-100 dark:border-dark-border`}
                                 ref={inputRef}
                                 value={userAnswer}
                                 onChangeText={handleInputChange}
                                 placeholder="Type Your Answer"
-                                placeholderTextColor="#555"
+                                placeholderTextColor={isDark ? "#9CA3AF" : "#555"}
                                 keyboardType="numeric"
-                                editable={!isAnswered && timeLeft > 0 && !roomData.questionTransition && !isProcessing}
+                                editable={!isAnswered && timeLeft > 0 && !isProcessing}
+                                autoFocus={true}
                             />
                             {feedback && (
                                 <Text className={`text-center mt-2 ${feedback.includes("✅") ? "text-green-500" : "text-red-500"}`}>

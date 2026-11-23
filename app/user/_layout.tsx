@@ -10,6 +10,7 @@ import {
   Pressable,
   StatusBar,
   StyleSheet,
+  TouchableOpacity,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { auth } from "../../firebase/firebaseConfig";
@@ -22,9 +23,22 @@ import { syncPermissionsToRTDB } from "../../utils/useContacts";
 import { AdProvider } from "../../utils/adContext";
 import { Image, ImageBackground, Text, View } from "react-native";
 import { onAuthStateChanged } from "firebase/auth";
+import { useTheme } from "../../contexts/ThemeContext";
 
 const { width } = Dimensions.get("window");
 const ACTIVE_COLOR = "#F97316";
+
+// Screens that should keep the Home tab highlighted
+const HOME_CHILD_SCREENS = [
+  "level-select",
+  "multiplayer-mode-selection",
+  "achievements",
+  "practice-mode-selection",
+  "practice-time-level-selection",
+];
+
+// Screens that should keep the Profile tab highlighted
+const PROFILE_CHILD_SCREENS = ["edit-profile"];
 
 // NOTE: setNotificationHandler has been moved to index.js (app entry point)
 // so it's active from the moment the app boots, not just when this layout mounts.
@@ -32,6 +46,7 @@ const ACTIVE_COLOR = "#F97316";
 export default function TabsLayout() {
   const router = useRouter();
   const segments = useSegments();
+  const { isDark, toggleTheme } = useTheme();
   const tabHistory = useRef<string[]>(["home"]);
   const [userId, setUserId] = useState<string | null>(auth.currentUser?.uid ?? null);
 
@@ -74,7 +89,7 @@ export default function TabsLayout() {
             data: (remoteMessage.data as Record<string, unknown>) ?? {},
             sound: 'default',
           },
-          trigger: { type: 'immediate' },
+          trigger: null,
         });
       });
 
@@ -165,37 +180,50 @@ export default function TabsLayout() {
 
   return (
     <AdProvider>
-      <SafeAreaView style={styles.container}>
-        <StatusBar barStyle="dark-content" backgroundColor="#ffffff" />
-        <View style={{ backgroundColor: "#fff", paddingHorizontal: 16, paddingVertical: 8, flexDirection: "row", alignItems: "center", gap: 8, marginBottom: -5 }}>
+      <SafeAreaView style={[styles.container, isDark && styles.containerDark]}>
+        <StatusBar barStyle={isDark ? "light-content" : "dark-content"} backgroundColor={isDark ? "#080D14" : "#ffffff"} />
+        <View style={[styles.header, isDark && styles.headerDark]}>
           <Image
             source={require("../../assets/branding/png-logo.png")}
             style={{ width: 28, height: 28 }}
           />
-          <View>
+          <View style={{ flex: 1 }}>
             <Text style={{ color: "#F97316", fontSize: 15, fontWeight: "900", lineHeight: 18 }}>
               TezMaths
             </Text>
-            <Text style={{ color: "#555", fontSize: 10 }}>
+            <Text style={{ color: isDark ? "#C9CDD3" : "#555", fontSize: 10 }}>
               Calculation Speed Booster
             </Text>
           </View>
+          {/* Theme toggle — accessible from all user screens */}
+          <TouchableOpacity
+            onPress={toggleTheme}
+            style={{ padding: 6 }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Text style={{ fontSize: 22 }}>{isDark ? "🌙" : "☀️"}</Text>
+          </TouchableOpacity>
         </View>
         <Tabs
           screenOptions={{
             headerShown: false,
-            tabBarShowLabel: false,
+            tabBarShowLabel: true,
             tabBarActiveTintColor: ACTIVE_COLOR,
-            tabBarInactiveTintColor: "#aaaaaa",
-            tabBarStyle: styles.tabBar,
+            tabBarInactiveTintColor: isDark ? "#858C96" : "#aaaaaa",
+            tabBarLabelStyle: { fontSize: 10, fontWeight: "500", marginTop: 0 },
+            tabBarStyle: isDark ? styles.tabBarDark : styles.tabBar,
             tabBarItemStyle: styles.tabBarItem,
+            sceneStyle: { backgroundColor: isDark ? "#080D14" : "#ffffff", paddingBottom: 60 },
             tabBarButton: (props: any) => {
               const { onPress, children, ...rest } = props;
               return (
                 <Pressable
-                  android_ripple={{ color: "#F97316" }}
+                  android_ripple={null}
                   onPress={onPress}
-                  style={styles.tabButton}
+                  style={({ pressed }) => [
+                    styles.tabButton,
+                    pressed && { opacity: 0.7 },
+                  ]}
                   {...rest}
                 >
                   {children}
@@ -205,39 +233,48 @@ export default function TabsLayout() {
           }}
           initialRouteName="home"
         >
-          {/* Hidden screens */}
-          <Tabs.Screen name="battle-results" options={{ href: null }} />
-          <Tabs.Screen name="battle-room" options={{ href: null }} />
-          <Tabs.Screen name="battle-screen" options={{ href: null }} />
+          {/* Hidden screens — tab bar hidden during active sessions */}
+          <Tabs.Screen name="battle-results" options={{ href: null, tabBarStyle: { display: 'none' } }} />
+          <Tabs.Screen name="battle-room" options={{ href: null, tabBarStyle: { display: 'none' } }} />
+          <Tabs.Screen name="battle-screen" options={{ href: null, tabBarStyle: { display: 'none' } }} />
           <Tabs.Screen name="multiplayer-mode-selection" options={{ href: null }} />
           <Tabs.Screen name="level-select" options={{ href: null }} />
-          <Tabs.Screen name="results" options={{ href: null }} />
+          <Tabs.Screen name="results" options={{ href: null, tabBarStyle: { display: 'none' } }} />
           <Tabs.Screen name="edit-profile" options={{ href: null }} />
           <Tabs.Screen name="achievements" options={{ href: null }} />
-          <Tabs.Screen name="quiz-screen" options={{ href: null }} />
+          <Tabs.Screen name="quiz-screen" options={{ href: null, tabBarStyle: { display: 'none' } }} />
           <Tabs.Screen name="practice-mode-selection" options={{ href: null }} />
           <Tabs.Screen name="practice-time-level-selection" options={{ href: null }} />
-          <Tabs.Screen name="practice-session" options={{ href: null }} />
-          <Tabs.Screen name="practice-results" options={{ href: null }} />
+          <Tabs.Screen name="practice-session" options={{ href: null, tabBarStyle: { display: 'none' } }} />
+          <Tabs.Screen name="practice-results" options={{ href: null, tabBarStyle: { display: 'none' } }} />
 
           {/* Visible tabs */}
           <Tabs.Screen
             name="home"
             options={{
               title: "Home",
-              tabBarIcon: ({ color, size, focused }) => (
-                <FontAwesome
-                  name="home"
-                  size={focused ? size + 2 : size}
-                  color={focused ? ACTIVE_COLOR : color}
-                />
-              ),
+              tabBarIcon: ({ color, size, focused }) => {
+                const currentSegment = segments[segments.length - 1];
+                const isActive = focused || HOME_CHILD_SCREENS.includes(currentSegment);
+                return (
+                  <FontAwesome
+                    name="home"
+                    size={isActive ? size + 2 : size}
+                    color={isActive ? ACTIVE_COLOR : color}
+                  />
+                );
+              },
+              tabBarLabelStyle: {
+                fontSize: 10,
+                fontWeight: "500",
+                ...(HOME_CHILD_SCREENS.includes(segments[segments.length - 1]) ? { color: ACTIVE_COLOR } : {}),
+              },
             }}
           />
           <Tabs.Screen
             name="learn"
             options={{
-              title: "Learn",
+              title: "Practice",
               tabBarIcon: ({ color, size, focused }) => (
                 <FontAwesome
                   name="book"
@@ -264,7 +301,7 @@ export default function TabsLayout() {
           <Tabs.Screen
             name="subscription"
             options={{
-              title: "Subscription",
+              title: "Store",
               tabBarIcon: ({ color, size, focused }) => (
                 <FontAwesome
                   name="shopping-cart"
@@ -279,13 +316,22 @@ export default function TabsLayout() {
             name="profile"
             options={{
               title: "Profile",
-              tabBarIcon: ({ color, size, focused }) => (
-                <FontAwesome
-                  name="user"
-                  size={focused ? size + 2 : size}
-                  color={focused ? ACTIVE_COLOR : color}
-                />
-              ),
+              tabBarIcon: ({ color, size, focused }) => {
+                const currentSegment = segments[segments.length - 1];
+                const isActive = focused || PROFILE_CHILD_SCREENS.includes(currentSegment);
+                return (
+                  <FontAwesome
+                    name="user"
+                    size={isActive ? size + 2 : size}
+                    color={isActive ? ACTIVE_COLOR : color}
+                  />
+                );
+              },
+              tabBarLabelStyle: {
+                fontSize: 10,
+                fontWeight: "500",
+                ...(PROFILE_CHILD_SCREENS.includes(segments[segments.length - 1]) ? { color: ACTIVE_COLOR } : {}),
+              },
             }}
           />
         </Tabs>
@@ -299,13 +345,56 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "#ffffff",
   },
+  containerDark: {
+    backgroundColor: "#080D14",
+  },
+  header: {
+    backgroundColor: "#fff",
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: -5,
+  },
+  headerDark: {
+    backgroundColor: "#080D14",
+  },
   tabBar: {
     backgroundColor: "#fff",
-    borderTopWidth: 1,
-    borderTopColor: "#e0e0e0",
-    height: 70,
-    paddingTop: 10,
-    paddingBottom: 10,
+    borderTopWidth: 0,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    height: 60,
+    paddingTop: 6,
+    paddingBottom: 6,
+    position: "absolute",
+    bottom: 0,
+    left: 0,
+    right: 0,
+    elevation: 8,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: -2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+  },
+  tabBarDark: {
+    backgroundColor: "#111820",
+    borderTopWidth: 0,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    height: 60,
+    paddingTop: 6,
+    paddingBottom: 6,
+    position: "absolute",
+    bottom: 0,
+    left: 0,
+    right: 0,
+    elevation: 8,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: -2 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
   },
   tabBarItem: {
     justifyContent: "center",

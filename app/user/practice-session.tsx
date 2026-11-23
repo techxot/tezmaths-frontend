@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { get, ref, update } from "firebase/database";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -10,7 +11,6 @@ import {
   AppStateStatus,
   BackHandler,
   Image,
-  ImageBackground,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -32,6 +32,8 @@ import { updateUserStreak } from "../../utils/streakManager";
 import { useAds } from "../../utils/adContext";
 import GameOverAdPopup from "../../components/gameOverAdPopup";
 import { DataManager } from "../../utils/DataManager";
+import { useTheme } from "../../contexts/ThemeContext";
+import { practiceProgressService } from "../../utils/practiceProgressService";
 
 const QUESTIONS_CACHE_DURATION = 24 * 60 * 60 * 1000;
 const AUTO_ADVANCE_LEVELS = true;
@@ -115,6 +117,7 @@ const CircularProgress = React.memo(
 export default function PracticeSession() {
   const router = useRouter();
   const params = useLocalSearchParams();
+  const { isDark } = useTheme();
   const { topicId, topicName, topicSymbol, duration, level, reload, remainingTime, sessionQuestionsAttempted } = params as {
     topicId: string; topicName: string; topicSymbol: string;
     duration: string; level: string; reload?: string; remainingTime?: string;
@@ -145,14 +148,15 @@ export default function PracticeSession() {
   const [isProcessing, setIsProcessing] = useState(false);
   const [isQuizActive, setIsQuizActive] = useState(false);
   const [wrongSelection, setWrongSelection] = useState<number | null>(null);
-  const [maxAvailableLevels, setMaxAvailableLevels] = useState(10);
-  const maxAvailableLevelsRef = useRef(10);
+  const [maxAvailableLevels, setMaxAvailableLevels] = useState(20);
+  const maxAvailableLevelsRef = useRef(20);
 
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const questionStartTimeRef = useRef<number>(Date.now());
   const timerAnimationRef = useRef(new Animated.Value(1));
   const [timerKey, setTimerKey] = useState(0);
   const [showGameOverModal, setShowGameOverModal] = useState(false);
+  const [isSessionCompleted, setIsSessionCompleted] = useState(false);
   const [pendingResultParams, setPendingResultParams] = useState<Record<string, string> | null>(null);
 
   const [reviveCount, setReviveCount] = useState(0);
@@ -397,31 +401,46 @@ export default function PracticeSession() {
 
   const loadReviveSettings = async () => {
     try {
-      const snapshot = await get(ref(database, 'adSettings'));
-      if (snapshot.exists()) {
-        setMaxRevives(snapshot.val().revivesPerSession ?? 1);
+      // Use REST API (server-cached) — adSettings is part of appConfig
+      const { contentApi } = await import("../../utils/contentApi");
+      const appConfig = await contentApi.getAppConfig();
+      if (appConfig?.adSettings) {
+        setMaxRevives(appConfig.adSettings.revivesPerSession ?? 1);
       }
     } catch (_) { }
   };
 
-  const loadMaxLevels = async () => {
+  const loadMaxLevels = async (): Promise<number> => {
     try {
       const cacheKey = "practiceLevelSettings";
-      const cachedLevels = await AsyncStorage.getItem(cacheKey);
+      const cachedLevels = (await AsyncStorage.getItem("practiceLevelSettingsCache")) || (await AsyncStorage.getItem(cacheKey));
       const cachedTime = await AsyncStorage.getItem(cacheKey + "_time");
 
       if (cachedLevels && cachedTime) {
         const age = Date.now() - parseInt(cachedTime);
-        if (age < QUESTIONS_CACHE_DURATION) {
-          setMaxAvailableLevels(parseInt(cachedLevels));
-          return;
+        // 5-minute cache TTL so admin-added levels appear promptly without waiting 24 hours
+        if (age < 5 * 60 * 1000) {
+          const parsed = parseInt(cachedLevels);
+          if (parsed > 0) {
+            setMaxAvailableLevels(parsed);
+            maxAvailableLevelsRef.current = parsed;
+            return parsed;
+          }
         }
       }
 
-      const settingsRef = ref(database, "practiceLevelSettings");
-      const { data, exists } = await FB.safeGet(settingsRef);
+      // Fetch level settings from REST API (zero Firebase bandwidth)
+      const { contentApi } = await import("../../utils/contentApi");
+      const config = await contentApi.getAppConfig();
+      const data = config?.practiceLevelSettings;
 
-      if (exists && data) {
+      if (data) {
+        const fullSettings = Object.values(data).map((s: any) => ({
+          level: s.level,
+          questionsPerLevel: s.questionsPerLevel || 0,
+        }));
+        await AsyncStorage.setItem("practiceLevelSettings_full", JSON.stringify(fullSettings)).catch(() => {});
+
         const enabledLevels = Object.values(data)
           .filter((setting: any) => setting.enabled !== false)
           .map((setting: any) => setting.level);
@@ -429,31 +448,32 @@ export default function PracticeSession() {
         if (enabledLevels.length > 0) {
           const maxLevel = Math.max(...enabledLevels);
           setMaxAvailableLevels(maxLevel);
+          maxAvailableLevelsRef.current = maxLevel;
           await AsyncStorage.setItem(cacheKey, maxLevel.toString());
+          await AsyncStorage.setItem("practiceLevelSettingsCache", maxLevel.toString());
           await AsyncStorage.setItem(cacheKey + "_time", Date.now().toString());
+          return maxLevel;
         }
-
-        const fullSettings = Object.values(data).map((s: any) => ({
-          level: s.level,
-          questionsPerLevel: s.questionsPerLevel || 20,
-        }));
-        await AsyncStorage.setItem("practiceLevelSettings_full", JSON.stringify(fullSettings));
       }
     } catch (error) {
       console.error("Error loading max levels:", error);
     }
+    return maxAvailableLevelsRef.current || 20;
   };
 
   // Non-blocking — fetches bestScore/stats without holding up question display
   const loadUserProgress = async (uid: string) => {
     try {
-      const { data, exists } = await FB.safeGet(
-        ref(database, `users/${uid}/practiceProgress/${topicId}`)
+      const progress = await practiceProgressService.getProgress(
+        uid,
+        topicId,
+        topicName,
+        maxAvailableLevelsRef.current
       );
-      if (exists && data) {
-        setBestScore(data.bestScore || 0);
-        setBestQuestionsAttempted(data.bestQuestionsAttempted ?? 0);
-        setTotalQuestionsAttempted(data.totalQuestionsAttempted || 0);
+      if (progress) {
+        setBestScore(progress.bestScore || 0);
+        setBestQuestionsAttempted(progress.bestQuestionsAttempted ?? 0);
+        setTotalQuestionsAttempted(progress.totalQuestionsAttempted || 0);
       }
     } catch { /* non-critical — stats default to 0 until next visit */ }
   };
@@ -463,14 +483,24 @@ export default function PracticeSession() {
       const user = auth.currentUser;
       if (!user) return;
 
-      // ── Determine questionsPerLevel from cached level settings ───────────────
+      const maxLevels = maxAvailableLevelsRef.current || 20;
+      if (currentLevel > maxLevels) {
+        Alert.alert("Completed", `All ${maxLevels} levels for this topic have been completed!`);
+        router.replace({
+          pathname: '/user/practice-time-level-selection',
+          params: { topicId, topicName, topicSymbol },
+        });
+        return;
+      }
+
+      // ── Determine questionsPerLevel from cached level settings (optional override) ───────
       const levelSettingsCached = await AsyncStorage.getItem("practiceLevelSettings_full");
-      let questionsPerLevel = 20;
+      let configuredQuestionsPerLevel: number | null = null;
       if (levelSettingsCached) {
         try {
           const allLevels = JSON.parse(levelSettingsCached);
           const setting = allLevels.find((s: any) => s.level === currentLevel);
-          if (setting?.questionsPerLevel > 0) questionsPerLevel = setting.questionsPerLevel;
+          if (setting?.questionsPerLevel > 0) configuredQuestionsPerLevel = setting.questionsPerLevel;
         } catch { /* use fallback */ }
       }
 
@@ -480,7 +510,10 @@ export default function PracticeSession() {
       const memCached = DataManager.getPracticeQuestions(`${topicId}-level${currentLevel}`);
       if (memCached && memCached.length > 0) {
         setLoading(false);
-        setQuestions(shuffleArray(memCached).slice(0, questionsPerLevel));
+        const finalPool = (configuredQuestionsPerLevel && configuredQuestionsPerLevel < memCached.length)
+          ? shuffleArray(memCached).slice(0, configuredQuestionsPerLevel)
+          : shuffleArray(memCached);
+        setQuestions(finalPool);
         questionStartTimeRef.current = Date.now();
         loadUserProgress(user.uid); // background — non-blocking
         return;
@@ -499,7 +532,10 @@ export default function PracticeSession() {
           if (Array.isArray(parsed) && parsed.length > 0) {
             // Warm L1 with full pool, then fresh shuffle for this session
             DataManager.setPracticeQuestions(`${topicId}-level${currentLevel}`, parsed);
-            setQuestions(shuffleArray(parsed).slice(0, questionsPerLevel));
+            const finalPool = (configuredQuestionsPerLevel && configuredQuestionsPerLevel < parsed.length)
+              ? shuffleArray(parsed).slice(0, configuredQuestionsPerLevel)
+              : shuffleArray(parsed);
+            setQuestions(finalPool);
             questionStartTimeRef.current = Date.now();
             setLoading(false);
             loadUserProgress(user.uid); // background — non-blocking
@@ -512,48 +548,56 @@ export default function PracticeSession() {
       let loadedQuestions: Question[] = [];
 
       try {
-        const [progressResult, practiceResult] = await Promise.all([
-          FB.safeGet(ref(database, `users/${user.uid}/practiceProgress/${topicId}`)),
-          FB.safeGet(ref(database, `practiceQuestions/${topicId}/level${currentLevel}`)),
+        // Fetch practice questions via REST API (zero Firebase bandwidth)
+        const { contentApi } = await import("../../utils/contentApi");
+        const [progressResult, practiceData] = await Promise.all([
+          practiceProgressService.getProgress(user.uid, topicId, topicName, maxAvailableLevelsRef.current),
+          contentApi.getPracticeQuestions(topicId),
         ]);
 
-        if (progressResult.exists && progressResult.data) {
-          setBestScore(progressResult.data.bestScore || 0);
-          setBestQuestionsAttempted(progressResult.data.bestQuestionsAttempted ?? 0);
-          setTotalQuestionsAttempted(progressResult.data.totalQuestionsAttempted || 0);
+        if (progressResult) {
+          setBestScore(progressResult.bestScore || 0);
+          setBestQuestionsAttempted(progressResult.bestQuestionsAttempted ?? 0);
+          setTotalQuestionsAttempted(progressResult.totalQuestionsAttempted || 0);
         }
 
-        if (practiceResult.exists && practiceResult.data) {
-          loadedQuestions = Object.entries(practiceResult.data)
+        const levelData = practiceData?.[`level${currentLevel}`];
+        if (levelData) {
+          loadedQuestions = Object.entries(levelData)
             .map(([id, questionData]: [string, any]) => ({
               id,
               question: (questionData as any).question,
               answer: Number((questionData as any).answer),
-            }))
-            .slice(0, questionsPerLevel);
+            }));
         }
       } catch {
-        // Firebase failed (permissions, network, etc.) — fall through to generated questions
+        // API failed — fall through to generated questions
       }
 
-      // Fill to questionsPerLevel with generated questions
-      const seenQuestions = new Set(loadedQuestions.map((q) => q.question));
-      let maxAttempts = 300;
-      while (loadedQuestions.length < questionsPerLevel && maxAttempts > 0) {
-        const generated = generateRandomQuestion(topicSymbol, currentLevel);
-        if (!seenQuestions.has(generated.question)) {
-          seenQuestions.add(generated.question);
-          loadedQuestions.push({
-            id: `gen_${loadedQuestions.length}`,
-            question: generated.question,
-            answer: generated.answer,
-          });
+      // If no questions uploaded by admin for this level, fill with generated questions (default 20)
+      if (loadedQuestions.length === 0) {
+        const targetCount = configuredQuestionsPerLevel || 20;
+        const seenQuestions = new Set<string>();
+        let maxAttempts = 300;
+        while (loadedQuestions.length < targetCount && maxAttempts > 0) {
+          const generated = generateRandomQuestion(topicSymbol, currentLevel);
+          if (!seenQuestions.has(generated.question)) {
+            seenQuestions.add(generated.question);
+            loadedQuestions.push({
+              id: `gen_${loadedQuestions.length}`,
+              question: generated.question,
+              answer: generated.answer,
+            });
+          }
+          maxAttempts--;
         }
-        maxAttempts--;
       }
 
       // ── Set questions FIRST — never block the UI on cache writes ─────────────
-      setQuestions(shuffleArray(loadedQuestions).slice(0, questionsPerLevel));
+      const finalQuestions = (configuredQuestionsPerLevel && configuredQuestionsPerLevel < loadedQuestions.length)
+        ? shuffleArray(loadedQuestions).slice(0, configuredQuestionsPerLevel)
+        : shuffleArray(loadedQuestions);
+      setQuestions(finalQuestions);
       questionStartTimeRef.current = Date.now();
 
       // Warm L1 with full pool
@@ -768,6 +812,9 @@ export default function PracticeSession() {
       completedLevels = rawParam ? JSON.parse(rawParam) : [];
     } catch { completedLevels = []; }
 
+    const maxLevels = maxAvailableLevelsRef.current || 20;
+    const isLastLevel = currentLevel >= maxLevels;
+
     try {
       const user = auth.currentUser;
       if (!user) { finishSession(finalScore, finalCorrectAnswers); return; }
@@ -776,16 +823,28 @@ export default function PracticeSession() {
       const hasPassedLevel = passPercentage >= 80;
 
       if (hasPassedLevel) {
-        const progressRef = ref(database, `users/${user.uid}/practiceProgress/${topicId}`);
+        const updated = await practiceProgressService.saveLevelPass(
+          user.uid,
+          topicId,
+          topicName,
+          currentLevel,
+          maxLevels
+        );
 
-        // completedLevels already parsed above — use directly
-        if (!completedLevels.includes(currentLevel)) {
-          completedLevels.push(currentLevel);
-          await update(progressRef, {
-            completedLevels,
-            level: currentLevel + 1,
-          });
+        completedLevels = updated.completedLevels;
+
+        if (isLastLevel) {
+          // All levels up to maxLevels completed! Do NOT advance to Level 21!
+          // Stop sounds and play victory sound effect for completing all levels!
+          SoundManager.stopAllSounds().catch(console.error);
+          SoundManager.playSound("victorySoundEffect").catch(console.error);
+
+          // Finish session cleanly — marks as completed!
+          finishSession(finalScore, finalCorrectAnswers, true);
+          return;
         }
+
+        const nextLevel = updated.level;
 
         if (AUTO_ADVANCE_LEVELS) {
           if (timerRef.current) clearInterval(timerRef.current);
@@ -797,20 +856,22 @@ export default function PracticeSession() {
           SoundManager.stopAllSounds().catch(console.error);
           SoundManager.playSound("levelTransitionSound").catch(console.error);
           setTimeout(() => {
-            router.replace({
-              pathname: '/user/practice-session',
-              params: {
-                topicId, topicName, topicSymbol,
-                duration: duration.toString(),
-                level: (currentLevel + 1).toString(),
-                reload: Date.now().toString(),
-                completedLevels: JSON.stringify(completedLevels),
-                remainingTime: remainingTimeRef.current.toString(),
-                // Pass cumulative session questions count to next level
-                sessionQuestionsAttempted: (
-                  sessionQuestionsAttemptedRef.current + (currentQuestionIndexRef.current + 1)
-                ).toString(),
-              },
+            requestAnimationFrame(() => {
+              router.replace({
+                pathname: '/user/practice-session',
+                params: {
+                  topicId, topicName, topicSymbol,
+                  duration: duration.toString(),
+                  level: nextLevel.toString(),
+                  reload: Date.now().toString(),
+                  completedLevels: JSON.stringify(completedLevels),
+                  remainingTime: remainingTimeRef.current.toString(),
+                  // Pass cumulative session questions count to next level
+                  sessionQuestionsAttempted: (
+                    sessionQuestionsAttemptedRef.current + (currentQuestionIndexRef.current + 1)
+                  ).toString(),
+                },
+              });
             });
           }, 300);
 
@@ -822,25 +883,27 @@ export default function PracticeSession() {
       }
     } catch (error) {
       console.error('Error checking level progression:', error);
-      if (AUTO_ADVANCE_LEVELS) {
+      if (AUTO_ADVANCE_LEVELS && !isLastLevel) {
+        const nextLevel = currentLevel + 1;
         isFinishingRef.current = true;
         setIsQuizActive(false);
         isQuizActiveRef.current = false;
         setTimeout(() => {
-          router.replace({
-            pathname: '/user/practice-session',
-            params: {
-              topicId, topicName, topicSymbol,
-              duration: duration.toString(),
-              level: (currentLevel + 1).toString(),
-              reload: Date.now().toString(),
-              completedLevels: JSON.stringify(completedLevels),
-              remainingTime: remainingTimeRef.current.toString(),
-              // Pass cumulative session questions count to next level
-              sessionQuestionsAttempted: (
-                sessionQuestionsAttemptedRef.current + (currentQuestionIndexRef.current + 1)
-              ).toString(),
-            },
+          requestAnimationFrame(() => {
+            router.replace({
+              pathname: '/user/practice-session',
+              params: {
+                topicId, topicName, topicSymbol,
+                duration: duration.toString(),
+                level: nextLevel.toString(),
+                reload: Date.now().toString(),
+                completedLevels: JSON.stringify(completedLevels),
+                remainingTime: remainingTimeRef.current.toString(),
+                sessionQuestionsAttempted: (
+                  sessionQuestionsAttemptedRef.current + (currentQuestionIndexRef.current + 1)
+                ).toString(),
+              },
+            });
           });
         }, 300);
       } else {
@@ -849,7 +912,11 @@ export default function PracticeSession() {
     }
   };
 
-  const finishSession = async (overrideScore?: number, overrideCorrectAnswers?: number) => {
+  const finishSession = async (
+    overrideScore?: number,
+    overrideCorrectAnswers?: number,
+    isCompleted: boolean = false
+  ) => {
 
     if (isFinishingRef.current) return;
     isFinishingRef.current = true;
@@ -858,6 +925,10 @@ export default function PracticeSession() {
       if (timerRef.current) clearInterval(timerRef.current);
       setIsQuizActive(false);
       isQuizActiveRef.current = false;
+
+      if (isCompleted) {
+        setIsSessionCompleted(true);
+      }
 
       const user = auth.currentUser;
       if (!user) return;
@@ -885,6 +956,7 @@ export default function PracticeSession() {
         questionsAttempted: totalSessionQuestions.toString(),
         totalQuestions: questions.length.toString(),
         level: currentLevel.toString(),
+        isCompleted: isCompleted ? "true" : "false",
       };
 
 
@@ -896,22 +968,15 @@ export default function PracticeSession() {
         })
         .catch(console.error);
 
-      const progressRef = ref(database, `users/${user.uid}/practiceProgress/${topicId}`);
-      Promise.all([
-        update(progressRef, {
-          level: currentLevel,
-          bestScore: newBestScore,
-          bestQuestionsAttempted: newBestQuestionsAttempted,
-          lastScore: sessionScore,
-          questionsAttempted: totalSessionQuestions,
-          correctAnswers: sessionCorrectAnswers,
-          timeSpent,
-          completedAt: Date.now(),
-          totalQuestionsAttempted: newTotalQuestionsAttempted,
-        }),
-        AsyncStorage.removeItem("userProgress_cache" + user.uid),
-        AsyncStorage.removeItem("userProgress_cacheTime" + user.uid),
-      ]).catch(console.error);
+      await practiceProgressService.saveSessionStats(user.uid, topicId, topicName, {
+        bestScore: newBestScore,
+        bestQuestionsAttempted: newBestQuestionsAttempted,
+        lastScore: sessionScore,
+        questionsAttempted: totalSessionQuestions,
+        correctAnswers: sessionCorrectAnswers,
+        timeSpent,
+        totalQuestionsAttempted: newTotalQuestionsAttempted,
+      });
 
       setPendingResultParams(resultParams);
       setShowGameOverModal(true);
@@ -1007,13 +1072,18 @@ export default function PracticeSession() {
   //         <Text className="text-gray-600 mt-4 font-bold text-lg">
   //           Loading questions...
   //         </Text>
-  //       </View>
-  //     </SafeAreaView>
-  //   );
-  // }
+  // Show loading state while questions are being fetched
+  if (loading) {
+    return (
+      <View className="flex-1 bg-white dark:bg-dark-bg justify-center items-center">
+        <ActivityIndicator size="large" color="#F97316" />
+        <Text className="text-gray-600 dark:text-gray-300 mt-3">Loading questions...</Text>
+      </View>
+    );
+  }
 
   const currentQuestion = questions[currentQuestionIndex];
-  const progress = (currentQuestionIndex + 1) / questions.length;
+  const progress = questions.length > 0 ? (currentQuestionIndex + 1) / questions.length : 0;
 
   if (!loading && !currentQuestion) return null;
 
@@ -1021,14 +1091,16 @@ export default function PracticeSession() {
     <>
       <StatusBar barStyle="light-content" backgroundColor="#1F2937" />
 
-      <ImageBackground
-        source={require("../../assets/gradient.jpg")}
-        style={{ overflow: "hidden", marginTop: 20 }}
+      <LinearGradient
+        colors={isDark ? ["#F0441F", "#FF6A00"] : ["#FF4B1F", "#FF7A00"]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
+        style={{ overflow: "hidden", marginHorizontal: 4, marginTop: 12, borderRadius: 17, height: 72 }}
       >
-        <View className="px-4 py-4">
+        <View className="px-5 flex-1 justify-center">
           <View className="flex-row justify-between items-center">
             <View className="flex-row items-center gap-2">
-              <View className="bg-primary px-4 py-1.5 rounded-full border-2 border-white">
+              <View className="bg-white/20 px-4 py-1.5 rounded-full border border-white/30">
                 <Text className="text-white font-black text-sm">
                   Level {currentLevel}
                 </Text>
@@ -1036,7 +1108,7 @@ export default function PracticeSession() {
             </View>
 
             <View className="flex-row items-center gap-2">
-              <View className="bg-primary px-3 py-1 rounded-full">
+              <View className="bg-white/20 px-3 py-1 rounded-full">
                 <Text className="text-white text-sm font-black">
                   {sessionQuestionsOffset + currentQuestionIndex} Attempted
                 </Text>
@@ -1049,10 +1121,10 @@ export default function PracticeSession() {
             </View>
           </View>
         </View>
-      </ImageBackground>
+      </LinearGradient>
 
       <ScrollView
-        className="flex-1 bg-white"
+        className="flex-1 bg-white dark:bg-dark-bg"
         ref={scrollViewRef}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ flexGrow: 1 }}
@@ -1061,7 +1133,7 @@ export default function PracticeSession() {
       >
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : "height"}
-          className="flex-1 bg-white p-4"
+          className="flex-1 bg-white dark:bg-dark-bg p-4"
         >
           <View className="flex-row justify-between items-center mb-2">
             <CircularProgress
@@ -1079,7 +1151,7 @@ export default function PracticeSession() {
                   {formatTime(timeRemaining)}
                 </Text>
               </View>
-              <View className="bg-gray-300 h-4 rounded-full overflow-hidden">
+              <View className="bg-gray-300 dark:bg-gray-700 h-4 rounded-full overflow-hidden">
                 <Animated.View
                   key={timerKey}
                   style={{
@@ -1096,19 +1168,19 @@ export default function PracticeSession() {
             </View>
           </View>
 
-          <View className="bg-white overflow-hidden rounded-2xl border border-black">
-            <Text className="text-2xl font-black bg-light-orange px-2 py-6 text-custom-purple text-center">
+          <View className="bg-surface dark:bg-dark-surface overflow-hidden rounded-2xl border border-border-warm dark:border-dark-border">
+            <Text className="text-2xl font-black bg-surface-warm dark:bg-dark-elevated px-2 py-6 text-text-primary dark:text-dark-text-primary text-center">
               {currentQuestion?.question ?? ""}
             </Text>
             <View className="p-5">
               <TextInput
                 ref={inputRef}
-                className={`bg-custom-gray p-4 py-2 rounded-xl text-xl text-center border ${isProcessing ? 'opacity-50' : ''} ${wrongSelection === -1 ? 'border-red-500 bg-red-50' : 'border-gray-100'}`}
+                className={`bg-custom-gray dark:bg-dark-bg p-4 py-2 rounded-xl text-xl text-center text-black dark:text-gray-50 border ${isProcessing ? 'opacity-50' : ''} ${wrongSelection === -1 ? 'border-red-500 bg-red-50 dark:bg-red-900/30' : 'border-gray-100 dark:border-dark-border'}`}
                 value={userAnswer}
                 onChangeText={handleInputChange}
                 onSubmitEditing={handleManualSubmit}
                 placeholder="Type Your Answer"
-                placeholderTextColor="#555"
+                placeholderTextColor={isDark ? "#9CA3AF" : "#555"}
                 keyboardType="numeric"
                 returnKeyType="done"
                 editable={!showNumberPad}
@@ -1118,7 +1190,7 @@ export default function PracticeSession() {
           </View>
 
           <View className="items-start mb-2">
-            <Text className="text-sm font-bold text-gray-900 mb-1 ml-1">
+            <Text className="text-sm font-bold text-gray-900 dark:text-gray-50 mb-1 ml-1">
               Switch
             </Text>
             <TouchableOpacity
@@ -1135,7 +1207,7 @@ export default function PracticeSession() {
           </View>
 
           {showNumberPad && (
-            <View className="rounded-3xl p-4 border-2 border-gray-300">
+            <View className="rounded-3xl p-4 border-2 border-gray-300 dark:border-dark-border">
               <View className="flex-row flex-wrap gap-3">
                 {shuffledOptions.map((option, index) => {
                   const isWrong = wrongSelection === option;
@@ -1143,8 +1215,8 @@ export default function PracticeSession() {
                     <TouchableOpacity
                       key={`${currentQuestionIndex}-${index}`}
                       className={`flex-1 min-w-[45%] ${isWrong
-                        ? "bg-red-200 border-red-500"
-                        : "bg-light-orange border-orange-500"
+                        ? "bg-red-200 dark:bg-red-900/40 border-red-500"
+                        : "bg-light-orange dark:bg-dark-surface border-orange-500"
                         } h-20 rounded-2xl items-center justify-center border-2`}
                       onPress={() => handleNumberPadSelect(option)}
                       activeOpacity={0.7}
@@ -1152,13 +1224,13 @@ export default function PracticeSession() {
                       disabled={isProcessing}
                     >
                       <Text
-                        className={`text-2xl font-black ${isWrong ? "text-red-900" : "text-gray-800"
+                        className={`text-2xl font-black ${isWrong ? "text-red-900 dark:text-red-300" : "text-gray-800 dark:text-gray-50"
                           }`}
                       >
                         {option}
                       </Text>
                       {isWrong && (
-                        <Text className="text-red-600 text-xs mt-1">✗ Try again</Text>
+                        <Text className="text-red-600 dark:text-red-400 text-xs mt-1">✗ Try again</Text>
                       )}
                     </TouchableOpacity>
                   );
@@ -1175,8 +1247,12 @@ export default function PracticeSession() {
         onSeeScorecard={handleSeeScorecard}
         canRevive={false}
         hideRevive={true}
-        hideScore={true}
+        hideScore={false}
         score={parseInt(pendingResultParams?.score ?? '0')}
+        title={isSessionCompleted ? "All Levels Completed! 🎉" : "Game Over!"}
+        subtitle={isSessionCompleted ? "Congratulations! You have completed all levels for this topic!" : "What would you like to do?"}
+        icon={isSessionCompleted ? "trophy" : "gamepad"}
+        iconColor={isSessionCompleted ? "#F59E0B" : "#FF5A1F"}
       />
     </>
   );

@@ -1,0 +1,113 @@
+# TezMaths - Consolidated Bugs & Technical Issues Report
+
+## FRONTEND (React Native App — tezmaths/)
+
+### Bugs
+
+1. Level resets to 0 after app update (`register.tsx` uses `set()` which overwrites existing user data).
+2. Users get kicked out during an active quiz due to AppState timer and `useFocusEffect` resetting the quiz state.
+
+---
+
+### Security Issues
+
+3. Razorpay LIVE API key is hardcoded in `paymentUtils.ts`.
+4. Full user database is downloaded to the client during registration.
+5. No server-side payment verification after client-side checkout; payment success is trusted solely from the client.
+
+---
+
+### Race Condition Issues
+
+6. Two players can score on the same battle question due to read-then-write logic in `submitAnswer()`.
+7. Concurrent score updates can overwrite each other in `updateUserScore()`.
+8. Daily battle participation limit can be bypassed using concurrent requests in `incrementBattleCount()`.
+
+---
+
+### Database & Bandwidth Issues
+
+9. Leaderboard downloads approximately 1,000 full user documents instead of only required fields.
+10. Profile rank calculation downloads approximately 1,000 full user documents.
+11. Registration downloads all users to validate username uniqueness.
+12. Battle rooms embed all 25 questions, causing repeated downloads on every room state update.
+13. Three overlapping Firebase `onValue()` listeners exist for the same user document.
+14. Firebase Cloud Messaging (FCM) token is stored in two different database locations.
+15. Entire quizzes node is downloaded as one monolithic dataset.
+
+---
+
+### Memory Leak Issues
+
+16. DataManager caches grow indefinitely without cleanup.
+17. BattleManager Map objects are never automatically cleaned.
+18. Battle screen intervals continue running after leaving the screen.
+19. Untracked `setTimeout()` calls are never cleared.
+20. Practice session lacks an `isMounted` guard before updating state.
+21. Home screen `onValue()` listener is never detached.
+22. Animated loops continue running indefinitely.
+23. Sound objects are not unloaded when navigating between screens.
+24. New `Animated.Value` instances are created for every question instead of being reused.
+
+---
+
+### Code Quality & Maintainability Issues
+
+25. Critical application files are implemented in JavaScript instead of TypeScript.
+26. `battleManager.js` is approximately 1,978 lines and should be split into smaller modules.
+27. Dead `IS_SUBSCRIBED = false` constant exists in three files.
+28. Authentication implementation is inconsistent (cached user ID vs fresh authentication state).
+29. More than 60 empty catch blocks silently swallow errors.
+30. Duplicate implementation of the `calculatePlayerScores()` function.
+
+---
+
+### Performance Issues
+
+31. AsyncStorage is read on every battle room listener callback, resulting in excessive storage reads.
+32. CircularProgress component is not memoized, causing unnecessary re-renders.
+33. Incorrect Firebase listener cleanup API usage.
+
+---
+
+# BACKEND (Node.js — tezmath-BE / tezmaths-prod/)
+
+### Security Issues
+
+34. Any authenticated user can send push notifications to all users due to missing admin authorization.
+35. Payment API allows CORS wildcard (`*`), accepting requests from any origin.
+36. No server-side validation of payment amount, allowing manipulated payment values (e.g., ₹0.01).
+37. Payment webhook is vulnerable to replay attacks, allowing subscriptions to be extended multiple times.
+38. No rate limiting is implemented on backend endpoints.
+39. Duplicate/dead webhook route exists and logs sensitive information.
+
+---
+
+### Database & Bandwidth Issues
+
+40. Notification cron job downloads all users every 10 minutes (approximately 144 executions per day).
+41. Payment records continue growing without cleanup or archival.
+42. Old battle rooms are never cleaned up.
+43. Sent notification records are never deleted from the database.
+
+---
+
+### Code Quality & Maintainability Issues
+
+44. Global error handler exposes internal error messages to API clients.
+45. No request size limit is configured for the webhook endpoint.
+
+---
+
+# Summary
+
+| Category                       | Frontend | Backend | Total  |
+| ------------------------------ | -------- | ------- | ------ |
+| Bugs                           | 2        | 0       | 2      |
+| Security                       | 3        | 6       | 9      |
+| Race Conditions                | 3        | 0       | 3      |
+| Database & Bandwidth           | 7        | 4       | 11     |
+| Memory Leaks                   | 9        | 0       | 9      |
+| Code Quality & Maintainability | 6        | 2       | 8      |
+| Performance                    | 3        | 0       | 3      |
+| **Grand Total**                | **33**   | **12**  | **45** |

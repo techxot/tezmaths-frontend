@@ -127,7 +127,6 @@ export default function LevelSelect() {
           AsyncStorage.getItem('guestCompletedLevels'),
         ]);
 
-        console.log('[GUEST-PROGRESS] early-return path — uid=null, guestCurrentLevel:', guestLevelRaw, 'guestCompletedLevels:', guestCompletedRaw);
         let guestCurrentLevel = levels.length > 0 ? levels[0] : 1;
         let guestCompletedLevels: number[] = [];
 
@@ -193,15 +192,12 @@ export default function LevelSelect() {
         }
       }
 
-      // For anonymous/guest users, always prefer guest-specific progress keys
-      // over userData (which may exist from quiz-screen caching highScore etc.)
-      // userData.currentLevel is unreliable for guests — only guest keys are authoritative.
+      // For guest users, prioritize local guest-specific progress keys as authoritative.
       if (auth.currentUser?.isAnonymous) {
         const [guestLevelRaw, guestCompletedRaw] = await Promise.all([
           AsyncStorage.getItem('guestCurrentLevel'),
           AsyncStorage.getItem('guestCompletedLevels'),
         ]);
-        console.log('[GUEST-PROGRESS] anonymous user override — guestCurrentLevel:', guestLevelRaw, 'guestCompletedLevels:', guestCompletedRaw);
         let guestCurrentLevel = levels.length > 0 ? levels[0] : 1;
         let guestCompletedLevels: number[] = [];
 

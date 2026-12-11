@@ -33,6 +33,7 @@ import { useAds } from "../../utils/adContext";
 import GameOverAdPopup from "../../components/gameOverAdPopup";
 import { DataManager } from "../../utils/DataManager";
 import { useTheme } from "../../contexts/ThemeContext";
+import { markUserPlayedMode } from "../../utils/uniquePlayerTracker";
 import { practiceProgressService } from "../../utils/practiceProgressService";
 
 const QUESTIONS_CACHE_DURATION = 24 * 60 * 60 * 1000;
@@ -483,6 +484,8 @@ export default function PracticeSession() {
       const user = auth.currentUser;
       if (!user) return;
 
+      markUserPlayedMode("practice", user.uid);
+
       const maxLevels = maxAvailableLevelsRef.current || 20;
       if (currentLevel > maxLevels) {
         Alert.alert("Completed", `All ${maxLevels} levels for this topic have been completed!`);
@@ -714,7 +717,7 @@ export default function PracticeSession() {
     setUserAnswer(text);
 
     if (text.trim() !== "") {
-      const userAnswerNum = parseInt(text.trim());
+      const userAnswerNum = Number(text.trim());
       const correctAnswer = Number(questions[currentQuestionIndex]?.answer);
       if (!isNaN(userAnswerNum) && userAnswerNum === correctAnswer) {
         isSubmittingRef.current = true;
@@ -725,7 +728,7 @@ export default function PracticeSession() {
 
   const handleManualSubmit = () => {
     if (!userAnswer.trim() || isProcessing || !isQuizActive) return;
-    const userAnswerNum = parseInt(userAnswer.trim());
+    const userAnswerNum = Number(userAnswer.trim());
     const correctAnswer = Number(questions[currentQuestionIndex]?.answer);
     if (userAnswerNum !== correctAnswer) {
       setWrongSelection(-1);
@@ -978,6 +981,8 @@ export default function PracticeSession() {
         totalQuestionsAttempted: newTotalQuestionsAttempted,
       });
 
+      markUserPlayedMode("practice", user.uid);
+
       setPendingResultParams(resultParams);
       setShowGameOverModal(true);
 
@@ -1058,20 +1063,6 @@ export default function PracticeSession() {
     return shuffled;
   }, [currentQuestionIndex, questions]);
 
-  // if (loading) {
-  //   return (
-  //     <SafeAreaView className="flex-1 bg-white">
-  //       <StatusBar barStyle="dark-content" />
-  //       <View className="flex-1 items-center justify-center">
-  //         <Image
-  //           source={require("../../assets/icons/quiz.png")}
-  //           style={{ width: 50, height: 50 }}
-  //           tintColor="#F97316"
-  //         />
-  //         <ActivityIndicator size="large" color="#F97316" style={{ marginTop: 20 }} />
-  //         <Text className="text-gray-600 mt-4 font-bold text-lg">
-  //           Loading questions...
-  //         </Text>
   // Show loading state while questions are being fetched
   if (loading) {
     return (
@@ -1181,7 +1172,7 @@ export default function PracticeSession() {
                 onSubmitEditing={handleManualSubmit}
                 placeholder="Type Your Answer"
                 placeholderTextColor={isDark ? "#9CA3AF" : "#555"}
-                keyboardType="numeric"
+                keyboardType="decimal-pad"
                 returnKeyType="done"
                 editable={!showNumberPad}
                 autoFocus={false}

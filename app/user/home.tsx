@@ -811,12 +811,7 @@ export default function HomeScreen() {
       immediateCleanup();
       const isFromNavigation = hasLoadedOnce;
       loadAllData(false, isFromNavigation);
-      // Throttle streak checks to STREAK_CHECK_THROTTLE_MS (5 min) on tab focus.
-      // Bypass throttle if:
-      //   1. showStreakPopup flag is in AsyncStorage (quiz/practice/battle set it)
-      //   2. 5 min window expired
-      // params.quizCompleted removed from here — checkAndUpdateStreak reads
-      // AsyncStorage directly so no stale closure risk.
+      // Throttle streak checks to 5 min on tab focus, unless a streak popup is pending.
       const now = Date.now();
       const timeSinceStreakCheck = now - lastStreakCheckRef.current;
 

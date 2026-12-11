@@ -5,6 +5,7 @@ import * as FS from "./firestoreService";
 import { getQuizzesForLevels } from "./QuizCacheService";
 import { updateUserStreak } from "./streakManager";
 import { retryPendingWrites } from "./scoreWriter";
+import { markUserPlayedMode } from "./uniquePlayerTracker";
 
 // ─── Subscription flag ────────────────────────────────────────────────────────
 // Set to true for subscribers to skip ads. Wire up real logic later.
@@ -693,6 +694,8 @@ export class BattleManager {
                 }
                 const roomId = result.key;
 
+                markUserPlayedMode("botBattle", userId);
+
                 return { roomId, roomCode: null, roomData: { ...roomData, hostId: userId } };
             }
 
@@ -716,6 +719,8 @@ export class BattleManager {
             if (!success) {
                 throw error || new Error("Failed to create room");
             }
+
+            markUserPlayedMode("friendBattle", userId);
 
             // Keep RTDB userRooms tracking for existing app references
             FB.safeUpdate(FB.getUserRoomsRef(userId, roomId), { joined: true }).catch(() => { });
@@ -786,6 +791,7 @@ export class BattleManager {
 
             // Add player to Firestore room document
             await FS.addPlayerToRoom(roomId, userId, playerData);
+            markUserPlayedMode("friendBattle", userId);
 
             // Keep RTDB userRooms tracking for existing app references
             FB.safeUpdate(FB.getUserRoomsRef(userId, roomId), { joined: true }).catch(() => { });

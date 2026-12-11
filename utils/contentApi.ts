@@ -1,13 +1,4 @@
-/**
- * Content API Client — Fetches cached content from backend REST API.
- * 
- * All static content (practice topics, quiz levels, videos, etc.) is served
- * from the server's in-memory cache. Zero Firebase bandwidth per request.
- * 
- * Usage:
- *   import { contentApi } from '../utils/contentApi';
- *   const topics = await contentApi.getPracticeTopics();
- */
+/** Content API Client: fetches cached static content from backend REST API with client-side memory caching. */
 
 import { auth } from "../firebase/firebaseConfig";
 import { API_URL } from "./apiConfig";

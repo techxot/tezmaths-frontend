@@ -264,10 +264,7 @@ export default function ProfileScreen() {
       const userId = auth.currentUser?.uid;
       if (!userId) { setLoading(false); return; }
 
-      // UserListenerService already streams profile + stats in real-time.
-      // Use the in-memory cache directly to avoid duplicate bandwidth.
-      // Falls back to a fresh fetch only if the cache is empty (e.g. first
-      // run before the listener has fired).
+      // Use in-memory user cache to avoid duplicate network reads.
       const cached = UserListenerService.getInstance().getLastData();
       if (cached && Object.keys(cached).length > 0) {
         const formattedData = formatUserData(cached);

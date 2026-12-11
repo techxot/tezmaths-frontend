@@ -33,6 +33,7 @@ import { getQuizzesByLevel } from "../../utils/QuizCacheService";
 import { useTheme } from "../../contexts/ThemeContext";
 import { useGuestMode, GUEST_QUIZ_LIMIT } from "../../utils/GuestModeContext";
 import RegistrationPromptModal from "../../components/RegistrationPromptModal";
+import { markUserPlayedMode } from "../../utils/uniquePlayerTracker";
 import UserListenerService from "../../utils/UserListenerService";
 
 // ##################################################################################
@@ -314,6 +315,8 @@ export default function QuizScreen() {
         console.error("No authenticated user");
         return;
       }
+
+      markUserPlayedMode("quiz", userId);
 
       // L1: AsyncStorage cache — fast, zero network
       const cachedData = await AsyncStorage.getItem("userData");
@@ -707,6 +710,7 @@ export default function QuizScreen() {
     ) => {
       setIsQuizActive(false);
       cleanupQuiz();
+      markUserPlayedMode("quiz");
 
       const totalScore = finalScore ?? accumulatedScore + quizScore;
       const totalCorrect = finalCorrectAnswers ?? correctAnswers;
@@ -1396,7 +1400,7 @@ export default function QuizScreen() {
             onSubmitEditing={handleManualSubmit}
             placeholder="Type Your Answer"
             placeholderTextColor={isDark ? "#9CA3AF" : "#555"}
-            keyboardType="numeric"
+            keyboardType="decimal-pad"
             returnKeyType="done"
             editable={isInputEditable}
             autoFocus={false}
@@ -1465,24 +1469,7 @@ export default function QuizScreen() {
     );
   }, [showExplanation, questions, currentQuestionIndex, isTimeOut, handleViewResultsClick]);
 
-  // ##################################################################################
-  // RENDER: LOADING STATE
-  // ##################################################################################
-
-  // if (loading && params.isSelectedLevel === "true") {
-  //   return (
-  //     <View className="flex-1 bg-primary justify-center items-center">
-  //       <Text className="text-white text-2xl mb-4 font-bold">
-  //         Loading Level {currentLevel}...
-  //       </Text>
-  //     </View>
-  //   );
-  // }
-
-  // ##################################################################################
-  // RENDER: NETWORK ERROR STATE
-  // ##################################################################################
-
+  // Render: Loading and Network Error States
   if (networkError) {
     return (
       <View className="flex-1 bg-primary justify-center items-center p-4">

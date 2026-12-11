@@ -18,12 +18,7 @@ export interface Question {
 type AnswerCallback = (answer: string, isCorrect: boolean) => void;
 type StatusGetter = () => string;
 
-/**
- * ComputerOpponentScheduler manages bot answer timing and correctness
- * for client-side bot battles. It reuses the same name pool, avatar selection,
- * and answer generation logic as the existing ComputerOpponent class, but
- * calls an in-memory callback instead of writing to Firebase.
- */
+/** Manages bot answer timing and correctness for client-side bot battles via in-memory callbacks. */
 export class ComputerOpponentScheduler {
   private onAnswer: AnswerCallback;
   private getStatus: StatusGetter;
@@ -44,12 +39,7 @@ export class ComputerOpponentScheduler {
     return { name, avatar, userId };
   }
 
-  /**
-   * Schedule a bot answer for the current question.
-   * Sets a setTimeout with a random delay between COMPUTER_MIN_ANSWER_TIME and COMPUTER_MAX_ANSWER_TIME.
-   * When the timeout fires, generates an answer with 80% correct probability
-   * and calls the onAnswer callback.
-   */
+  /** Schedules simulated bot answer with realistic delay and 80% accuracy. */
   scheduleAnswer(questionData: Question, questionIndex: number): void {
     this.clearPendingAnswer();
 

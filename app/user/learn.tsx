@@ -587,7 +587,7 @@ export default function LearnScreen() {
           height={220}
           play={false}
           videoId={item.videoId}
-          onError={(error) => console.log("YouTube Player Error:", error)}
+          onError={(error) => console.warn("YouTube Player Error:", error)}
         />
       </View>
     );
@@ -831,7 +831,7 @@ export default function LearnScreen() {
               height={220}
               play={false}
               videoId={item.videoId}
-              onError={(error) => console.log("YouTube Player Error:", error)}
+              onError={(error) => console.warn("YouTube Player Error:", error)}
             />
           </View>
         </View>

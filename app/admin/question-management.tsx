@@ -15,6 +15,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  FlatList,
   Modal,
   RefreshControl,
   ScrollView,
@@ -140,9 +141,10 @@ export default function QuestionManagement() {
         if (!levelSnap.exists()) return;
         levelSnap.forEach((childSnapshot) => {
           const quizData = childSnapshot.val();
-          const questionArray = Array.isArray(quizData.questions)
-            ? quizData.questions
-            : [];
+          const rawQ = quizData.questions;
+          const questionArray: Question[] = Array.isArray(rawQ)
+            ? rawQ
+            : (rawQ && typeof rawQ === "object" ? Object.values(rawQ) : []);
           quizzes.push({
             id: `${level}/${childSnapshot.key}`,
             level: level,
@@ -1214,15 +1216,25 @@ export default function QuestionManagement() {
               </TouchableOpacity>
             </View>
 
-            <ScrollView>
-              {currentQuizQuestions.map((q, i) => (
-                <View key={i} className="mb-3 pb-3 border-b border-gray-100">
-                  <Text className="font-medium mb-1">
+            <FlatList
+              data={currentQuizQuestions}
+              keyExtractor={(_, i) => i.toString()}
+              initialNumToRender={20}
+              maxToRenderPerBatch={25}
+              windowSize={5}
+              renderItem={({ item: q, index: i }) => (
+                <View className="mb-3 pb-3 border-b border-gray-100 dark:border-dark-border">
+                  <Text className="font-medium mb-1 text-black dark:text-gray-50">
                     {i + 1}. {q.questionText}
                   </Text>
+                  {q.correctAnswer ? (
+                    <Text className="text-xs text-green-600 dark:text-green-400 font-medium">
+                      Ans: {q.correctAnswer}
+                    </Text>
+                  ) : null}
                 </View>
-              ))}
-            </ScrollView>
+              )}
+            />
           </View>
         </View>
       </Modal>

@@ -513,8 +513,9 @@ export default function PracticeSession() {
       const memCached = DataManager.getPracticeQuestions(`${topicId}-level${currentLevel}`);
       if (memCached && memCached.length > 0) {
         setLoading(false);
-        const finalPool = (configuredQuestionsPerLevel && configuredQuestionsPerLevel < memCached.length)
-          ? shuffleArray(memCached).slice(0, configuredQuestionsPerLevel)
+        const limit = configuredQuestionsPerLevel || 20;
+        const finalPool = limit < memCached.length
+          ? shuffleArray(memCached).slice(0, limit)
           : shuffleArray(memCached);
         setQuestions(finalPool);
         questionStartTimeRef.current = Date.now();
@@ -535,8 +536,9 @@ export default function PracticeSession() {
           if (Array.isArray(parsed) && parsed.length > 0) {
             // Warm L1 with full pool, then fresh shuffle for this session
             DataManager.setPracticeQuestions(`${topicId}-level${currentLevel}`, parsed);
-            const finalPool = (configuredQuestionsPerLevel && configuredQuestionsPerLevel < parsed.length)
-              ? shuffleArray(parsed).slice(0, configuredQuestionsPerLevel)
+            const limit = configuredQuestionsPerLevel || 20;
+            const finalPool = limit < parsed.length
+              ? shuffleArray(parsed).slice(0, limit)
               : shuffleArray(parsed);
             setQuestions(finalPool);
             questionStartTimeRef.current = Date.now();
@@ -597,8 +599,9 @@ export default function PracticeSession() {
       }
 
       // ── Set questions FIRST — never block the UI on cache writes ─────────────
-      const finalQuestions = (configuredQuestionsPerLevel && configuredQuestionsPerLevel < loadedQuestions.length)
-        ? shuffleArray(loadedQuestions).slice(0, configuredQuestionsPerLevel)
+      const limit = configuredQuestionsPerLevel || 20;
+      const finalQuestions = limit < loadedQuestions.length
+        ? shuffleArray(loadedQuestions).slice(0, limit)
         : shuffleArray(loadedQuestions);
       setQuestions(finalQuestions);
       questionStartTimeRef.current = Date.now();

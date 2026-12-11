@@ -1,13 +1,14 @@
+import DateTimePicker from "@react-native-community/datetimepicker";
 import { useFocusEffect, useRouter } from "expo-router";
 import { get, ref, query, orderByKey, limitToFirst } from "firebase/database";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
+  Platform,
   RefreshControl,
   ScrollView,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -134,8 +135,8 @@ const Dashboard = () => {
   type DateFilterType = "today" | "yesterday" | "custom" | "all";
   const [dateFilter, setDateFilter] = useState<DateFilterType>("today");
   const [customDate, setCustomDate] = useState<string>("");
-  const [showDatePickerModal, setShowDatePickerModal] = useState<boolean>(false);
-  const [inputDateText, setInputDateText] = useState<string>("");
+  const [showDatePicker, setShowDatePicker] = useState<boolean>(false);
+  const [pickerDate, setPickerDate] = useState<Date>(new Date());
 
   const todayStr = useMemo(() => getTodayDateString(), []);
   const yesterdayStr = useMemo(() => {
@@ -354,8 +355,9 @@ const Dashboard = () => {
 
               <TouchableOpacity
                 onPress={() => {
-                  setInputDateText(customDate || todayStr);
-                  setShowDatePickerModal(true);
+                  const base = customDate ? new Date(`${customDate}T00:00:00`) : new Date();
+                  setPickerDate(isNaN(base.getTime()) ? new Date() : base);
+                  setShowDatePicker(true);
                 }}
                 className={`px-3 py-1.5 rounded-full ${dateFilter === "custom" ? "bg-primary" : "bg-white dark:bg-dark-surface border border-gray-200 dark:border-dark-border"}`}
               >
@@ -512,80 +514,67 @@ const Dashboard = () => {
         </Text>
       </View>
 
-      {/* Date Picker Modal */}
-      <Modal
-        visible={showDatePickerModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowDatePickerModal(false)}
-      >
-        <View className="flex-1 bg-black/50 justify-center items-center p-5">
-          <View className="bg-white dark:bg-dark-surface rounded-2xl p-5 w-full max-w-sm">
-            <Text className="text-lg font-bold text-black dark:text-gray-50 mb-2">
-              Select Date
-            </Text>
-            <Text className="text-xs text-gray-500 dark:text-gray-400 mb-4">
-              Enter date in YYYY-MM-DD format:
-            </Text>
+      {/* Native Calendar Date Picker */}
+      {showDatePicker && Platform.OS === "android" && (
+        <DateTimePicker
+          value={pickerDate}
+          mode="date"
+          display="default"
+          maximumDate={new Date()}
+          onChange={(event, selectedDate) => {
+            setShowDatePicker(false);
+            if (event.type === "set" && selectedDate) {
+              setCustomDate(getTodayDateString(selectedDate));
+              setDateFilter("custom");
+            }
+          }}
+        />
+      )}
 
-            <TextInput
-              value={inputDateText}
-              onChangeText={setInputDateText}
-              placeholder="YYYY-MM-DD"
-              placeholderTextColor="#9CA3AF"
-              className="bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-dark-border rounded-xl p-3 text-black dark:text-gray-50 mb-4 text-base"
-              maxLength={10}
-            />
-
-            {availableRecordedDates.length > 0 && (
-              <View className="mb-4">
-                <Text className="text-xs font-semibold text-gray-500 dark:text-gray-400 mb-2">
-                  Recent dates with activity:
-                </Text>
-                <View className="flex-row flex-wrap gap-2">
-                  {availableRecordedDates.slice(0, 6).map((d) => (
-                    <TouchableOpacity
-                      key={d}
-                      onPress={() => setInputDateText(d)}
-                      className="bg-gray-100 dark:bg-gray-800 px-2.5 py-1 rounded-lg border border-gray-200 dark:border-gray-700"
-                    >
-                      <Text className="text-xs text-gray-700 dark:text-gray-300 font-medium">
-                        {d}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              </View>
-            )}
-
-            <View className="flex-row gap-3">
-              <TouchableOpacity
-                onPress={() => setShowDatePickerModal(false)}
-                className="flex-1 py-2.5 bg-gray-100 dark:bg-gray-800 rounded-xl items-center"
-              >
-                <Text className="text-gray-700 dark:text-gray-300 font-semibold text-sm">
-                  Cancel
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() => {
-                  const trimmed = inputDateText.trim();
-                  if (trimmed) {
-                    setCustomDate(trimmed);
-                    setDateFilter("custom");
-                  }
-                  setShowDatePickerModal(false);
+      {showDatePicker && Platform.OS === "ios" && (
+        <Modal
+          visible={showDatePicker}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setShowDatePicker(false)}
+        >
+          <View className="flex-1 bg-black/50 justify-center items-center p-5">
+            <View className="bg-white dark:bg-dark-surface rounded-2xl p-4 w-full max-w-sm">
+              <DateTimePicker
+                value={pickerDate}
+                mode="date"
+                display="inline"
+                maximumDate={new Date()}
+                onChange={(_event, selectedDate) => {
+                  if (selectedDate) setPickerDate(selectedDate);
                 }}
-                className="flex-1 py-2.5 bg-primary rounded-xl items-center"
-              >
-                <Text className="text-white font-semibold text-sm">
-                  Apply
-                </Text>
-              </TouchableOpacity>
+              />
+              <View className="flex-row gap-3 mt-3">
+                <TouchableOpacity
+                  onPress={() => setShowDatePicker(false)}
+                  className="flex-1 py-2.5 bg-gray-100 dark:bg-gray-800 rounded-xl items-center"
+                >
+                  <Text className="text-gray-700 dark:text-gray-300 font-semibold text-sm">
+                    Cancel
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => {
+                    setCustomDate(getTodayDateString(pickerDate));
+                    setDateFilter("custom");
+                    setShowDatePicker(false);
+                  }}
+                  className="flex-1 py-2.5 bg-primary rounded-xl items-center"
+                >
+                  <Text className="text-white font-semibold text-sm">
+                    Apply
+                  </Text>
+                </TouchableOpacity>
+              </View>
             </View>
           </View>
-        </View>
-      </Modal>
+        </Modal>
+      )}
     </ScrollView>
   );
 };

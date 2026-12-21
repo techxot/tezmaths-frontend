@@ -6,8 +6,8 @@ import { database } from "../firebase/firebaseConfig";
 // ─── IMPORTANT: Keep these in sync with app.json on every release ────────────
 // These are the hardcoded fallbacks used when Constants.expoConfig is unavailable
 // at runtime (can happen in some EAS production build configurations).
-const HARDCODED_VERSION = "2.9.0";
-const HARDCODED_ANDROID_VERSION_CODE = 42;
+const HARDCODED_VERSION = "2.11.0";
+const HARDCODED_ANDROID_VERSION_CODE = 44;
 // ─────────────────────────────────────────────────────────────────────────────
 
 const expoConfig =

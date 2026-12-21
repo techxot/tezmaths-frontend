@@ -92,8 +92,8 @@ android {
         applicationId 'com.tezmathsteam.tezmaths'
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 42
-        versionName "2.9.0"
+        versionCode 44
+        versionName "2.11.0"
     }
     signingConfigs {
         debug {

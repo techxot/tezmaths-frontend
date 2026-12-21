@@ -2,7 +2,7 @@
   "expo": {
     "name": "TezMaths",
     "slug": "tezmaths",
-    "version": "2.9.0",
+    "version": "2.11.0",
     "orientation": "portrait",
     "icon": "./assets/branding/main-logo.png",
     "scheme": "tezmaths",
@@ -34,7 +34,7 @@
       "usesCleartextTraffic": true,
       "package": "com.tezmathsteam.tezmaths",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 42,
+      "versionCode": 44,
       "useNextNotificationsApi": true,
       "permissions": [
         "RECEIVE_BOOT_COMPLETED",
@@ -81,9 +81,9 @@
         "expo-build-properties",
         {
           "android": {
-            "compileSdkVersion": 35,
-            "targetSdkVersion": 35,
-            "buildToolsVersion": "35.0.0",
+            "compileSdkVersion": 36,
+            "targetSdkVersion": 36,
+            "buildToolsVersion": "36.0.0",
             "minSdkVersion": 24,
             "enableProguardInReleaseBuilds": true,
             "enableShrinkResourcesInReleaseBuilds": true,

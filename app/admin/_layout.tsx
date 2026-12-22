@@ -270,6 +270,8 @@ export default function AdminTabsLayout() {
             </ImageBackground>
           ),
           sceneStyle: isDark ? styles.sceneDark : styles.scene,
+          // Hidden tabs don't re-render on theme switch (big speed-up)
+          freezeOnBlur: true,
           tabBarShowLabel: true,
           tabBarActiveTintColor: ACTIVE_COLOR,
           tabBarInactiveTintColor: isDark ? "#9CA3AF" : "#6B7280",

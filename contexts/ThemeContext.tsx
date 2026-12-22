@@ -4,9 +4,23 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
+  useRef,
   useState,
 } from "react";
-import { Appearance, View } from "react-native";
+import { Appearance, unstable_batchedUpdates, View } from "react-native";
+
+// NativeWind's internal colour-scheme store. Setting it directly lets the
+// dark: classes update in the SAME render as the header/footer, instead of
+// waiting for Android's slower appearance-change event (which made the
+// header/footer switch first and the screen content a moment later).
+let nativewindScheme: { set: (v: "light" | "dark") => void } | null = null;
+try {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  nativewindScheme = require("react-native-css-interop/dist/runtime/native/appearance-observables").systemColorScheme;
+} catch {
+  nativewindScheme = null;
+}
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -100,21 +114,35 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   // processing dark: utilities immediately. The React state update follows,
   // and AsyncStorage persistence is deferred to avoid blocking the UI thread.
 
-  const toggleTheme = useCallback(() => {
-    const next: Theme = theme === "dark" ? "light" : "dark";
-    // 1. Tell NativeWind immediately (triggers native-side color scheme change)
-    Appearance.setColorScheme(next);
-    // 2. Update React state (triggers re-render with new isDark value)
-    setTheme(next);
-    // 3. Persist in background — non-blocking
-    persistTheme(next);
-  }, [theme]);
+  const themeRef = useRef<Theme>(theme);
+  themeRef.current = theme;
+  const pendingToggleRef = useRef(false);
 
-  const value: ThemeContextValue = {
-    theme,
-    isDark: theme === "dark",
-    toggleTheme,
-  };
+  // Stable function (never changes) so components using it don't re-render needlessly.
+  // The heavy re-theme is deferred one frame so the tapped switch/button reacts instantly.
+  const toggleTheme = useCallback(() => {
+    if (pendingToggleRef.current) return; // ignore double taps while switching
+    pendingToggleRef.current = true;
+    const next: Theme = themeRef.current === "dark" ? "light" : "dark";
+    setTimeout(() => {
+      // 1 + 2 in ONE batched render: NativeWind dark: classes AND isDark consumers
+      unstable_batchedUpdates(() => {
+        nativewindScheme?.set(next);
+        setTheme(next);
+      });
+      // Native side (status bar, system UI). Its later change event sets the
+      // same value again, which NativeWind ignores (no second re-render).
+      Appearance.setColorScheme(next);
+      pendingToggleRef.current = false;
+      // 3. Persist in background — non-blocking
+      persistTheme(next);
+    }, 16);
+  }, []);
+
+  const value: ThemeContextValue = useMemo(
+    () => ({ theme, isDark: theme === "dark", toggleTheme }),
+    [theme, toggleTheme]
+  );
 
   return (
     <ThemeContext.Provider value={value}>

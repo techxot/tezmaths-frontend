@@ -359,7 +359,7 @@ export default function AdsSubscriptionManagement() {
       {activeTab === "ads" && (
         <ScrollView className="flex-1 p-4">
           <View className="bg-white dark:bg-dark-surface rounded-xl p-4 mb-4">
-            <Text className="text-xl font-bold mb-4">Ad Placements</Text>
+            <Text className="text-xl font-bold mb-4 text-gray-900 dark:text-gray-50">Ad Placements</Text>
             <View className="space-y-3">
               <View className="flex-row items-center justify-between py-3 border-b border-gray-100">
                 <View className="flex-1">
@@ -422,7 +422,7 @@ export default function AdsSubscriptionManagement() {
               <View key={plan.id} className="bg-white dark:bg-dark-surface p-4 rounded-xl mb-3 border border-gray-200 dark:border-dark-border">
                 <View className="flex-row items-center justify-between mb-3">
                   <View>
-                    <Text className="text-xl font-bold">{plan.label}</Text>
+                    <Text className="text-xl font-bold text-gray-900 dark:text-gray-50">{plan.label}</Text>
                     <Text className="text-xs text-gray-500 dark:text-gray-400 dark:text-gray-400">Duration ID: {plan.duration}</Text>
                     {plan.razorpayPlanId ? (
                       <Text className="text-xs text-blue-500 mt-1">Razorpay: {plan.razorpayPlanId}</Text>
@@ -477,7 +477,7 @@ export default function AdsSubscriptionManagement() {
           <ScrollView className="flex-1 p-4">
             {featureLocks.map((feature) => (
               <View key={feature.id} className="bg-white dark:bg-dark-surface p-4 rounded-xl mb-3 border border-gray-200 dark:border-dark-border">
-                <Text className="text-lg font-bold mb-2">{feature.name}</Text>
+                <Text className="text-lg font-bold mb-2 text-gray-900 dark:text-gray-50">{feature.name}</Text>
                 <Text className="text-sm text-gray-600 dark:text-gray-300 mb-3">{feature.description}</Text>
                 <TouchableOpacity className="bg-blue-500 py-2 rounded-lg" onPress={() => handleEditFeature(feature)}>
                   <Text className="text-white text-center font-semibold">Edit Lock</Text>
@@ -562,7 +562,7 @@ export default function AdsSubscriptionManagement() {
 
               <View className="flex-row gap-3 pb-8">
                 <TouchableOpacity className="flex-1 bg-gray-300 py-3 rounded-xl" onPress={() => setShowPricingModal(false)}>
-                  <Text className="text-center font-bold">Cancel</Text>
+                  <Text className="text-center font-bold text-gray-900">Cancel</Text>
                 </TouchableOpacity>
                 <TouchableOpacity className="flex-1 bg-primary py-3 rounded-xl" onPress={handleSavePricing}>
                   <Text className="text-white text-center font-bold">Save</Text>
@@ -589,7 +589,7 @@ export default function AdsSubscriptionManagement() {
               />
 
               <View className="mb-3">
-                <Text className="text-sm font-semibold mb-2">Lock Type:</Text>
+                <Text className="text-sm font-semibold mb-2 text-gray-900 dark:text-gray-50">Lock Type:</Text>
                 <View className="flex-row gap-2 flex-wrap">
                   {(["free", "ad-watch", "subscription", "limit"] as const).map((type) => (
                     <TouchableOpacity key={type} className={`px-4 py-2 rounded-xl ${featureLockType === type ? "bg-primary" : "dark:bg-gray-600"}`} onPress={() => setFeatureLockType(type)}>
@@ -622,7 +622,7 @@ export default function AdsSubscriptionManagement() {
 
               <View className="flex-row gap-3 pb-8">
                 <TouchableOpacity className="flex-1 bg-gray-300 py-3 rounded-xl" onPress={() => setShowFeatureModal(false)}>
-                  <Text className="text-center font-bold">Cancel</Text>
+                  <Text className="text-center font-bold text-gray-900">Cancel</Text>
                 </TouchableOpacity>
                 <TouchableOpacity className="flex-1 bg-primary py-3 rounded-xl" onPress={handleSaveFeature}>
                   <Text className="text-white text-center font-bold">Save</Text>

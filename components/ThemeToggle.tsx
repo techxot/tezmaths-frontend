@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Image, Switch, Text, View, ViewStyle } from "react-native";
 
 import { useTheme } from "../contexts/ThemeContext";
@@ -10,6 +10,13 @@ interface ThemeToggleProps {
 
 export default function ThemeToggle({ style, compact = false }: ThemeToggleProps) {
   const { isDark, toggleTheme } = useTheme();
+  // Optimistic value: the switch flips instantly, the app re-themes right after.
+  const [switchOn, setSwitchOn] = useState(isDark);
+  useEffect(() => setSwitchOn(isDark), [isDark]);
+  const onToggle = () => {
+    setSwitchOn((v) => !v);
+    toggleTheme();
+  };
 
   // Compact version for admin header bar
   if (compact) {
@@ -19,8 +26,8 @@ export default function ThemeToggle({ style, compact = false }: ThemeToggleProps
           {isDark ? "🌙" : "☀️"}
         </Text>
         <Switch
-          value={isDark}
-          onValueChange={toggleTheme}
+          value={switchOn}
+          onValueChange={onToggle}
           trackColor={{ false: "rgba(255,255,255,0.3)", true: "rgba(255,255,255,0.5)" }}
           thumbColor={isDark ? "#080D14" : "#F97316"}
           style={{ transform: [{ scaleX: 0.8 }, { scaleY: 0.8 }] }}
@@ -49,8 +56,8 @@ export default function ThemeToggle({ style, compact = false }: ThemeToggleProps
         </View>
       </View>
       <Switch
-        value={isDark}
-        onValueChange={toggleTheme}
+        value={switchOn}
+        onValueChange={onToggle}
         trackColor={{ false: "#D1D5DB", true: "#F05A2A" }}
         thumbColor="#FFFFFF"
       />

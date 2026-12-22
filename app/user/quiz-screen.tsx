@@ -142,6 +142,113 @@ const CircularProgress = React.memo(
   }
 );
 
+// ##################################################################################
+// QUESTION POOL + VARIETY HELPERS
+// ##################################################################################
+
+// v2 keys: old caches used non-unique IDs ("quiz-0", "quiz-1"...), so they are ignored.
+const QUIZ_POOL_PREFIX = "quiz-pool-v2-";
+const QUIZ_HISTORY_PREFIX = "quiz-history-v2-";
+const QUIZ_HISTORY_MAX = 1000;
+
+// Builds the question pool for a level. Every question gets a UNIQUE id
+// (quizKey + index) so the anti-repeat history works across multiple quizzes.
+const buildPoolFromQuizzes = (
+  quizzes: any[],
+  level: number
+): { pool: Question[]; maxDisplay: number } => {
+  let maxDisplay = 0;
+  const pool: Question[] = [];
+  const seenText = new Set<string>();
+  quizzes.forEach((quiz: any, quizIdx: number) => {
+    const raw = quiz?.questions;
+    const list: any[] = Array.isArray(raw) ? raw : (raw && typeof raw === "object" ? Object.values(raw) : []);
+    if (list.length === 0) return;
+    if (quiz.maxDisplayQuestions) {
+      maxDisplay = Math.max(maxDisplay, parseInt(quiz.maxDisplayQuestions) || 0);
+    }
+    const quizKey = quiz.id || `q${quizIdx}`;
+    list.forEach((q: any, idx: number) => {
+      if (!q || !q.questionText) return;
+      // Skip exact duplicate questions across quizzes of the same level
+      const textKey = String(q.questionText).replace(/\s+/g, "").toLowerCase();
+      if (seenText.has(textKey)) return;
+      seenText.add(textKey);
+      pool.push({
+        id: q.id || `${quizKey}-${idx}`,
+        questionText: q.questionText,
+        correctAnswer: q.correctAnswer?.toString() ?? "",
+        explanation: q.explanation || "",
+        point: level,
+        timeLimit: QUIZ_TIME_LIMIT,
+      });
+    });
+  });
+  return { pool, maxDisplay: Math.max(1, maxDisplay || 5) };
+};
+
+// Rough "type" of a question, used to mix different kinds in one game.
+const getQuestionType = (text: string): string => {
+  const t = String(text || "");
+  if (/[×*xX]\s*\d/.test(t) && /\d\s*[×*xX]/.test(t)) return "mul";
+  if (/[÷/]/.test(t)) return "div";
+  if (/%|percent/i.test(t)) return "percent";
+  if (/√|\^|²|³|square|cube|root/i.test(t)) return "power";
+  if (/\+/.test(t)) return "add";
+  if (/\d\s*-\s*\d/.test(t)) return "sub";
+  return "other";
+};
+
+// Picks `count` questions:
+//  1. Never-seen questions first, mixed round-robin across question types.
+//  2. If not enough, the questions seen LONGEST ago (least-recently-used).
+//  3. Final order is shuffled.
+const pickVariedQuestions = (
+  pool: Question[],
+  count: number,
+  history: string[]
+): Question[] => {
+  const lastSeenAt = new Map<string, number>();
+  history.forEach((id, i) => lastSeenAt.set(id, i));
+
+  const fresh = shuffleArray(pool.filter((q) => !lastSeenAt.has(q.id)));
+  const seen = shuffleArray(pool.filter((q) => lastSeenAt.has(q.id)))
+    .sort((a, b) => (lastSeenAt.get(a.id)! - lastSeenAt.get(b.id)!));
+
+  // Round-robin across types so one kind of question can't dominate
+  const buckets = new Map<string, Question[]>();
+  fresh.forEach((q) => {
+    const type = getQuestionType(q.questionText);
+    if (!buckets.has(type)) buckets.set(type, []);
+    buckets.get(type)!.push(q);
+  });
+  const bucketList = shuffleArray(Array.from(buckets.values()));
+  const selected: Question[] = [];
+  let added = true;
+  while (selected.length < count && added) {
+    added = false;
+    for (const bucket of bucketList) {
+      if (selected.length >= count) break;
+      const q = bucket.shift();
+      if (q) { selected.push(q); added = true; }
+    }
+  }
+
+  for (const q of seen) {
+    if (selected.length >= count) break;
+    selected.push(q);
+  }
+
+  return shuffleArray(selected);
+};
+
+// Moves the shown questions to the end of the history (most recent) and caps its size.
+const updateHistory = (history: string[], shown: Question[]): string[] => {
+  const shownIds = new Set(shown.map((q) => q.id));
+  const next = history.filter((id) => !shownIds.has(id)).concat(shown.map((q) => q.id));
+  return next.slice(-QUIZ_HISTORY_MAX);
+};
+
 const extractPoolFromCachedQuizzes = async (
   level: number
 ): Promise<{ pool: any[]; maxDisplay: number } | null> => {
@@ -153,7 +260,7 @@ const extractPoolFromCachedQuizzes = async (
     const pool: any[] = [];
     Object.entries(allQuizzes).forEach(([key, quiz]: [string, any]) => {
       if (Number(quiz?.level) !== level || !Array.isArray(quiz.questions)) return;
-      if (quiz.maxDisplayQuestions) maxDisplay = Math.max(1, parseInt(quiz.maxDisplayQuestions));
+      if (quiz.maxDisplayQuestions) maxDisplay = Math.max(maxDisplay, parseInt(quiz.maxDisplayQuestions) || 1);
       quiz.questions.forEach((q: any, idx: number) => {
         pool.push({
           id: q.id || `${key}-${idx}`,
@@ -392,31 +499,27 @@ export default function QuizScreen() {
     }
   }, [params.isSelectedLevel]);
 
-  const QUIZ_LEVEL_CACHE_TTL = 7 * 24 * 60 * 60 * 1000; // 7 days
+  const QUIZ_LEVEL_CACHE_TTL = 12 * 60 * 60 * 1000; // 12 hours — admin changes reach users same day
 
   const loadQuestions = useCallback(async () => {
     try {
       setNetworkError(false);
 
-      // ── Anti-repeat: load IDs shown last session (fire in parallel with L1 check) ──
-      // Keeps the fast L1 path near-zero latency while still avoiding repeats.
-      const recentRaw = await AsyncStorage.getItem(`quiz-recent-${currentLevel}`).catch(() => null);
-      const recentIds: Set<string> = new Set(recentRaw ? JSON.parse(recentRaw) : []);
+      // ── Anti-repeat: full "seen" history for this level, oldest first ──
+      // Unseen questions are always preferred; once every question has been
+      // seen, the ones seen LONGEST ago come back first (no short-term repeats).
+      const historyKey = `${QUIZ_HISTORY_PREFIX}${currentLevel}`;
+      const historyRaw = await AsyncStorage.getItem(historyKey).catch(() => null);
+      let history: string[] = [];
+      try { history = historyRaw ? JSON.parse(historyRaw) : []; } catch { history = []; }
 
-      // Picks `maxDisplay` questions — fresh ones first, seen ones only as fallback.
-      // Guarantees variety without any extra loading time.
-      const pickFresh = (pool: Question[], maxDisplay: number): Question[] => {
-        const fresh = shuffleArray(pool.filter(q => !recentIds.has(q.id)));
-        const seen = shuffleArray(pool.filter(q => recentIds.has(q.id)));
-        return [...fresh, ...seen].slice(0, maxDisplay);
-      };
+      const pickFresh = (pool: Question[], maxDisplay: number): Question[] =>
+        pickVariedQuestions(pool, maxDisplay, history);
 
       // Persists shown IDs for next session (fire-and-forget, never blocks).
       const saveRecent = (selected: Question[]) => {
-        AsyncStorage.setItem(
-          `quiz-recent-${currentLevel}`,
-          JSON.stringify(selected.map(q => q.id))
-        ).catch(() => { });
+        AsyncStorage.setItem(historyKey, JSON.stringify(updateHistory(history, selected)))
+          .catch(() => { });
       };
 
       // ── L1: In-memory pool ───────────────────────────────────────────────────
@@ -434,7 +537,7 @@ export default function QuizScreen() {
       setLoading(true);
 
       // ── L2: AsyncStorage pool cache ──────────────────────────────────────────
-      const poolKey = `quiz-pool-${currentLevel}`;
+      const poolKey = `${QUIZ_POOL_PREFIX}${currentLevel}`;
       const poolRaw = await AsyncStorage.getItem(poolKey);
       const poolTimeRaw = await AsyncStorage.getItem(`${poolKey}-time`);
       const poolAge = poolTimeRaw ? Date.now() - parseInt(poolTimeRaw, 10) : Infinity;
@@ -485,23 +588,7 @@ export default function QuizScreen() {
         return;
       }
 
-      let maxDisplay = 5;
-      const levelQuizzes: Question[] = [];
-      quizzesByLevel.forEach((quiz: any) => {
-        if (Array.isArray(quiz.questions)) {
-          if (quiz.maxDisplayQuestions) maxDisplay = Math.max(1, parseInt(quiz.maxDisplayQuestions));
-          quiz.questions.forEach((q: any, idx: number) => {
-            levelQuizzes.push({
-              id: q.id || `quiz-${idx}`,
-              questionText: q.questionText,
-              correctAnswer: q.correctAnswer?.toString() ?? "",
-              explanation: q.explanation || "",
-              point: currentLevel,
-              timeLimit: QUIZ_TIME_LIMIT,
-            });
-          });
-        }
-      });
+      const { pool: levelQuizzes, maxDisplay } = buildPoolFromQuizzes(quizzesByLevel, currentLevel);
 
       if (levelQuizzes.length === 0) {
         setNetworkError(true);
@@ -539,15 +626,17 @@ export default function QuizScreen() {
 
   const preloadNextLevel = useCallback(async () => {
     const nextLevel = currentLevel + 1;
-    const nextPoolKey = `quiz-pool-${nextLevel}`;
+    const nextPoolKey = `${QUIZ_POOL_PREFIX}${nextLevel}`;
     try {
       // L1: in-memory
       const memPool = DataManager.getQuizQuestions(nextLevel);
       if (memPool && memPool.length > 0) return;
 
-      // L2: AsyncStorage pool cache
+      // L2: AsyncStorage pool cache (only if still fresh)
       const poolRaw = await AsyncStorage.getItem(nextPoolKey);
-      if (poolRaw) {
+      const poolTimeRaw = await AsyncStorage.getItem(`${nextPoolKey}-time`);
+      const poolAge = poolTimeRaw ? Date.now() - parseInt(poolTimeRaw, 10) : Infinity;
+      if (poolRaw && poolAge < QUIZ_LEVEL_CACHE_TTL) {
         const payload = JSON.parse(poolRaw) as { pool: Question[]; maxDisplay: number };
         if (Array.isArray(payload.pool) && payload.pool.length > 0) {
           DataManager.setQuizQuestions(nextLevel, payload.pool);
@@ -571,23 +660,7 @@ export default function QuizScreen() {
       const quizzesByLevel = await getQuizzesByLevel(nextLevel);
       if (!quizzesByLevel || quizzesByLevel.length === 0) return;
 
-      let maxDisplay = 5;
-      const levelQuizzes: Question[] = [];
-      quizzesByLevel.forEach((quiz: any) => {
-        if (Array.isArray(quiz.questions)) {
-          if (quiz.maxDisplayQuestions) maxDisplay = Math.max(1, parseInt(quiz.maxDisplayQuestions));
-          quiz.questions.forEach((q: any, idx: number) => {
-            levelQuizzes.push({
-              id: q.id || `quiz-${idx}`,
-              questionText: q.questionText,
-              correctAnswer: q.correctAnswer?.toString() ?? "",
-              explanation: q.explanation || "",
-              point: nextLevel,
-              timeLimit: QUIZ_TIME_LIMIT,
-            });
-          });
-        }
-      });
+      const { pool: levelQuizzes, maxDisplay } = buildPoolFromQuizzes(quizzesByLevel, nextLevel);
       if (levelQuizzes.length > 0) {
         DataManager.setQuizQuestions(nextLevel, levelQuizzes);
         DataManager.setQuizMaxDisplay(nextLevel, maxDisplay);

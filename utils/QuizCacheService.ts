@@ -4,7 +4,7 @@ import { auth } from "../firebase/firebaseConfig";
 import { trackRead, trackCacheHit } from "./bandwidthTracker";
 import { API_URL } from "./apiConfig";
 
-const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const CACHE_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours — admin changes reach users same day
 
 interface CacheEntry {
   data: any[];

@@ -3,6 +3,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useFocusEffect } from "@react-navigation/native";
+import DateTimePicker, { DateTimePickerEvent } from "@react-native-community/datetimepicker";
 import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { get, ref } from "firebase/database";
@@ -16,6 +17,7 @@ import {
   BackHandler,
   Image,
   Modal,
+  Platform,
   RefreshControl,
   ScrollView,
   Text,
@@ -155,6 +157,25 @@ const formatDateForInput = (isoDate: string): string => {
   return `${dd}/${mm}/${yyyy}`;
 };
 
+// Formats a Date object -> DD/MM/YYYY
+const formatDateObjForInput = (d: Date): string =>
+  `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+
+const getTodayStart = (): Date => {
+  const t = new Date();
+  t.setHours(0, 0, 0, 0);
+  return t;
+};
+
+// Initial value for the date picker: current selection, or today
+const getExamPickerValue = (input: string): Date => {
+  const today = getTodayStart();
+  const [dd, mm, yyyy] = input.split('/').map((x) => parseInt(x, 10));
+  if (!dd || !mm || !yyyy) return today;
+  const d = new Date(yyyy, mm - 1, dd);
+  return isNaN(d.getTime()) || d < today ? today : d;
+};
+
 // --- Component ----------------------------------------------------------------
 
 export default function HomeScreen() {
@@ -267,6 +288,7 @@ export default function HomeScreen() {
   const [showExamModal, setShowExamModal] = useState(false);
   const [examNameInput, setExamNameInput] = useState("");
   const [examDateInput, setExamDateInput] = useState(""); // DD/MM/YYYY
+  const [showExamDatePicker, setShowExamDatePicker] = useState(false);
 
   // Animation refs
   const scaleAnim = useRef(new Animated.Value(1)).current;
@@ -335,7 +357,7 @@ export default function HomeScreen() {
           return;
         }
       }
-      Alert.alert('Invalid Date', 'Please enter a valid date in DD/MM/YYYY format.');
+      Alert.alert('Invalid Date', 'Please select a valid exam date.');
       return;
     }
 
@@ -352,6 +374,7 @@ export default function HomeScreen() {
       setExamNameInput("");
       setExamDateInput("");
     }
+    setShowExamDatePicker(false);
     setShowExamModal(true);
   };
 
@@ -1485,61 +1508,62 @@ export default function HomeScreen() {
             <Text style={{ fontSize: 13, fontWeight: "700", color: isDark ? "#C9CDD3" : "#374151", marginBottom: 6 }}>
               Exam Date
             </Text>
-            <TextInput
-              value={examDateInput}
-              onChangeText={(text) => {
-                // 1. Strip everything except digits
-                const digits = text.replace(/\D/g, '');
-
-                // 2. Rebuild with slashes at correct positions
-                //    DD = digits[0..1], MM = digits[2..3], YYYY = digits[4..7]
-                let formatted = digits.slice(0, 2);                           // DD (max 2)
-                if (digits.length > 2)
-                  formatted += '/' + digits.slice(2, 4);                     // DD/MM
-                if (digits.length > 4)
-                  formatted += '/' + digits.slice(4, 8);                     // DD/MM/YYYY
-
-                setExamDateInput(formatted);
-              }}
-              placeholder="DD/MM/YYYY"
-              placeholderTextColor={isDark ? "#9CA3AF" : "#6B7280"}
-              keyboardType="number-pad"
-              maxLength={10}
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => setShowExamDatePicker(true)}
               style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
                 borderWidth: 1.5,
                 borderColor: isDark ? "#29313B" : "#E5E7EB",
                 borderRadius: 12,
                 paddingHorizontal: 14,
                 paddingVertical: 12,
-                fontSize: 15,
-                color: isDark ? "#FFFFFF" : "#111827",
                 marginBottom: 6,
                 backgroundColor: isDark ? "#151D27" : "#F9FAFB",
               }}
-            />
-            {/* Hint + live validation feedback */}
-            {examDateInput.length === 10 && !parseDateInput(examDateInput) ? (
-              (() => {
-                const parts = examDateInput.split('/');
-                const year = parseInt(parts[2] || '', 10);
-                const today = new Date(); today.setHours(0, 0, 0, 0);
-                const testStr = `${parts[2]}-${parts[1]?.padStart(2, '0')}-${parts[0]?.padStart(2, '0')}`;
-                const d = new Date(testStr);
-                let msg = 'Invalid date';
-                if (!isNaN(d.getTime()) && d < today) msg = 'Date cannot be in the past';
-                else if (year > 2040) msg = 'Year cannot exceed 2040';
-                else if (year < 2024) msg = 'Year must be 2024 or later';
-                return (
-                  <Text style={{ fontSize: 11, color: '#EF4444', marginBottom: 24 }}>
-                    ? {msg}
-                  </Text>
-                );
-              })()
-            ) : (
-              <Text style={{ fontSize: 11, color: '#9CA3AF', marginBottom: 24 }}>
-                Format: DD/MM/YYYY (e.g. 15/06/2026)
+            >
+              <Text
+                style={{
+                  fontSize: 15,
+                  color: examDateInput
+                    ? (isDark ? "#FFFFFF" : "#111827")
+                    : (isDark ? "#9CA3AF" : "#6B7280"),
+                }}
+              >
+                {examDateInput || "Select exam date"}
               </Text>
+              <Ionicons name="calendar-outline" size={20} color="#FF6A00" />
+            </TouchableOpacity>
+            {showExamDatePicker && (
+              <DateTimePicker
+                value={getExamPickerValue(examDateInput)}
+                mode="date"
+                display={Platform.OS === "ios" ? "inline" : "default"}
+                minimumDate={getTodayStart()}
+                maximumDate={new Date(2040, 11, 31)}
+                themeVariant={isDark ? "dark" : "light"}
+                accentColor="#FF6A00"
+                onChange={(event: DateTimePickerEvent, selected?: Date) => {
+                  if (Platform.OS !== "ios") setShowExamDatePicker(false);
+                  if (event.type === "set" && selected) {
+                    setExamDateInput(formatDateObjForInput(selected));
+                  }
+                }}
+              />
             )}
+            {showExamDatePicker && Platform.OS === "ios" && (
+              <TouchableOpacity
+                onPress={() => setShowExamDatePicker(false)}
+                style={{ alignSelf: "flex-end", paddingVertical: 6, paddingHorizontal: 4 }}
+              >
+                <Text style={{ color: "#FF6A00", fontWeight: "700" }}>Done</Text>
+              </TouchableOpacity>
+            )}
+            <Text style={{ fontSize: 11, color: '#9CA3AF', marginBottom: 24 }}>
+              Tap to pick a date from the calendar
+            </Text>
 
             {/* Save Button */}
             <TouchableOpacity

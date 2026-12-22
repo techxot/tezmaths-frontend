@@ -6,8 +6,8 @@ import { database } from "../firebase/firebaseConfig";
 // ─── IMPORTANT: Keep these in sync with app.json on every release ────────────
 // These are the hardcoded fallbacks used when Constants.expoConfig is unavailable
 // at runtime (can happen in some EAS production build configurations).
-const HARDCODED_VERSION = "2.11.0";
-const HARDCODED_ANDROID_VERSION_CODE = 44;
+const HARDCODED_VERSION = "2.12.0";
+const HARDCODED_ANDROID_VERSION_CODE = 45;
 // ─────────────────────────────────────────────────────────────────────────────
 
 const expoConfig =
@@ -52,7 +52,7 @@ export async function getVersionRules(): Promise<{
       const dbUrl = database?.app?.options?.databaseURL;
       if (dbUrl) {
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 3000);
+        const timeoutId = setTimeout(() => controller.abort(), 6000);
         const res = await fetch(
           `${dbUrl}/appConfig.json`,
           { signal: controller.signal }

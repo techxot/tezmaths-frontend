@@ -444,7 +444,7 @@ export default function NotificationManagement() {
                       <FontAwesome name="arrow-right" size={12} color="#6B7280" />
                       <Text className="text-xs text-gray-600 dark:text-gray-300 ml-2">
                         Redirect:{" "}
-                        <Text className="font-semibold">{notif.redirect}</Text>
+                        <Text className="font-semibold text-gray-900 dark:text-gray-50">{notif.redirect}</Text>
                       </Text>
                     </View>
                   ) : null}
@@ -453,7 +453,7 @@ export default function NotificationManagement() {
                       <FontAwesome name="clock-o" size={12} color="#6B7280" />
                       <Text className="text-xs text-gray-600 dark:text-gray-300 ml-2">
                         Scheduled:{" "}
-                        <Text className="font-semibold">
+                        <Text className="font-semibold text-gray-900 dark:text-gray-50">
                           {new Date(notif.scheduledTime).toLocaleString()}
                         </Text>
                       </Text>
@@ -464,7 +464,7 @@ export default function NotificationManagement() {
                       <FontAwesome name="check" size={12} color="#10B981" />
                       <Text className="text-xs text-gray-600 dark:text-gray-300 ml-2">
                         Sent:{" "}
-                        <Text className="font-semibold">
+                        <Text className="font-semibold text-gray-900 dark:text-gray-50">
                           {new Date(notif.sentTime).toLocaleString()}
                         </Text>
                       </Text>
@@ -573,7 +573,7 @@ export default function NotificationManagement() {
               </View>
 
               <View className="mb-4">
-                <Text className="text-sm font-semibold mb-2">Send Type:</Text>
+                <Text className="text-sm font-semibold mb-2 text-gray-900 dark:text-gray-50">Send Type:</Text>
                 <View className="flex-row gap-2">
                   <TouchableOpacity
                     className={`flex-1 py-3 rounded-xl ${sendType === "instant" ? "bg-primary" : "bg-gray-200"
@@ -606,7 +606,7 @@ export default function NotificationManagement() {
 
               {sendType === "scheduled" && (
                 <View className="mb-4">
-                  <Text className="text-sm font-semibold mb-2">
+                  <Text className="text-sm font-semibold mb-2 text-gray-900 dark:text-gray-50">
                     Schedule Time:
                   </Text>
                   <View className="flex-row gap-2">

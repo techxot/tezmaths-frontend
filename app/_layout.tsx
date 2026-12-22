@@ -5,6 +5,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Font from "expo-font";
 import * as Linking from "expo-linking";
 import { Slot } from "expo-router";
+import { enableFreeze } from "react-native-screens";
 import * as SplashScreen from 'expo-splash-screen';
 import { onAuthStateChanged } from "firebase/auth";
 import React, { useEffect, useRef, useState } from "react";
@@ -23,6 +24,10 @@ import {
 } from "../utils/versionCheck";
 import { ThemeProvider } from "../contexts/ThemeContext";
 import { GuestModeProvider } from "../utils/GuestModeContext";
+
+// Screens that are not visible are "frozen": they skip re-rendering (e.g. on a
+// light/dark theme switch) until the user comes back to them.
+enableFreeze(true);
 
 // Disable debug logs in production to optimize performance, while keeping warnings and errors.
 if (!__DEV__) {
@@ -114,7 +119,7 @@ export default function RootLayout() {
         const versionCheckWithTimeout = Promise.race([
           getVersionRules(),
           new Promise<{ minimumVersion: null; minimumAndroidVersionCode: null }>(
-            (resolve) => setTimeout(() => resolve({ minimumVersion: null, minimumAndroidVersionCode: null }), 4000)
+            (resolve) => setTimeout(() => resolve({ minimumVersion: null, minimumAndroidVersionCode: null }), 6000)
           ),
         ]);
         const { minimumVersion, minimumAndroidVersionCode } = await versionCheckWithTimeout;

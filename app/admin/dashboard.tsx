@@ -1,8 +1,11 @@
-import { useRouter } from "expo-router";
+import DateTimePicker from "@react-native-community/datetimepicker";
+import { useFocusEffect, useRouter } from "expo-router";
 import { get, ref, query, orderByKey, limitToFirst } from "firebase/database";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Modal,
+  Platform,
   RefreshControl,
   ScrollView,
   Text,
@@ -11,6 +14,14 @@ import {
 } from "react-native";
 import { auth, database } from "../../firebase/firebaseConfig";
 import { useTheme } from "../../contexts/ThemeContext";
+import { getTodayDateString } from "../../utils/uniquePlayerTracker";
+
+export interface GameplayModeStats {
+  quiz: number;
+  practice: number;
+  botBattle: number;
+  friendBattle: number;
+}
 
 interface DashboardStats {
   totalUsers: number;
@@ -19,6 +30,8 @@ interface DashboardStats {
   totalQuizzes: number;
   totalVideos: number;
   totalPointsDistributed: number;
+  gameplayUsers?: GameplayModeStats;
+  gameplayByDate?: Record<string, GameplayModeStats>;
 }
 
 const INITIAL_STATS: DashboardStats = {
@@ -28,6 +41,13 @@ const INITIAL_STATS: DashboardStats = {
   totalQuizzes: 0,
   totalVideos: 0,
   totalPointsDistributed: 0,
+  gameplayUsers: {
+    quiz: 0,
+    practice: 0,
+    botBattle: 0,
+    friendBattle: 0,
+  },
+  gameplayByDate: {},
 };
 
 // Defined outside component — never recreated on re-render
@@ -110,7 +130,39 @@ const Dashboard = () => {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const lastFetchedAt = useRef<number>(0);
-  const CACHE_MS = 5 * 60_000; // re-use stats for 5 min unless user pulls to refresh
+  const CACHE_MS = 15_000; // re-use stats for 15s unless user pulls to refresh or screen refocuses
+
+  type DateFilterType = "today" | "yesterday" | "custom" | "all";
+  const [dateFilter, setDateFilter] = useState<DateFilterType>("today");
+  const [customDate, setCustomDate] = useState<string>("");
+  const [showDatePicker, setShowDatePicker] = useState<boolean>(false);
+  const [pickerDate, setPickerDate] = useState<Date>(new Date());
+
+  const todayStr = useMemo(() => getTodayDateString(), []);
+  const yesterdayStr = useMemo(() => {
+    const yesterdayDate = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    return getTodayDateString(yesterdayDate);
+  }, []);
+
+  const activeDateStr = useMemo(() => {
+    if (dateFilter === "today") return todayStr;
+    if (dateFilter === "yesterday") return yesterdayStr;
+    if (dateFilter === "custom") return customDate || todayStr;
+    return "";
+  }, [dateFilter, todayStr, yesterdayStr, customDate]);
+
+  const activeGameplayStats: GameplayModeStats = useMemo(() => {
+    if (dateFilter === "all") {
+      return stats.gameplayUsers || { quiz: 0, practice: 0, botBattle: 0, friendBattle: 0 };
+    }
+    const dayData = stats.gameplayByDate?.[activeDateStr];
+    return dayData || { quiz: 0, practice: 0, botBattle: 0, friendBattle: 0 };
+  }, [dateFilter, activeDateStr, stats.gameplayUsers, stats.gameplayByDate]);
+
+  const availableRecordedDates = useMemo(() => {
+    const keys = Object.keys(stats.gameplayByDate || {});
+    return keys.sort().reverse();
+  }, [stats.gameplayByDate]);
 
   const fetchDashboardData = useCallback(async (force = false) => {
     const now = Date.now();
@@ -125,7 +177,8 @@ const Dashboard = () => {
       if (!token) { setLoading(false); return; }
 
       const API_URL = process.env.EXPO_PUBLIC_API_URL;
-      const response = await fetch(`${API_URL}/api/admin/stats`, {
+      const url = force ? `${API_URL}/api/admin/stats?force=true` : `${API_URL}/api/admin/stats`;
+      const response = await fetch(url, {
         headers: { Authorization: `Bearer ${token}` },
       });
 
@@ -139,6 +192,13 @@ const Dashboard = () => {
         totalQuizzes: data.totalQuizzes || 0,
         totalVideos: data.totalVideos || 0,
         totalPointsDistributed: data.totalPointsDistributed || 0,
+        gameplayUsers: data.gameplayUsers || {
+          quiz: 0,
+          practice: 0,
+          botBattle: 0,
+          friendBattle: 0,
+        },
+        gameplayByDate: data.gameplayByDate || {},
       });
 
       lastFetchedAt.current = Date.now();
@@ -153,6 +213,13 @@ const Dashboard = () => {
   useEffect(() => {
     fetchDashboardData();
   }, [fetchDashboardData]);
+
+  // Refetch when returning to the Admin Dashboard screen
+  useFocusEffect(
+    useCallback(() => {
+      fetchDashboardData();
+    }, [fetchDashboardData])
+  );
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
@@ -246,6 +313,129 @@ const Dashboard = () => {
           </View>
         </View>
 
+        {/* Players by Game Mode */}
+        <View className="mb-6">
+          <View className="flex-row justify-between items-center mb-3">
+            <Text className="text-xl font-semibold text-gray-700 dark:text-gray-200">
+              Players by Game Mode
+            </Text>
+            <View className="bg-primary/10 dark:bg-primary/20 px-2.5 py-1 rounded-full">
+              <Text className="text-xs font-semibold text-primary">
+                {dateFilter === "all"
+                  ? "All Time"
+                  : activeDateStr === todayStr
+                  ? "Today"
+                  : activeDateStr === yesterdayStr
+                  ? "Yesterday"
+                  : activeDateStr}
+              </Text>
+            </View>
+          </View>
+
+          {/* Date Filter Tabs */}
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-4">
+            <View className="flex-row gap-2">
+              <TouchableOpacity
+                onPress={() => setDateFilter("today")}
+                className={`px-3 py-1.5 rounded-full ${dateFilter === "today" ? "bg-primary" : "bg-white dark:bg-dark-surface border border-gray-200 dark:border-dark-border"}`}
+              >
+                <Text className={`text-xs font-semibold ${dateFilter === "today" ? "text-white" : "text-gray-600 dark:text-gray-300"}`}>
+                  Today
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => setDateFilter("yesterday")}
+                className={`px-3 py-1.5 rounded-full ${dateFilter === "yesterday" ? "bg-primary" : "bg-white dark:bg-dark-surface border border-gray-200 dark:border-dark-border"}`}
+              >
+                <Text className={`text-xs font-semibold ${dateFilter === "yesterday" ? "text-white" : "text-gray-600 dark:text-gray-300"}`}>
+                  Yesterday
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => {
+                  const base = customDate ? new Date(`${customDate}T00:00:00`) : new Date();
+                  setPickerDate(isNaN(base.getTime()) ? new Date() : base);
+                  setShowDatePicker(true);
+                }}
+                className={`px-3 py-1.5 rounded-full ${dateFilter === "custom" ? "bg-primary" : "bg-white dark:bg-dark-surface border border-gray-200 dark:border-dark-border"}`}
+              >
+                <Text className={`text-xs font-semibold ${dateFilter === "custom" ? "text-white" : "text-gray-600 dark:text-gray-300"}`}>
+                  {dateFilter === "custom" && customDate ? `📅 ${customDate}` : "📅 Pick Date"}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                onPress={() => setDateFilter("all")}
+                className={`px-3 py-1.5 rounded-full ${dateFilter === "all" ? "bg-primary" : "bg-white dark:bg-dark-surface border border-gray-200 dark:border-dark-border"}`}
+              >
+                <Text className={`text-xs font-semibold ${dateFilter === "all" ? "text-white" : "text-gray-600 dark:text-gray-300"}`}>
+                  All Time
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </ScrollView>
+
+          <View className="flex-row flex-wrap justify-between">
+            {/* Quiz Mode */}
+            <View className="bg-white dark:bg-dark-surface rounded-2xl p-5 shadow-sm border border-gray-200 dark:border-dark-border mb-4 w-[48%]">
+              <View className="flex-row items-center mb-2">
+                <Text className="text-2xl mr-2">📝</Text>
+                <Text className="font-semibold text-black dark:text-gray-50 text-base">Quiz Mode</Text>
+              </View>
+              <Text className="text-2xl font-bold text-black dark:text-gray-50">
+                {formatNumber(activeGameplayStats.quiz || 0)}
+              </Text>
+              <Text className="text-gray-600 dark:text-gray-300 text-xs mt-1">
+                {dateFilter === "all" ? "All-Time Players" : "Daily Players"}
+              </Text>
+            </View>
+
+            {/* Practice Mode */}
+            <View className="bg-white dark:bg-dark-surface rounded-2xl p-5 shadow-sm border border-gray-200 dark:border-dark-border mb-4 w-[48%]">
+              <View className="flex-row items-center mb-2">
+                <Text className="text-2xl mr-2">🎯</Text>
+                <Text className="font-semibold text-black dark:text-gray-50 text-base">Practice</Text>
+              </View>
+              <Text className="text-2xl font-bold text-black dark:text-gray-50">
+                {formatNumber(activeGameplayStats.practice || 0)}
+              </Text>
+              <Text className="text-gray-600 dark:text-gray-300 text-xs mt-1">
+                {dateFilter === "all" ? "All-Time Players" : "Daily Players"}
+              </Text>
+            </View>
+
+            {/* Bot Battle */}
+            <View className="bg-white dark:bg-dark-surface rounded-2xl p-5 shadow-sm border border-gray-200 dark:border-dark-border mb-4 w-[48%]">
+              <View className="flex-row items-center mb-2">
+                <Text className="text-2xl mr-2">🤖</Text>
+                <Text className="font-semibold text-black dark:text-gray-50 text-base">Bot Battle</Text>
+              </View>
+              <Text className="text-2xl font-bold text-black dark:text-gray-50">
+                {formatNumber(activeGameplayStats.botBattle || 0)}
+              </Text>
+              <Text className="text-gray-600 dark:text-gray-300 text-xs mt-1">
+                {dateFilter === "all" ? "All-Time Players" : "Daily Players"}
+              </Text>
+            </View>
+
+            {/* Friend Battle */}
+            <View className="bg-white dark:bg-dark-surface rounded-2xl p-5 shadow-sm border border-gray-200 dark:border-dark-border mb-4 w-[48%]">
+              <View className="flex-row items-center mb-2">
+                <Text className="text-2xl mr-2">⚔️</Text>
+                <Text className="font-semibold text-black dark:text-gray-50 text-base">Friend Battle</Text>
+              </View>
+              <Text className="text-2xl font-bold text-black dark:text-gray-50">
+                {formatNumber(activeGameplayStats.friendBattle || 0)}
+              </Text>
+              <Text className="text-gray-600 dark:text-gray-300 text-xs mt-1">
+                {dateFilter === "all" ? "Code Share 1v1" : "Daily Players"}
+              </Text>
+            </View>
+          </View>
+        </View>
+
         {/* Points Summary */}
         <View className="mb-6">
           <View className="bg-light-orange dark:bg-dark-surface rounded-2xl p-6 border-2 border-primary/30 dark:border-primary/40">
@@ -323,6 +513,68 @@ const Dashboard = () => {
           Pull down to refresh
         </Text>
       </View>
+
+      {/* Native Calendar Date Picker */}
+      {showDatePicker && Platform.OS === "android" && (
+        <DateTimePicker
+          value={pickerDate}
+          mode="date"
+          display="default"
+          maximumDate={new Date()}
+          onChange={(event, selectedDate) => {
+            setShowDatePicker(false);
+            if (event.type === "set" && selectedDate) {
+              setCustomDate(getTodayDateString(selectedDate));
+              setDateFilter("custom");
+            }
+          }}
+        />
+      )}
+
+      {showDatePicker && Platform.OS === "ios" && (
+        <Modal
+          visible={showDatePicker}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setShowDatePicker(false)}
+        >
+          <View className="flex-1 bg-black/50 justify-center items-center p-5">
+            <View className="bg-white dark:bg-dark-surface rounded-2xl p-4 w-full max-w-sm">
+              <DateTimePicker
+                value={pickerDate}
+                mode="date"
+                display="inline"
+                maximumDate={new Date()}
+                onChange={(_event, selectedDate) => {
+                  if (selectedDate) setPickerDate(selectedDate);
+                }}
+              />
+              <View className="flex-row gap-3 mt-3">
+                <TouchableOpacity
+                  onPress={() => setShowDatePicker(false)}
+                  className="flex-1 py-2.5 bg-gray-100 dark:bg-gray-800 rounded-xl items-center"
+                >
+                  <Text className="text-gray-700 dark:text-gray-300 font-semibold text-sm">
+                    Cancel
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => {
+                    setCustomDate(getTodayDateString(pickerDate));
+                    setDateFilter("custom");
+                    setShowDatePicker(false);
+                  }}
+                  className="flex-1 py-2.5 bg-primary rounded-xl items-center"
+                >
+                  <Text className="text-white font-semibold text-sm">
+                    Apply
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </Modal>
+      )}
     </ScrollView>
   );
 };

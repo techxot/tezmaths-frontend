@@ -207,6 +207,8 @@ export default function TabsLayout() {
         <Tabs
           screenOptions={{
             headerShown: false,
+            // Hidden tabs don't re-render on theme switch (big speed-up)
+            freezeOnBlur: true,
             tabBarShowLabel: true,
             tabBarActiveTintColor: ACTIVE_COLOR,
             tabBarInactiveTintColor: isDark ? "#858C96" : "#aaaaaa",
@@ -274,7 +276,7 @@ export default function TabsLayout() {
           <Tabs.Screen
             name="learn"
             options={{
-              title: "Practice",
+              title: "Learning",
               tabBarIcon: ({ color, size, focused }) => (
                 <FontAwesome
                   name="book"

@@ -368,10 +368,7 @@ export default function RegisterScreen() {
       );
       await update(ref(database), registrationUpdates);
 
-      // ── Guest progress migration ─────────────────────────────────────────────
-      // If this user was previously a guest (anonymous), migrate their quiz progress
-      // to Firebase. The guestCompletedLevels / guestCurrentLevel / guestTotalPoints
-      // keys were written by quiz-screen during guest level completions.
+      // Migrate anonymous guest quiz progress to newly registered Firebase account.
       let migratedCurrentLevel = 1;
       let migratedTotalPoints = 0;
       let migratedCompletedLevels: Record<string, boolean> = {};

@@ -1,11 +1,4 @@
-/**
- * useLocalBattle — React hook for client-side bot battles
- *
- * Provides the same state shape (RoomData) that the battle screen already consumes,
- * but driven entirely by the LocalBattleEngine in memory — zero Firebase I/O during gameplay.
- *
- * Validates: Requirements 1.1, 1.2, 1.3, 3.1, 3.4, 8.1
- */
+/** Hook for managing client-side bot battle state in-memory without Firebase I/O during gameplay. */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -38,24 +31,7 @@ export interface UseLocalBattleConfig {
 
 // ─── Hook Implementation ──────────────────────────────────────────────────────
 
-/**
- * Hook that orchestrates a full bot battle using LocalBattleEngine,
- * ComputerOpponentScheduler, and QuizQuestionProvider.
- *
- * On mount:
- *  1. Fetch questions via QuizQuestionProvider
- *  2. Generate computer identity via ComputerOpponentScheduler
- *  3. Initialize the engine with config
- *  4. Start the question timer
- *  5. Schedule the first computer answer
- *
- * On each state change:
- *  - If currentWinner becomes non-null, handle winner detected (pause + transition)
- *  - If currentQuestion changes (new question), schedule new computer answer
- *
- * On unmount:
- *  - Cleanup engine and scheduler (clear all timeouts)
- */
+/** Orchestrates bot battle lifecycle using LocalBattleEngine, scheduler, and questions. */
 export function useLocalBattle(config: UseLocalBattleConfig): UseLocalBattleReturn {
   const { hostPlayer, enabled = true, roomId } = config;
 

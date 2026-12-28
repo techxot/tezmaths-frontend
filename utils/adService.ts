@@ -37,18 +37,7 @@ interface AdCallbacks {
   onAdError?: (error: any) => void;
 }
 
-/**
- * AdService — manages one rewarded and one interstitial ad slot.
- *
- * Design principles:
- *  - Each ad object is fully self-contained: listeners are attached once
- *    when the ad is created, and cleared when it is destroyed.
- *  - "preload" and "show" are strictly separated. showRewardedAd / showInterstitialAd
- *    will load on-demand if nothing is preloaded, but once an ad is showing
- *    no second call can interfere.
- *  - Auto-reload after close/error is done with a small delay to avoid
- *    creating a new ad instance while the old one's teardown is still running.
- */
+/** AdService: manages rewarded and interstitial ad loading, preloading, and lifecycle. */
 class AdService {
   // ─── Rewarded ────────────────────────────────────────────────────────────────
   private rewardedAd: RewardedAd | null = null;

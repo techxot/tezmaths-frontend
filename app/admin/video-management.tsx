@@ -288,7 +288,7 @@ export default function VideoManagement() {
             height={200}
             play={false}
             videoId={item.videoId}
-            onError={(error) => console.log("YouTube Player Error:", error)}
+            onError={(error) => console.warn("YouTube Player Error:", error)}
           />
         </View>
 

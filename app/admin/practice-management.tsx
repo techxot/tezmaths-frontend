@@ -666,7 +666,7 @@ export default function PracticeManagement() {
                 return (
                   <View key={topic.id} className="bg-white dark:bg-dark-surface rounded-xl p-4 mb-3 border border-gray-200 dark:border-dark-border">
                     <View className="flex-row items-center mb-2">
-                      <Text className="text-3xl mr-3">{topic.symbol}</Text>
+                      <Text className="text-3xl mr-3 text-gray-900 dark:text-gray-50">{topic.symbol}</Text>
                       <View className="flex-1">
                         <Text className="text-lg font-bold text-gray-800 dark:text-gray-100 dark:text-gray-100">{topic.name}</Text>
                         <Text className="text-sm text-gray-500 dark:text-gray-400 dark:text-gray-400">Order: {topic.order}</Text>

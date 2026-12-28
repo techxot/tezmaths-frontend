@@ -587,13 +587,13 @@ export default function GeneralSettings() {
                 <View className="bg-gray-50 dark:bg-gray-800 p-3 rounded-lg mb-2">
                   <View className="flex-row justify-between mb-1">
                     <Text className="text-xs text-gray-600 dark:text-gray-300">Type:</Text>
-                    <Text className="text-xs font-semibold capitalize">
+                    <Text className="text-xs font-semibold capitalize text-gray-900 dark:text-gray-50">
                       {achievement.type}
                     </Text>
                   </View>
                   <View className="flex-row justify-between mb-1">
                     <Text className="text-xs text-gray-600 dark:text-gray-300">Requirement:</Text>
-                    <Text className="text-xs font-semibold">
+                    <Text className="text-xs font-semibold text-gray-900 dark:text-gray-50">
                       {achievement.requirement}
                     </Text>
                   </View>
@@ -713,7 +713,7 @@ export default function GeneralSettings() {
           </View>
 
           <View className="bg-white dark:bg-dark-surface rounded-xl p-4">
-            <Text className="text-xl font-bold mb-3">Random Names</Text>
+            <Text className="text-xl font-bold mb-3 text-gray-900 dark:text-gray-50">Random Names</Text>
             <View className="flex-row mb-3">
               <TextInput
                 placeholderTextColor="#6B7280"
@@ -907,7 +907,7 @@ export default function GeneralSettings() {
                   className="flex-1 bg-gray-300 py-3 rounded-xl"
                   onPress={() => setShowAchievementModal(false)}
                 >
-                  <Text className="text-center font-bold">Cancel</Text>
+                  <Text className="text-center font-bold text-gray-900">Cancel</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   className="flex-1 bg-primary py-3 rounded-xl"
@@ -966,7 +966,7 @@ export default function GeneralSettings() {
                 className="flex-1 bg-gray-300 py-3 rounded-xl"
                 onPress={() => setShowMilestoneModal(false)}
               >
-                <Text className="text-center font-bold">Cancel</Text>
+                <Text className="text-center font-bold text-gray-900">Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 className="flex-1 bg-primary py-3 rounded-xl"

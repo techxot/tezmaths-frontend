@@ -1,3 +1,4 @@
+import { Ionicons } from "@expo/vector-icons";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system";
 import { onAuthStateChanged, User } from "firebase/auth";
@@ -15,6 +16,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  FlatList,
   Modal,
   RefreshControl,
   ScrollView,
@@ -68,6 +70,11 @@ export default function QuestionManagement() {
   const [autoGenLevel, setAutoGenLevel] = useState("");
   const [autoGenCount, setAutoGenCount] = useState("");
 
+  // Existing tab: render quizzes in pages — drawing all ~190 cards at once made
+  // opening the tab and switching light/dark mode take several seconds.
+  const EXISTING_PAGE_SIZE = 15;
+  const [visibleQuizCount, setVisibleQuizCount] = useState(EXISTING_PAGE_SIZE);
+
   const instructionsText = `Upload an Excel file with these columns:
 • Question Text
 • Correct Answer
@@ -120,16 +127,20 @@ export default function QuestionManagement() {
       const quizLevelsSnap = await get(ref(database, "quizLevels"));
       let levels: number[] = [];
       if (quizLevelsSnap.exists()) {
+        // quizLevels is stored as { "1": true, "2": true, ... }. Firebase returns
+        // sequential numeric keys as an ARRAY ([empty, true, true, ...]), so the
+        // level numbers are the KEYS/indices, never the values.
         const levelsData = quizLevelsSnap.val();
-        if (Array.isArray(levelsData)) {
-          levels = levelsData.filter((l: any) => typeof l === "number");
-        } else if (typeof levelsData === "object") {
-          levels = Object.keys(levelsData).map(Number).filter(n => !isNaN(n));
+        if (levelsData && typeof levelsData === "object") {
+          levels = Object.keys(levelsData)
+            .filter((k) => !!(levelsData as any)[k])
+            .map(Number)
+            .filter((n) => !isNaN(n) && n > 0);
         }
       }
-      // Fallback: try levels 1-20 if quizLevels node is empty
+      // Fallback: scan every level the API supports (1-100) if quizLevels is empty
       if (levels.length === 0) {
-        levels = Array.from({ length: 20 }, (_, i) => i + 1);
+        levels = Array.from({ length: 100 }, (_, i) => i + 1);
       }
       levels.sort((a, b) => a - b);
 
@@ -140,9 +151,10 @@ export default function QuestionManagement() {
         if (!levelSnap.exists()) return;
         levelSnap.forEach((childSnapshot) => {
           const quizData = childSnapshot.val();
-          const questionArray = Array.isArray(quizData.questions)
-            ? quizData.questions
-            : [];
+          const rawQ = quizData.questions;
+          const questionArray: Question[] = Array.isArray(rawQ)
+            ? rawQ
+            : (rawQ && typeof rawQ === "object" ? Object.values(rawQ) : []);
           quizzes.push({
             id: `${level}/${childSnapshot.key}`,
             level: level,
@@ -173,6 +185,28 @@ export default function QuestionManagement() {
         Alert.alert("Error", "Failed to load quizzes. Please try again.");
       }
     }
+  };
+
+  // After any admin change to a level: make sure the level is listed in
+  // /quizLevels (so users can see it) and clear the server caches so users
+  // get the new questions immediately instead of a 7-day-old copy.
+  // registerLevel = true only right after a quiz was ADDED (no extra read needed).
+  const syncLevelAfterChange = async (levelNum: number, registerLevel = false) => {
+    if (!levelNum || isNaN(levelNum)) return;
+    if (registerLevel) {
+      try {
+        // Add-only: never remove a level here, or a gap would hide all later levels.
+        await update(ref(database, "quizLevels"), { [levelNum]: true });
+      } catch { }
+    }
+    try {
+      const idToken = await auth.currentUser?.getIdToken();
+      const headers = { "Authorization": `Bearer ${idToken}` };
+      await Promise.all([
+        fetch(`${API_URL}/api/quizzes/invalidate/${levelNum}`, { method: "POST", headers }),
+        fetch(`${API_URL}/api/content/invalidate/quizLevels`, { method: "POST", headers }),
+      ]);
+    } catch { }
   };
 
   const onRefresh = useCallback(() => {
@@ -207,10 +241,7 @@ export default function QuestionManagement() {
         }
       }
 
-      const generatedQuestions: Question[] = [];
-      for (let i = 0; i < countNum; i++) {
-        generatedQuestions.push(generateMathQuestion(levelNum));
-      }
+      const generatedQuestions: Question[] = generateUniqueQuestions(levelNum, countNum);
 
       const pointsPerQuestion = levelNum;
       const totalPoints = countNum * pointsPerQuestion;
@@ -237,14 +268,8 @@ export default function QuestionManagement() {
       // Update quiz counter (avoids full node download for dashboard stats)
       runTransaction(ref(database, "_counts/quizzes"), (current) => (current || 0) + 1).catch(() => {});
 
-      // Invalidate server quiz cache for this level
-      try {
-        const idToken = await auth.currentUser?.getIdToken();
-        await fetch(`${API_URL}/api/quizzes/invalidate/${levelNum}`, {
-          method: "POST",
-          headers: { "Authorization": `Bearer ${idToken}` },
-        });
-      } catch {}
+      // Register level + invalidate server caches for this level
+      await syncLevelAfterChange(levelNum, true);
 
       Alert.alert(
         "Success",
@@ -268,85 +293,70 @@ export default function QuestionManagement() {
     setViewQuestionsModal(true);
   };
 
-  const generateMathQuestion = (level: number): Question => {
+  // Random integer in [min, max] (inclusive)
+  const randInt = (min: number, max: number) =>
+    Math.floor(Math.random() * (Math.max(max, min) - min + 1)) + min;
+
+  // Generates one question. Operations are picked from a rotating, shuffled
+  // list (so a set is evenly spread across + - × ÷), and operand sizes vary
+  // between small / medium / large instead of always "big + big".
+  const generateMathQuestion = (level: number, forcedOp?: string): Question => {
     const operations = ["+", "-", "*", "/"];
-    const operation = operations[Math.floor(Math.random() * operations.length)];
+    const operation = forcedOp || operations[randInt(0, operations.length - 1)];
 
-    // Define number ranges: 0 to (level × 50)
-    const minNum = 0;
-    const maxNum = level * 50;
+    const maxNum = Math.max(10, level * 50);
+    // Pick a random size band for each question for variety
+    const band = () => {
+      const r = Math.random();
+      if (r < 0.3) return [Math.max(2, Math.floor(maxNum * 0.1)), Math.floor(maxNum * 0.4)];
+      if (r < 0.7) return [Math.floor(maxNum * 0.4), Math.floor(maxNum * 0.75)];
+      return [Math.floor(maxNum * 0.75), maxNum];
+    };
+    // Small multiplier/divisor grows slowly with level (2..12 at low levels, up to ~level+12)
+    const smallMax = Math.max(9, Math.min(12 + level, Math.floor(maxNum * 0.1)));
 
-    // Define upper range (70-100% of max) and lower range (10-40% of max) for strategic operand selection
-    const upperRangeMin = Math.floor(maxNum * 0.7);
-    const upperRangeMax = maxNum;
-    const lowerRangeMin = Math.floor(maxNum * 0.01);
-    const lowerRangeMax = Math.floor(maxNum * 0.05);
-
-    let num1, num2, answer, questionText, explanation;
+    let num1: number, num2: number, answer: number, questionText: string, explanation: string;
 
     switch (operation) {
-      case "+":
-        num1 =
-          Math.floor(Math.random() * (upperRangeMax - upperRangeMin + 1)) +
-          upperRangeMin;
-        num2 =
-          Math.floor(Math.random() * (upperRangeMax - upperRangeMin + 1)) +
-          upperRangeMin;
-        answer = num1 + num2;
-        questionText = `${num1} + ${num2}`;
-        explanation = `${num1} plus ${num2} equals ${answer}.`;
-        break;
-
-      case "-":
-        num1 =
-          Math.floor(Math.random() * (upperRangeMax - upperRangeMin + 1)) +
-          upperRangeMin;
-        num2 =
-          Math.floor(Math.random() * (num1 - lowerRangeMin + 1)) +
-          lowerRangeMin;
+      case "-": {
+        const [a, b] = band();
+        num1 = randInt(a, b);
+        num2 = randInt(1, Math.max(1, num1 - 1));
         answer = num1 - num2;
         questionText = `${num1} - ${num2}`;
         explanation = `${num1} minus ${num2} equals ${answer}.`;
         break;
-
-      case "*":
-        num1 =
-          Math.floor(Math.random() * (upperRangeMax - upperRangeMin + 1)) +
-          upperRangeMin;
-        num2 =
-          Math.floor(Math.random() * (lowerRangeMax - lowerRangeMin + 1)) +
-          lowerRangeMin;
-        if (num2 < 2) num2 = 2;
+      }
+      case "*": {
+        const [a, b] = band();
+        num1 = randInt(a, b);
+        num2 = randInt(2, smallMax);
+        if (Math.random() < 0.5) [num1, num2] = [num2, num1];
         answer = num1 * num2;
         questionText = `${num1} × ${num2}`;
         explanation = `${num1} times ${num2} equals ${answer}.`;
         break;
-
-      case "/":
-        const divisor =
-          Math.floor(Math.random() * (lowerRangeMax - lowerRangeMin + 1)) +
-          lowerRangeMin;
-        num2 = divisor < 2 ? 2 : divisor;
-        const maxQuotient = Math.floor(upperRangeMax / num2);
-        const minQuotient = Math.floor(upperRangeMin / num2);
-        answer =
-          Math.floor(Math.random() * (maxQuotient - minQuotient + 1)) +
-          minQuotient;
-        num1 = num2 * answer;
+      }
+      case "/": {
+        num2 = randInt(2, smallMax);
+        const [a, b] = band();
+        const quotient = Math.max(2, randInt(Math.floor(a / num2), Math.floor(b / num2)));
+        num1 = num2 * quotient;
+        answer = quotient;
         questionText = `${num1} ÷ ${num2}`;
         explanation = `${num1} divided by ${num2} equals ${answer}.`;
         break;
-
-      default:
-        num1 =
-          Math.floor(Math.random() * (upperRangeMax - upperRangeMin + 1)) +
-          upperRangeMin;
-        num2 =
-          Math.floor(Math.random() * (upperRangeMax - upperRangeMin + 1)) +
-          upperRangeMin;
+      }
+      case "+":
+      default: {
+        const [a1, b1] = band();
+        const [a2, b2] = band();
+        num1 = randInt(a1, b1);
+        num2 = randInt(a2, b2);
         answer = num1 + num2;
         questionText = `${num1} + ${num2}`;
         explanation = `${num1} plus ${num2} equals ${answer}.`;
+      }
     }
 
     return {
@@ -357,6 +367,28 @@ export default function QuestionManagement() {
       timeLimit: 30,
       points: 0,
     };
+  };
+
+  // Generates `count` unique questions spread evenly across the 4 operations.
+  const generateUniqueQuestions = (level: number, count: number): Question[] => {
+    const ops = ["+", "-", "*", "/"];
+    const seen = new Set<string>();
+    const result: Question[] = [];
+    let opQueue: string[] = [];
+    let attempts = 0;
+    while (result.length < count && attempts < count * 50) {
+      attempts++;
+      if (opQueue.length === 0) {
+        opQueue = [...ops].sort(() => Math.random() - 0.5);
+      }
+      const op = opQueue[0];
+      const q = generateMathQuestion(level, op);
+      if (seen.has(q.questionText)) continue; // duplicate — try again
+      seen.add(q.questionText);
+      opQueue.shift();
+      result.push(q);
+    }
+    return result;
   };
 
   const handleDeleteQuiz = async (quizId: string) => {
@@ -383,6 +415,8 @@ export default function QuestionManagement() {
               await remove(quizRef);
               // Update quiz counter
               runTransaction(ref(database, "_counts/quizzes"), (current) => Math.max(0, (current || 0) - 1)).catch(() => {});
+              // Clear caches so deleted questions stop showing to users
+              await syncLevelAfterChange(Number(quizId.split("/")[0]));
               await fetchExistingQuizzes();
               Alert.alert("Success", "Quiz deleted successfully");
             } catch (error: any) {
@@ -694,6 +728,9 @@ export default function QuestionManagement() {
       // Update quiz counter
       runTransaction(ref(database, "_counts/quizzes"), (current) => (current || 0) + 1).catch(() => {});
 
+      // Register level + invalidate server caches so users see it right away
+      await syncLevelAfterChange(levelNum, true);
+
       Alert.alert(
         "Success",
         `Quiz created successfully!\nLevel: ${levelNum}\nQuestions: ${questions.length}`
@@ -774,6 +811,7 @@ export default function QuestionManagement() {
         maxDisplayQuestions: displayNum,
         updatedAt: serverTimestamp(),
       });
+      await syncLevelAfterChange(Number(currentQuizId.split("/")[0]));
 
       Alert.alert("Success", `Max display questions updated to ${displayNum}`);
       fetchExistingQuizzes();
@@ -865,7 +903,7 @@ export default function QuestionManagement() {
           <TouchableOpacity
             className={`flex-1 py-3 rounded-lg mx-1 ${activeTab === "existing" ? "bg-primary" : "bg-gray-100 dark:bg-gray-700"
               }`}
-            onPress={() => setActiveTab("existing")}
+            onPress={() => { setVisibleQuizCount(EXISTING_PAGE_SIZE); setActiveTab("existing"); }}
           >
             <Text
               className={`text-center font-medium ${activeTab === "existing" ? "text-white" : "text-gray-600 dark:text-gray-300"
@@ -1115,7 +1153,7 @@ export default function QuestionManagement() {
                 <Text className="text-gray-500 dark:text-gray-400">No quizzes found</Text>
               </View>
             ) : (
-              existingQuizzes.map((quiz) => (
+              existingQuizzes.slice(0, visibleQuizCount).map((quiz) => (
                 <View
                   key={quiz.id}
                   className="bg-white dark:bg-dark-surface rounded-xl p-4 mb-4 border border-gray-200 dark:border-dark-border"
@@ -1136,11 +1174,11 @@ export default function QuestionManagement() {
                       <Text className="text-gray-500 dark:text-gray-400 text-xs">
                         Total Points
                       </Text>
-                      <Text className="font-medium text-sm">{quiz.points}</Text>
+                      <Text className="font-medium text-sm text-gray-900 dark:text-gray-50">{quiz.points}</Text>
                     </View>
                     <View className="bg-gray-50 dark:bg-gray-800 p-2 rounded">
                       <Text className="text-gray-500 dark:text-gray-400 text-xs">Questions</Text>
-                      <Text className="font-medium text-sm">
+                      <Text className="font-medium text-sm text-gray-900 dark:text-gray-50">
                         {quiz.questions?.length || 0}
                       </Text>
                     </View>
@@ -1148,28 +1186,31 @@ export default function QuestionManagement() {
                       <Text className="text-gray-500 dark:text-gray-400 text-xs">
                         Points per Q
                       </Text>
-                      <Text className="font-medium text-sm">{quiz.level}</Text>
+                      <Text className="font-medium text-sm text-gray-900 dark:text-gray-50">{quiz.level}</Text>
                     </View>
                     <View className="bg-gray-50 dark:bg-gray-800 p-2 rounded">
                       <Text className="text-gray-500 dark:text-gray-400 text-xs">Max Display</Text>
-                      <Text className="font-medium text-sm">
+                      <Text className="font-medium text-sm text-gray-900 dark:text-gray-50">
                         {quiz.maxDisplayQuestions || 20}
                       </Text>
                     </View>
                   </View>
 
-                  <View className="flex-row justify-between">
+                  <View className="flex-row" style={{ gap: 8 }}>
                     <TouchableOpacity
-                      className="bg-primary py-2 px-3 rounded-lg flex-1 mr-2"
+                      activeOpacity={0.8}
+                      className="bg-primary rounded-lg flex-1 flex-row items-center justify-center"
+                      style={{ height: 42, gap: 6 }}
                       onPress={() => handleViewQuestions(quiz.questions)}
                     >
-                      <Text className="text-white text-center text-sm">
-                        View Questions
-                      </Text>
+                      <Ionicons name="eye-outline" size={16} color="#fff" />
+                      <Text className="text-white text-sm font-semibold" numberOfLines={1}>View</Text>
                     </TouchableOpacity>
 
                     <TouchableOpacity
-                      className="bg-gray-500 py-2 px-3 rounded-lg flex-1 mr-2"
+                      activeOpacity={0.8}
+                      className="bg-gray-500 dark:bg-gray-600 rounded-lg flex-1 flex-row items-center justify-center"
+                      style={{ height: 42, gap: 6 }}
                       onPress={() =>
                         openEditMaxDisplay(
                           quiz.id,
@@ -1177,22 +1218,32 @@ export default function QuestionManagement() {
                         )
                       }
                     >
-                      <Text className="text-white text-center text-sm">
-                        Edit Max Questions
-                      </Text>
+                      <Ionicons name="create-outline" size={16} color="#fff" />
+                      <Text className="text-white text-sm font-semibold" numberOfLines={1}>Edit Max</Text>
                     </TouchableOpacity>
 
                     <TouchableOpacity
-                      className="bg-red-500 py-2 px-3 rounded-lg flex-1"
+                      activeOpacity={0.8}
+                      className="bg-red-500 rounded-lg flex-1 flex-row items-center justify-center"
+                      style={{ height: 42, gap: 6 }}
                       onPress={() => handleDeleteQuiz(quiz.id)}
                     >
-                      <Text className="text-white text-center text-sm">
-                        Delete
-                      </Text>
+                      <Ionicons name="trash-outline" size={16} color="#fff" />
+                      <Text className="text-white text-sm font-semibold" numberOfLines={1}>Delete</Text>
                     </TouchableOpacity>
                   </View>
                 </View>
               ))
+            )}
+            {existingQuizzes.length > visibleQuizCount && (
+              <TouchableOpacity
+                className="bg-white dark:bg-dark-surface border border-primary rounded-xl py-3 mb-4"
+                onPress={() => setVisibleQuizCount((c) => c + EXISTING_PAGE_SIZE)}
+              >
+                <Text className="text-primary text-center font-medium">
+                  Show more ({existingQuizzes.length - visibleQuizCount} remaining)
+                </Text>
+              </TouchableOpacity>
             )}
           </View>
         )}
@@ -1208,21 +1259,31 @@ export default function QuestionManagement() {
         <View className="flex-1 bg-black/50 justify-center p-5">
           <View className="bg-white dark:bg-dark-surface rounded-xl p-5 max-h-[80%]">
             <View className="flex-row justify-between items-center mb-4">
-              <Text className="text-lg font-bold">Quiz Questions</Text>
+              <Text className="text-lg font-bold text-gray-900 dark:text-gray-50">Quiz Questions</Text>
               <TouchableOpacity onPress={() => setViewQuestionsModal(false)}>
                 <Text className="text-lg text-gray-500 dark:text-gray-400">✕</Text>
               </TouchableOpacity>
             </View>
 
-            <ScrollView>
-              {currentQuizQuestions.map((q, i) => (
-                <View key={i} className="mb-3 pb-3 border-b border-gray-100">
-                  <Text className="font-medium mb-1">
+            <FlatList
+              data={currentQuizQuestions}
+              keyExtractor={(_, i) => i.toString()}
+              initialNumToRender={20}
+              maxToRenderPerBatch={25}
+              windowSize={5}
+              renderItem={({ item: q, index: i }) => (
+                <View className="mb-3 pb-3 border-b border-gray-100 dark:border-dark-border">
+                  <Text className="font-medium mb-1 text-black dark:text-gray-50">
                     {i + 1}. {q.questionText}
                   </Text>
+                  {q.correctAnswer ? (
+                    <Text className="text-xs text-green-600 dark:text-green-400 font-medium">
+                      Ans: {q.correctAnswer}
+                    </Text>
+                  ) : null}
                 </View>
-              ))}
-            </ScrollView>
+              )}
+            />
           </View>
         </View>
       </Modal>
@@ -1236,7 +1297,7 @@ export default function QuestionManagement() {
       >
         <View className="flex-1 bg-black/50 justify-center items-center p-5">
           <View className="bg-white dark:bg-dark-surface rounded-xl p-5 w-full">
-            <Text className="text-lg font-bold mb-4 text-center">
+            <Text className="text-lg font-bold mb-4 text-center text-gray-900 dark:text-gray-50">
               Edit Max Display Questions
             </Text>
 
@@ -1246,7 +1307,7 @@ export default function QuestionManagement() {
 
             <TextInput
               placeholderTextColor="#6B7280"
-              className="bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-dark-border rounded-lg p-3 mb-4"
+              className="bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-dark-border rounded-lg p-3 mb-4 text-gray-900 dark:text-gray-50"
               placeholder="Enter max display"
               value={newMaxDisplay}
               onChangeText={setNewMaxDisplay}

@@ -5,6 +5,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Font from "expo-font";
 import * as Linking from "expo-linking";
 import { Slot } from "expo-router";
+import { enableFreeze } from "react-native-screens";
 import * as SplashScreen from 'expo-splash-screen';
 import { onAuthStateChanged } from "firebase/auth";
 import React, { useEffect, useRef, useState } from "react";
@@ -24,18 +25,23 @@ import {
 import { ThemeProvider } from "../contexts/ThemeContext";
 import { GuestModeProvider } from "../utils/GuestModeContext";
 
-// ── Re-apply theme on app resume + persist bandwidth stats on background ─
-// The ThemeProvider handles re-applying the user's stored theme via its own
-// AppState listener. This listener handles bandwidth stats and cache pruning.
+// Screens that are not visible are "frozen": they skip re-rendering (e.g. on a
+// light/dark theme switch) until the user comes back to them.
+enableFreeze(true);
+
+// Disable debug logs in production to optimize performance, while keeping warnings and errors.
+if (!__DEV__) {
+  console.log = () => {};
+  console.debug = () => {};
+  console.info = () => {};
+}
+
+// AppState listener: handles background data persistence, cache pruning, and listener pausing.
 AppState.addEventListener("change", (state) => {
   if (state === "background") {
-    // Persist bandwidth tracking data when app goes to background
     persistBandwidthStats();
-    // Also prune stale DataManager cache entries
     DataManager.pruneStaleEntries();
-    // Detach the user profile/stats/progress listeners — an idle/backgrounded
-    // app shouldn't pay for RTDB's full-resync-on-reconnect on every listener
-    // each time the OS suspends and later resumes the socket.
+    // Pause listeners in background to avoid RTDB reconnect sync spikes.
     UserListenerService.getInstance().pause();
   } else if (state === "active") {
     // Foreground: cheap one-shot refresh, then re-attach live listeners.
@@ -43,11 +49,9 @@ AppState.addEventListener("change", (state) => {
   }
 });
 
-// Load persisted bandwidth report from previous session
 loadPersistedReport().catch(() => {});
 
-// Expose bandwidth report globally for debugging in production
-// Access via: global.__getBandwidthReport() in the JS debugger
+// Global bandwidth report helper for dev debugging.
 if (typeof global !== 'undefined') {
   (global as any).__getBandwidthReport = () => {
     const { getBandwidthReport } = require('../utils/bandwidthTracker');
@@ -115,7 +119,7 @@ export default function RootLayout() {
         const versionCheckWithTimeout = Promise.race([
           getVersionRules(),
           new Promise<{ minimumVersion: null; minimumAndroidVersionCode: null }>(
-            (resolve) => setTimeout(() => resolve({ minimumVersion: null, minimumAndroidVersionCode: null }), 4000)
+            (resolve) => setTimeout(() => resolve({ minimumVersion: null, minimumAndroidVersionCode: null }), 6000)
           ),
         ]);
         const { minimumVersion, minimumAndroidVersionCode } = await versionCheckWithTimeout;
@@ -133,18 +137,8 @@ export default function RootLayout() {
         if (mounted) {
           setUpdateRequired(shouldForceUpdate);
         }
-
-        console.log("[VersionCheck]", {
-          currentVersion: CURRENT_VERSION,
-          currentAndroidVersionCode: CURRENT_ANDROID_VERSION_CODE,
-          minimumVersion,
-          minimumAndroidVersionCode,
-          semverOld,
-          buildOld,
-          shouldForceUpdate,
-        });
       } catch (error) {
-        console.log("[VersionCheck] failed, allowing app open:", error);
+        console.warn("[VersionCheck] failed, allowing app open:", error);
         if (mounted) {
           setUpdateRequired(false);
         }

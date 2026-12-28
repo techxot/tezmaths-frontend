@@ -27,6 +27,7 @@ import { useAds } from "@/utils/adContext";
 import { useTheme } from "../../contexts/ThemeContext";
 import { useLocalBattle } from "../../hooks/useLocalBattle";
 import { persistResults } from "../../utils/scoreWriter";
+import { markUserPlayedMode } from "../../utils/uniquePlayerTracker";
 
 // Type definitions
 interface Player {
@@ -250,6 +251,13 @@ export default function BattleScreen() {
             : { hostPlayer: { name: '', username: '', avatar: 0, userId: '', connected: false, isHost: false }, enabled: false }
     );
 
+    // Track bot battle player immediately on game start (idempotent via AsyncStorage)
+    useEffect(() => {
+        if (isBotBattle && userId) {
+            markUserPlayedMode("botBattle", userId);
+        }
+    }, [isBotBattle, userId]);
+
     // ─── Map LocalBattleEngine state to the same variables the UI uses ───────
     // When isBotBattle is true and the engine has state, override roomData and battleQuestions
     // so the rendering code works identically for both paths.
@@ -258,13 +266,6 @@ export default function BattleScreen() {
 
         // Map BattleState to the RoomData shape the UI expects
         const bs = localBattle.battleState;
-
-        // ─── DEBUG: Confirm local engine is driving the UI ───────────────────
-        if (bs.currentQuestion === 0 && !bs.currentWinner) {
-            console.log('🟢 [LocalBattle] Engine active — ZERO Firebase reads during gameplay');
-            console.log(`   Host: ${bs.players[bs.hostId]?.username}, Opponent: ${Object.values(bs.players).find(p => p.isComputer)?.name}`);
-            console.log(`   Questions: ${bs.totalQuestions}, Status: ${bs.status}`);
-        }
 
         const mappedRoomData: RoomData = {
             status: bs.status,
@@ -320,10 +321,13 @@ export default function BattleScreen() {
         const hostScore = bs.players?.[userId!]?.score || 0;
 
         // Fire-and-forget: persist the score to Firebase
-        if (userId && hostScore > 0) {
-            persistResults(userId, hostScore).catch((err) =>
-                console.error('[BotBattle] persistResults error:', err)
-            );
+        if (userId) {
+            markUserPlayedMode("botBattle", userId);
+            if (hostScore > 0) {
+                persistResults(userId, hostScore).catch((err) =>
+                    console.error('[BotBattle] persistResults error:', err)
+                );
+            }
         }
 
         // Navigate to results in the same format the results screen expects
@@ -355,10 +359,7 @@ export default function BattleScreen() {
     }, [roomId]);
 
 
-    // One-shot read — serverTimeOffset only needs to be fetched once at mount.
-    // Using onValue here was a bug: it leaked because off() received the unsubscribe
-    // fn instead of the handler, and fired repeatedly on every reconnect.
-    // Skip for bot battles — no server time needed, we use local timestamps.
+    // Fetch server time offset once for human battles.
     useEffect(() => {
         if (isBotBattle) return;
         const { get: fbGet } = require("firebase/database");
@@ -683,7 +684,6 @@ export default function BattleScreen() {
         if (!roomId) return;
         // Skip Firebase listeners for bot battles — LocalBattleEngine drives state instead
         if (isBotBattle) {
-            console.log('🟢 [LocalBattle] Firebase room listener SKIPPED — using local engine');
             return;
         }
 
@@ -802,13 +802,9 @@ export default function BattleScreen() {
                 }
             };
 
-            // Single listener approach — one subscription per battle, regardless of type.
-            // The previous split-listener approach for bot battles (9 separate onValue calls)
-            // did NOT reduce bandwidth in RTDB (RTDB has no field-level delta delivery on client),
-            // and multiplied reconnect spikes by 9×. A single onValue is simpler and cheaper.
+            // Bot battles run locally in-memory; human battles subscribe to Firestore room updates.
             if (isBotBattle) {
-                // Bot battles: driven entirely by LocalBattleEngine in-memory — ZERO RTDB socket streaming.
-                // LocalBattleEngine manages questions, timing, bot answers, score, and results locally.
+                // Local bot battle: state handled in-memory by LocalBattleEngine.
             } else {
                 // Human battles: use Firestore onSnapshot (delivers delta updates)
                 const firestoreUnsub = subscribeToRoom(
@@ -1106,7 +1102,6 @@ export default function BattleScreen() {
                 // Bot battle path: submit to LocalBattleEngine (synchronous, in-memory)
                 const result = localBattle.submitAnswer(normalizedAnswer);
                 isFirstCorrect = result.isFirstCorrect;
-                console.log(`🟢 [LocalBattle] Answer submitted locally: "${normalizedAnswer}" → ${result.isCorrect ? 'CORRECT' : 'WRONG'} (no Firebase write)`);
 
                 if (!result.accepted) {
                     // Question already has a winner — answer rejected
@@ -1382,7 +1377,7 @@ export default function BattleScreen() {
                                 onChangeText={handleInputChange}
                                 placeholder="Type Your Answer"
                                 placeholderTextColor={isDark ? "#9CA3AF" : "#555"}
-                                keyboardType="numeric"
+                                keyboardType="decimal-pad"
                                 editable={!isAnswered && timeLeft > 0 && !isProcessing}
                                 autoFocus={true}
                             />

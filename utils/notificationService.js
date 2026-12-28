@@ -7,25 +7,16 @@ import * as Notifications from "expo-notifications";
 
 export const registerForPushNotificationsAsync = async (userId) => {
     try {
-        console.log("[FCM] registration start for user:", userId);
-
         if (!userId) {
             console.warn("[FCM] userId missing");
             return null;
         }
 
-        // ── Step 1: Create Android notification channel ──────────────────
-        // IMPORTANT: Using versioned channel ID "default-v2" because Android
-        // caches channel settings permanently. If "default" was ever created
-        // with low importance, it can NEVER be changed. A new ID forces a
-        // fresh channel with the correct HIGH importance.
+        // Step 1: Create high-importance Android notification channel (default-v2).
         if (Platform.OS === "android") {
-            // Clean up old channel (if it exists) — won't affect new one
             try {
                 await Notifications.deleteNotificationChannelAsync("default");
-            } catch (_) {
-                // Channel may not exist — that's fine
-            }
+            } catch (_) {}
 
             await Notifications.setNotificationChannelAsync("default-v2", {
                 name: "TezMaths Notifications",
@@ -35,15 +26,13 @@ export const registerForPushNotificationsAsync = async (userId) => {
                 vibrationPattern: [0, 250, 250, 250],
                 showBadge: true,
             });
-            console.log("[FCM] Android channel 'default-v2' ready");
         }
 
-        // ── Step 2: Request permission FIRST ─────────────────────────────
+        // Step 2: Request notification permissions.
         if (Platform.OS === "android" && Platform.Version >= 33) {
             const status = await PermissionsAndroid.request(
                 PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS
             );
-            console.log("[FCM] Android permission status:", status);
             if (status !== PermissionsAndroid.RESULTS.GRANTED) {
                 console.warn("[FCM] POST_NOTIFICATIONS denied — aborting");
                 return null;
@@ -52,7 +41,6 @@ export const registerForPushNotificationsAsync = async (userId) => {
 
         if (Platform.OS === "ios") {
             const authStatus = await messaging().requestPermission();
-            console.log("[FCM] iOS auth status:", authStatus);
             const enabled =
                 authStatus === messaging.AuthorizationStatus.AUTHORIZED ||
                 authStatus === messaging.AuthorizationStatus.PROVISIONAL;
@@ -62,16 +50,14 @@ export const registerForPushNotificationsAsync = async (userId) => {
             }
         }
 
-        // ── Step 3: Register device AFTER permission granted ─────────────
+        // Step 3: Register device for remote messages.
         try {
             await messaging().registerDeviceForRemoteMessages();
-            console.log("[FCM] device registered for remote messages");
         } catch (regError) {
             console.warn("[FCM] registerDeviceForRemoteMessages failed:", regError?.message);
-            // Continue anyway — some devices throw here but getToken() still works
         }
 
-        // ── Step 4: Fetch token with exponential backoff ─────────────────
+        // Step 4: Fetch FCM token with exponential backoff.
         let fcmToken = null;
         const retryDelays = [0, 2000, 5000]; // immediate, 2s, 5s
         for (let i = 0; i < retryDelays.length; i++) {
@@ -92,7 +78,7 @@ export const registerForPushNotificationsAsync = async (userId) => {
             return null;
         }
 
-        // ── Step 5: Check if token is already synced to avoid redundant writes/reads ──
+        // Step 5: Avoid redundant writes if token is already synced.
         const CACHE_KEY = `fcmToken_synced_${userId}`;
         const cachedToken = await AsyncStorage.getItem(CACHE_KEY).catch(() => null);
 
@@ -112,7 +98,6 @@ export const registerForPushNotificationsAsync = async (userId) => {
 
         // Cache synced token in AsyncStorage
         await AsyncStorage.setItem(CACHE_KEY, fcmToken).catch(() => {});
-        console.log("[FCM] New token saved successfully:", fcmToken.slice(0, 20));
 
         return fcmToken;
     } catch (error) {
@@ -160,8 +145,6 @@ export const setupTokenRefreshListener = (userId) => {
             // Cache synced token
             const CACHE_KEY = `fcmToken_synced_${userId}`;
             await AsyncStorage.setItem(CACHE_KEY, newToken).catch(() => {});
-
-            console.log("[FCM] Token refreshed and saved:", userId);
         } catch (error) {
             console.error("[FCM] Token refresh save failed:", error?.message || error);
         }

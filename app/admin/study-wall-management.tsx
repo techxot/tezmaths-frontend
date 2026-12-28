@@ -660,7 +660,7 @@ export default function StudyWallManagement() {
                 className="flex-1 bg-gray-300 py-3 rounded-xl"
                 onPress={() => setShowTopicModal(false)}
               >
-                <Text className="text-center font-bold">Cancel</Text>
+                <Text className="text-center font-bold text-gray-900">Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 className="flex-1 bg-primary py-3 rounded-xl"
@@ -734,7 +734,7 @@ export default function StudyWallManagement() {
 
               {contentType === "video" && (
                 <View className="mb-3">
-                  <Text className="text-sm font-semibold mb-2">
+                  <Text className="text-sm font-semibold mb-2 text-gray-900 dark:text-gray-50">
                     Select Video:
                   </Text>
                   <ScrollView
@@ -769,7 +769,7 @@ export default function StudyWallManagement() {
                   className="flex-1 bg-gray-300 py-3 rounded-xl"
                   onPress={() => setShowContentModal(false)}
                 >
-                  <Text className="text-center font-bold">Cancel</Text>
+                  <Text className="text-center font-bold text-gray-900">Cancel</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   className="flex-1 bg-primary py-3 rounded-xl"

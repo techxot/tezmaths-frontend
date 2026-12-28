@@ -1,20 +1,4 @@
-/**
- * Firebase Bandwidth Tracker — PRODUCTION SAFE
- * 
- * Lightweight tracker that measures Firebase RTDB download sizes per screen/path.
- * Unlike firebaseLogger (DEV-only), this runs in production to help identify
- * which sections are consuming the most bandwidth.
- * 
- * Data is stored locally and can be retrieved via getBandwidthReport().
- * Optionally writes a summary to Firebase at /analytics/bandwidth/{userId} on app background.
- * 
- * Usage:
- *   import { trackRead, getBandwidthReport, resetBandwidthStats } from './bandwidthTracker';
- *   // After a Firebase read:
- *   trackRead('HomeScreen', 'users/{uid}', dataObject);
- *   // Get report:
- *   const report = getBandwidthReport();
- */
+/** Lightweight tracker for measuring Firebase RTDB download usage per screen and path. */
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 

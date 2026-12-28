@@ -4,13 +4,7 @@ import {
 } from "firebase/database";
 import { auth, database } from "../firebase/firebaseConfig";
 
-// DEV: Auto-dump Firebase stats every 60s.
-// SAFETY: __DEV__ is unreliable in Expo EAS builds — it can be true in builds
-// distributed to real users via "development client". We guard with two extra
-// runtime checks that are always false in production bundles:
-//   1. process.env.NODE_ENV !== 'production'  — set by Metro/Babel for release builds
-//   2. process.env.EXPO_PUBLIC_ENV !== 'production' — set in .env.production
-// Both must be non-production for the interval to start.
+// Auto-dump Firebase stats periodically during local development.
 let _devStatsInterval = null;
 const _isDevEnvironment = (
     typeof __DEV__ !== 'undefined' && __DEV__ === true &&

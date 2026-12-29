@@ -15,7 +15,7 @@ import {
   View,
 } from "react-native";
 import { database } from "../../firebase/firebaseConfig";
-import { useTheme } from "../../contexts/ThemeContext";
+import { getPickerItemStyle, useTheme } from "../../contexts/ThemeContext";
 
 interface Notification {
   id: string;
@@ -552,10 +552,11 @@ export default function NotificationManagement() {
                   Redirect (Optional):
                 </Text>
                 <View
-                  className="bg-gray-100 dark:bg-gray-700 rounded-xl overflow-hidden"
+                  className="bg-white dark:bg-dark-surface border border-gray-300 dark:border-dark-border rounded-xl overflow-hidden"
                   style={{ opacity: isSending ? 0.5 : 1 }}
                 >
                   <Picker
+                    mode="dropdown"
                     selectedValue={notifRedirect}
                     onValueChange={setNotifRedirect}
                     enabled={!isSending}
@@ -565,7 +566,7 @@ export default function NotificationManagement() {
                         key={option.value}
                         label={option.label}
                         value={option.value}
-                        style={{ color: isDark ? "#F9FAFB" : "#000000" }}
+                        style={getPickerItemStyle(isDark)}
                       />
                     ))}
                   </Picker>

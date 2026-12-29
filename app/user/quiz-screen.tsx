@@ -151,8 +151,7 @@ const QUIZ_POOL_PREFIX = "quiz-pool-v2-";
 const QUIZ_HISTORY_PREFIX = "quiz-history-v2-";
 const QUIZ_HISTORY_MAX = 1000;
 
-// Builds the question pool for a level. Every question gets a UNIQUE id
-// (quizKey + index) so the anti-repeat history works across multiple quizzes.
+// Builds a level's question pool with unique ids, which the anti-repeat history needs.
 const buildPoolFromQuizzes = (
   quizzes: any[],
   level: number
@@ -199,10 +198,7 @@ const getQuestionType = (text: string): string => {
   return "other";
 };
 
-// Picks `count` questions:
-//  1. Never-seen questions first, mixed round-robin across question types.
-//  2. If not enough, the questions seen LONGEST ago (least-recently-used).
-//  3. Final order is shuffled.
+// Picks unseen questions first (mixed by type), then the ones seen longest ago.
 const pickVariedQuestions = (
   pool: Question[],
   count: number,
@@ -505,9 +501,7 @@ export default function QuizScreen() {
     try {
       setNetworkError(false);
 
-      // ── Anti-repeat: full "seen" history for this level, oldest first ──
-      // Unseen questions are always preferred; once every question has been
-      // seen, the ones seen LONGEST ago come back first (no short-term repeats).
+      // Questions already seen on this level, oldest first.
       const historyKey = `${QUIZ_HISTORY_PREFIX}${currentLevel}`;
       const historyRaw = await AsyncStorage.getItem(historyKey).catch(() => null);
       let history: string[] = [];

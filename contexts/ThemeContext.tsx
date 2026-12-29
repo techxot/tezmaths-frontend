@@ -10,10 +10,7 @@ import React, {
 } from "react";
 import { Appearance, unstable_batchedUpdates, View } from "react-native";
 
-// NativeWind's internal colour-scheme store. Setting it directly lets the
-// dark: classes update in the SAME render as the header/footer, instead of
-// waiting for Android's slower appearance-change event (which made the
-// header/footer switch first and the screen content a moment later).
+// NativeWind's own colour store, set directly so the whole screen changes theme together.
 let nativewindScheme: { set: (v: "light" | "dark") => void } | null = null;
 try {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -118,23 +115,20 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   themeRef.current = theme;
   const pendingToggleRef = useRef(false);
 
-  // Stable function (never changes) so components using it don't re-render needlessly.
-  // The heavy re-theme is deferred one frame so the tapped switch/button reacts instantly.
+  // The re-theme waits one frame so the tapped switch moves instantly.
   const toggleTheme = useCallback(() => {
     if (pendingToggleRef.current) return; // ignore double taps while switching
     pendingToggleRef.current = true;
     const next: Theme = themeRef.current === "dark" ? "light" : "dark";
     setTimeout(() => {
-      // 1 + 2 in ONE batched render: NativeWind dark: classes AND isDark consumers
+      // One batched render updates both dark: classes and isDark.
       unstable_batchedUpdates(() => {
         nativewindScheme?.set(next);
         setTheme(next);
       });
-      // Native side (status bar, system UI). Its later change event sets the
-      // same value again, which NativeWind ignores (no second re-render).
+      // Updates the native side, such as the status bar.
       Appearance.setColorScheme(next);
       pendingToggleRef.current = false;
-      // 3. Persist in background — non-blocking
       persistTheme(next);
     }, 16);
   }, []);
@@ -155,6 +149,14 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     </ThemeContext.Provider>
   );
 }
+
+// ── Dropdowns ────────────────────────────────────────────────────────────────
+
+// Ads can reset Android popups to the phone's theme, so each Picker row sets its own background.
+export const getPickerItemStyle = (isDark: boolean) =>
+  isDark
+    ? { color: "#F9FAFB", backgroundColor: "#111820" }
+    : { color: "#000000", backgroundColor: "#FFFFFF" };
 
 // ── Hook ─────────────────────────────────────────────────────────────────────
 

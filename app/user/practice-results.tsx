@@ -17,6 +17,7 @@ import Share from "react-native-share";
 import * as FileSystem from "expo-file-system";
 import SoundManager from "../../components/soundManager";
 import { useTheme } from "../../contexts/ThemeContext";
+import { getDifficultyLabel, isDifficulty } from "../../utils/practiceDifficulty";
 
 const logo = require("../../assets/branding/tezmaths-full-logo.png");
 
@@ -52,32 +53,37 @@ export default function PracticeResults() {
     topicSymbol,
     score,
     bestScore,
+    isNewBestScore,
     timeSpent,
     correctAnswers,
     questionsAttempted,
     totalQuestions,
-    level,
-    isCompleted,
+    difficulty,
   } = params as {
     topicId: string;
     topicName: string;
     topicSymbol: string;
     score: string;
-    bestScore: string;
+    bestScore?: string;
+    isNewBestScore?: string;
     timeSpent: string;
     correctAnswers: string;
     questionsAttempted: string;
     totalQuestions: string;
-    level: string;
-    isCompleted?: string;
+    difficulty?: string;
   };
 
   const scoreValue = parseInt(score);
+  const bestScoreText = isNewBestScore === "true"
+    ? `🎉 New Best Score: ${bestScore}`
+    : `Score: ${scoreValue}  •  Best Score: ${bestScore}`;
   const timeSpentValue = parseInt(timeSpent);
   const correctAnswersValue = parseInt(correctAnswers);
   const questionsAttemptedValue = parseInt(questionsAttempted);
   const totalQuestionsValue = parseInt(totalQuestions);
-  const levelValue = parseInt(level);
+  const sessionLabel = [topicName?.trim(), isDifficulty(difficulty) && getDifficultyLabel(difficulty)]
+    .filter(Boolean)
+    .join(" • ");
 
   const [comparisonPercentage, setComparisonPercentage] = useState(0);
   const [userName, setUserName] = useState("player");
@@ -311,13 +317,12 @@ ${shareConfig.hashtags}`;
                 <Text className="text-4xl text-center mt-4 font-black uppercase text-primary">
                   {fullName}
                 </Text>
-                {isCompleted === "true" && (
-                  <View className="bg-yellow-500/20 border border-yellow-500 px-4 py-1.5 rounded-full mt-2">
-                    <Text className="text-yellow-600 dark:text-yellow-400 font-black text-sm">
-                      🏆 All Levels Completed! 🎉
-                    </Text>
-                  </View>
-                )}
+                {/* A fixed width, because Android 15+ can hide the last word when the box fits the text exactly. */}
+                <View className="w-4/5 bg-primary/10 border border-primary px-4 py-1.5 rounded-full mt-2">
+                  <Text className="text-primary text-center font-black text-sm">
+                    {sessionLabel}
+                  </Text>
+                </View>
               </View>
 
               <Text className="text-2xl font-bold text-center text-black dark:text-gray-50 mb-4">
@@ -327,6 +332,13 @@ ${shareConfig.hashtags}`;
               <Text className="text-3xl font-black text-center text-black dark:text-gray-50 mb-1">
                 Question Attempts: {questionsAttemptedValue}
               </Text>
+
+              {/* The best score is empty when it could not be loaded. */}
+              {!!bestScore && (
+                <Text className="text-xl font-black text-center text-primary mb-1">
+                  {bestScoreText}
+                </Text>
+              )}
 
               <Text className="text-primary text-base font-medium text-center mb-2">
                 Time Spent: {formatTime(timeSpentValue)}

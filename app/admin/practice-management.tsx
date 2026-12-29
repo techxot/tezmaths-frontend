@@ -1,11 +1,13 @@
+import { Ionicons } from "@expo/vector-icons";
 import { Picker } from "@react-native-picker/picker";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system";
 import { get, push, ref, remove, update } from "firebase/database";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  FlatList,
   Modal,
   ScrollView,
   Switch,
@@ -16,11 +18,26 @@ import {
 } from "react-native";
 import * as XLSX from "xlsx";
 import { database } from "../../firebase/firebaseConfig";
-import { useTheme } from "../../contexts/ThemeContext";
+import { getPickerItemStyle, useTheme } from "../../contexts/ThemeContext";
+import { contentApi } from "../../utils/contentApi";
+import {
+  DEFAULT_DIFFICULTY,
+  DIFFICULTIES,
+  Difficulty,
+  getDifficultyLabel,
+  getMaxQuestions,
+  MAX_QUESTIONS_LIMIT,
+  MAX_QUESTIONS_OPTIONS,
+  MaxQuestions,
+  parseMaxQuestions,
+} from "../../utils/practiceDifficulty";
+import { ParsedPracticeSheet, parsePracticeRows, practiceQuestionKey } from "../../utils/practiceExcel";
+import { clearCachedQuestions } from "../../utils/practiceQuestions";
+import { removeCachedTopic, updateCachedMaxQuestions } from "../../utils/practiceTopicCache";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-type TabType = "topics" | "questions" | "timers" | "levels";
+type TabType = "topics" | "questions" | "timers";
 
 interface Topic {
   id: string;
@@ -30,6 +47,7 @@ interface Topic {
   enabled: boolean;
   lockType: "free" | "ad" | "subscription";
   lockIcon: string;
+  maxQuestions?: MaxQuestions;
 }
 
 interface TimerDuration {
@@ -41,23 +59,24 @@ interface TimerDuration {
   enabled: boolean;
 }
 
-interface LevelSettings {
-  level: number;
-  questionsPerLevel: number;
-  enabled: boolean;
-}
-
 interface PracticeQuestion {
   id?: string;
   question: string;
   answer: string;
-  level: number;
+  difficulty: Difficulty;
 }
+
+// ─── Config ───────────────────────────────────────────────────────────────────
+
+const DIFFICULTY_NAMES = DIFFICULTIES.map((d) => d.label).join(", ");
+const PICKER_BOX_CLASS =
+  "bg-white dark:bg-dark-surface rounded-lg border border-gray-300 dark:border-dark-border overflow-hidden";
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function PracticeManagement() {
   const { isDark } = useTheme();
+  const pickerItemStyle = getPickerItemStyle(isDark);
   const [activeTab, setActiveTab] = useState<TabType>("topics");
   const [topics, setTopics] = useState<Topic[]>([]);
   const [loading, setLoading] = useState(true);
@@ -79,7 +98,14 @@ export default function PracticeManagement() {
   const [showQuestionModal, setShowQuestionModal] = useState(false);
   const [questionText, setQuestionText] = useState("");
   const [questionAnswer, setQuestionAnswer] = useState("");
-  const [questionLevel, setQuestionLevel] = useState("1");
+  const [questionDifficulty, setQuestionDifficulty] = useState<Difficulty>(DEFAULT_DIFFICULTY);
+  const [selectedDifficulty, setSelectedDifficulty] = useState<Difficulty>(DEFAULT_DIFFICULTY);
+  const [questionsLoading, setQuestionsLoading] = useState(false);
+  const [viewingDifficulty, setViewingDifficulty] = useState<Difficulty | null>(null);
+  const [editingMaxFor, setEditingMaxFor] = useState<Difficulty | null>(null);
+  const [maxInput, setMaxInput] = useState("");
+  const [savingMax, setSavingMax] = useState(false);
+  const selectedTopicRef = useRef<string | null>(null);
 
   // ── Timer Duration States ───────────────────────────────────────────────────
   const [timerDurations, setTimerDurations] = useState<TimerDuration[]>([]);
@@ -91,23 +117,16 @@ export default function PracticeManagement() {
   const [timerIcon, setTimerIcon] = useState("");
   const [timerEnabled, setTimerEnabled] = useState(true);
 
-  // ── Level Settings States ───────────────────────────────────────────────────
-  const [levelSettings, setLevelSettings] = useState<LevelSettings[]>([]);
-  const [showLevelSettingsModal, setShowLevelSettingsModal] = useState(false);
-  const [editingLevel, setEditingLevel] = useState<LevelSettings | null>(null);
-  const [levelNumber, setLevelNumber] = useState("");
-  const [levelQuestionsCount, setLevelQuestionsCount] = useState("10");
-  const [levelEnabled, setLevelEnabled] = useState(true);
-
   // ─── Init ───────────────────────────────────────────────────────────────────
 
   useEffect(() => {
     loadTopics();
     loadTimerDurations();
-    loadLevelSettings();
   }, []);
 
   useEffect(() => {
+    selectedTopicRef.current = selectedTopic;
+    setQuestions([]);
     if (selectedTopic) loadQuestions(selectedTopic);
   }, [selectedTopic]);
 
@@ -128,6 +147,7 @@ export default function PracticeManagement() {
             enabled: t.enabled !== false,
             lockType: t.lockType || "free",
             lockIcon: t.lockIcon || "🔒",
+            maxQuestions: t.maxQuestions,
           }))
           .sort((a, b) => a.order - b.order);
         setTopics(topicsList);
@@ -161,44 +181,42 @@ export default function PracticeManagement() {
     }
   };
 
-  const loadLevelSettings = async () => {
+  // Reads only the difficulty nodes, so the old level data is never downloaded.
+  const loadQuestions = async (topicId: string) => {
+    if (selectedTopicRef.current !== topicId) return;
     try {
-      const snapshot = await get(ref(database, "practiceLevelSettings"));
-      if (snapshot.exists()) {
-        const data = snapshot.val();
-        const settingsList: LevelSettings[] = Object.entries(data)
-          .map(([id, s]: [string, any]) => ({
-            level: s.level || parseInt(id),
-            questionsPerLevel: s.questionsPerLevel || 10,
-            enabled: s.enabled !== false,
-          }))
-          .sort((a, b) => a.level - b.level);
-        setLevelSettings(settingsList);
-      }
+      setQuestionsLoading(true);
+      const snaps = await Promise.all(
+        DIFFICULTIES.map((d) => get(ref(database, `practiceQuestions/${topicId}/${d.key}`)))
+      );
+      const questionsList: PracticeQuestion[] = [];
+      snaps.forEach((snap, i) => {
+        if (!snap.exists()) return;
+        const difficulty = DIFFICULTIES[i].key;
+        Object.entries(snap.val() || {}).forEach(([qId, q]: [string, any]) => {
+          questionsList.push({ id: qId, difficulty, question: q?.question ?? "", answer: String(q?.answer ?? "") });
+        });
+      });
+      // Skips a late answer for a topic the admin has already left.
+      if (selectedTopicRef.current === topicId) setQuestions(questionsList);
     } catch (error) {
-      console.error("Error loading level settings:", error);
+      console.error("Error loading questions:", error);
+      Alert.alert("Error", "Failed to load questions. Please select the topic again.");
+    } finally {
+      if (selectedTopicRef.current === topicId) setQuestionsLoading(false);
     }
   };
 
-  const loadQuestions = async (topicId: string) => {
-    try {
-      const snapshot = await get(ref(database, `practiceQuestions/${topicId}`));
-      if (snapshot.exists()) {
-        const data = snapshot.val();
-        const questionsList: PracticeQuestion[] = [];
-        Object.entries(data).forEach(([levelKey, levelData]: [string, any]) => {
-          const level = parseInt(levelKey.replace("level", ""));
-          Object.entries(levelData).forEach(([qId, q]: [string, any]) => {
-            questionsList.push({ id: qId, level, question: q.question, answer: q.answer });
-          });
-        });
-        setQuestions(questionsList.sort((a, b) => a.level - b.level));
-      } else {
-        setQuestions([]);
-      }
-    } catch (error) {
-      console.error("Error loading questions:", error);
-    }
+  // Clears the server cache so players get the change right away.
+  const invalidatePracticeCache = async (topicId: string) => {
+    await clearCachedQuestions(topicId);
+    const cleared = await contentApi.invalidate("practiceQuestions", topicId);
+    if (!cleared) console.warn("Practice cache was not cleared, players may see old questions for a while.");
+  };
+
+  const invalidateTopicCache = async () => {
+    const cleared = await contentApi.invalidate("practiceTopics");
+    if (!cleared) console.warn("Topic cache was not cleared, players may see the old topics for a while.");
   };
 
   // ─── Excel Upload ────────────────────────────────────────────────────────────
@@ -229,63 +247,73 @@ export default function PracticeManagement() {
 
       const workbook = XLSX.read(fileContent, { type: "base64" });
       const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-      const jsonData = XLSX.utils.sheet_to_json(firstSheet);
+      const jsonData = XLSX.utils.sheet_to_json<Record<string, unknown>>(firstSheet);
 
       if (!jsonData || jsonData.length === 0) {
         Alert.alert("Error", "Excel file is empty or invalid");
-        setUploadLoading(false);
         return;
       }
 
-      const parsedQuestions: { [level: string]: any } = {};
-      let successCount = 0;
-      let errorCount = 0;
+      const sheet = parsePracticeRows(
+        jsonData,
+        selectedDifficulty,
+        questions.map((q) => practiceQuestionKey(q.difficulty, q.question)),
+      );
 
-      jsonData.forEach((row: any, index: number) => {
-        try {
-          const question = row["Question"] || row["question"];
-          const answer = row["Answer"] || row["answer"];
-          const level = parseInt(row["Level"] || row["level"] || "1");
-
-          if (!question || !answer) {
-            console.warn(`Row ${index + 1}: Missing question or answer`);
-            errorCount++;
-            return;
-          }
-
-          const levelKey = `level${level}`;
-          if (!parsedQuestions[levelKey]) parsedQuestions[levelKey] = {};
-
-          const questionId = push(
-            ref(database, `practiceQuestions/${selectedTopic}/${levelKey}`)
-          ).key;
-
-          parsedQuestions[levelKey][questionId!] = {
-            question: question.toString().trim(),
-            answer: answer.toString().trim(),
-          };
-
-          successCount++;
-        } catch (err) {
-          console.error(`Error parsing row ${index + 1}:`, err);
-          errorCount++;
+      if (sheet.rows.length === 0) {
+        if (sheet.duplicateCount > 0) {
+          Alert.alert("Nothing to Add", "These questions are already added.");
+        } else {
+          Alert.alert(
+            "Error",
+            `No valid questions found. The first row of the Excel must have the headings Question and Answer. Difficulty is optional, but must be one of: ${DIFFICULTY_NAMES}.`,
+          );
         }
+        return;
+      }
+
+      if (sheet.noDifficultyCount === 0) {
+        await saveUploadedQuestions(selectedTopic, sheet);
+        return;
+      }
+
+      // Ask first, because the selected button decides where these questions go.
+      const label = getDifficultyLabel(selectedDifficulty);
+      Alert.alert(
+        `Add to ${label}?`,
+        `File: ${result.assets[0].name}\n\n${sheet.noDifficultyCount} questions have no Difficulty in the Excel. They will be added to ${topicLabel} → ${label}.`,
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: `Add to ${label}`, onPress: () => saveUploadedQuestions(selectedTopic, sheet) },
+        ],
+      );
+    } catch (error) {
+      console.error("Error reading Excel:", error);
+      Alert.alert("Error", "Failed to read the Excel file. Please try again.");
+    } finally {
+      setUploadLoading(false);
+    }
+  };
+
+  const saveUploadedQuestions = async (topicId: string, sheet: ParsedPracticeSheet) => {
+    try {
+      setUploadLoading(true);
+
+      // One multi-path update adds the new questions without replacing the old ones.
+      const updates: { [path: string]: { question: string; answer: string } } = {};
+      sheet.rows.forEach(({ difficulty, question, answer }) => {
+        const questionId = push(ref(database, `practiceQuestions/${topicId}/${difficulty}`)).key;
+        updates[`${difficulty}/${questionId}`] = { question, answer };
       });
 
-      if (successCount === 0) {
-        Alert.alert("Error", "No valid questions found. Please check the format.");
-        setUploadLoading(false);
-        return;
-      }
+      await update(ref(database, `practiceQuestions/${topicId}`), updates);
+      await invalidatePracticeCache(topicId);
 
-      await update(ref(database, `practiceQuestions/${selectedTopic}`), parsedQuestions);
-
-      Alert.alert(
-        "Upload Successful",
-        `${successCount} questions uploaded!${errorCount > 0 ? `\n${errorCount} rows had errors and were skipped.` : ""
-        }`,
-        [{ text: "OK", onPress: () => loadQuestions(selectedTopic) }]
-      );
+      const notes = [`${sheet.rows.length} questions uploaded!`];
+      if (sheet.duplicateCount > 0) notes.push(`${sheet.duplicateCount} repeated questions were skipped.`);
+      if (sheet.errorCount > 0) notes.push(`${sheet.errorCount} rows had errors and were skipped.`);
+      Alert.alert("Upload Successful", notes.join("\n"));
+      loadQuestions(topicId);
     } catch (error) {
       console.error("Error uploading Excel:", error);
       Alert.alert("Error", "Failed to upload Excel file. Please try again.");
@@ -372,9 +400,13 @@ export default function PracticeManagement() {
             try {
               await remove(ref(database, `practiceTopics/${topicId}`));
               await remove(ref(database, `practiceQuestions/${topicId}`));
+              await Promise.all([invalidateTopicCache(), invalidatePracticeCache(topicId), removeCachedTopic(topicId)]);
+              setTopics((prev) => prev.filter((t) => t.id !== topicId));
+              // Otherwise the Questions tab could still save into the deleted topic.
+              if (selectedTopicRef.current === topicId) setSelectedTopic(null);
               Alert.alert("Success", "Topic deleted successfully");
-              loadTopics();
             } catch (error) {
+              console.error("Error deleting topic:", error);
               Alert.alert("Error", "Failed to delete topic");
             }
           },
@@ -450,74 +482,8 @@ export default function PracticeManagement() {
               Alert.alert("Success", "Timer deleted successfully");
               loadTimerDurations();
             } catch (error) {
+              console.error("Error deleting timer:", error);
               Alert.alert("Error", "Failed to delete timer");
-            }
-          },
-        },
-      ]
-    );
-  };
-
-  // ─── Level Settings CRUD ─────────────────────────────────────────────────────
-
-  const handleAddLevelSettings = () => {
-    setEditingLevel(null);
-    setLevelNumber("");
-    setLevelQuestionsCount("10");
-    setLevelEnabled(true);
-    setShowLevelSettingsModal(true);
-  };
-
-  const handleEditLevelSettings = (level: LevelSettings) => {
-    setEditingLevel(level);
-    setLevelNumber(level.level.toString());
-    setLevelQuestionsCount(level.questionsPerLevel.toString());
-    setLevelEnabled(level.enabled);
-    setShowLevelSettingsModal(true);
-  };
-
-  const handleSaveLevelSettings = async () => {
-    if (!levelNumber.trim()) {
-      Alert.alert("Error", "Please enter a level number");
-      return;
-    }
-    try {
-      const levelData = {
-        level: parseInt(levelNumber),
-        questionsPerLevel: parseInt(levelQuestionsCount),
-        enabled: levelEnabled,
-      };
-      await update(ref(database, `practiceLevelSettings/level${levelNumber}`), levelData);
-      Alert.alert("Success", "Level settings saved successfully");
-
-      // Invalidate appConfig cache (contains practiceLevelSettings)
-      const { contentApi } = await import("../../utils/contentApi");
-      contentApi.invalidate("appConfig").catch(() => {});
-
-      setShowLevelSettingsModal(false);
-      loadLevelSettings();
-    } catch (error) {
-      console.error("Error saving level settings:", error);
-      Alert.alert("Error", "Failed to save level settings");
-    }
-  };
-
-  const handleDeleteLevelSettings = (level: number) => {
-    Alert.alert(
-      "Confirm Delete",
-      "Delete this level's settings?",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete",
-          style: "destructive",
-          onPress: async () => {
-            try {
-              await remove(ref(database, `practiceLevelSettings/level${level}`));
-              Alert.alert("Success", "Level settings deleted successfully");
-              loadLevelSettings();
-            } catch (error) {
-              Alert.alert("Error", "Failed to delete level settings");
             }
           },
         },
@@ -534,7 +500,7 @@ export default function PracticeManagement() {
     }
     setQuestionText("");
     setQuestionAnswer("");
-    setQuestionLevel("1");
+    setQuestionDifficulty(selectedDifficulty);
     setShowQuestionModal(true);
   };
 
@@ -544,14 +510,12 @@ export default function PracticeManagement() {
       return;
     }
     try {
-      const levelKey = `level${questionLevel}`;
-      const questionRef = push(ref(database, `practiceQuestions/${selectedTopic}/${levelKey}`));
-      await update(questionRef, { question: questionText, answer: questionAnswer });
-      Alert.alert("Success", "Question added successfully");
+      const questionRef = push(ref(database, `practiceQuestions/${selectedTopic}/${questionDifficulty}`));
+      await update(questionRef, { question: questionText.trim(), answer: questionAnswer.trim() });
+      Alert.alert("Success", `Question added to ${getDifficultyLabel(questionDifficulty)}`);
 
-      // Invalidate practice questions cache for this topic
-      const { contentApi } = await import("../../utils/contentApi");
-      contentApi.invalidate("practiceQuestions", selectedTopic!).catch(() => {});
+      await invalidatePracticeCache(selectedTopic!);
+      setSelectedDifficulty(questionDifficulty);
 
       setShowQuestionModal(false);
       loadQuestions(selectedTopic!);
@@ -572,19 +536,87 @@ export default function PracticeManagement() {
           style: "destructive",
           onPress: async () => {
             try {
-              const levelKey = `level${question.level}`;
               await remove(
-                ref(database, `practiceQuestions/${selectedTopic}/${levelKey}/${question.id}`)
+                ref(database, `practiceQuestions/${selectedTopic}/${question.difficulty}/${question.id}`)
               );
+              await invalidatePracticeCache(selectedTopic!);
+              setQuestions((prev) => prev.filter((q) => q.id !== question.id));
               Alert.alert("Success", "Question deleted successfully");
-              loadQuestions(selectedTopic!);
             } catch (error) {
+              console.error("Error deleting question:", error);
               Alert.alert("Error", "Failed to delete question");
             }
           },
         },
       ]
     );
+  };
+
+  const handleDeleteAll = (difficulty: Difficulty) => {
+    if (!selectedTopic) return;
+    const topicId = selectedTopic;
+    const label = getDifficultyLabel(difficulty);
+    const count = questionsOf(difficulty).length;
+
+    Alert.alert(
+      `Delete all ${label} questions?`,
+      `All ${count} questions in ${topicLabel} → ${label} will be deleted. This can't be undone. Players will then see "No Questions Available".`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: `Delete ${count}`,
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await remove(ref(database, `practiceQuestions/${topicId}/${difficulty}`));
+              await invalidatePracticeCache(topicId);
+              if (selectedTopicRef.current === topicId) {
+                setQuestions((prev) => prev.filter((q) => q.difficulty !== difficulty));
+              }
+              Alert.alert("Success", `${count} ${label} questions deleted`);
+            } catch (error) {
+              console.error("Error deleting questions:", error);
+              Alert.alert("Error", "Failed to delete the questions");
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  // ─── Max Display ─────────────────────────────────────────────────────────────
+
+  const openEditMax = (difficulty: Difficulty) => {
+    setMaxInput(getMaxQuestions(currentTopic?.maxQuestions, difficulty).toString());
+    setEditingMaxFor(difficulty);
+  };
+
+  const handleSaveMax = async () => {
+    if (!selectedTopic || !editingMaxFor) return;
+    const max = parseMaxQuestions(maxInput);
+    if (max === null) {
+      Alert.alert("Error", `Please enter a whole number from 1 to ${MAX_QUESTIONS_LIMIT}`);
+      return;
+    }
+    try {
+      setSavingMax(true);
+      await update(ref(database, `practiceTopics/${selectedTopic}/maxQuestions`), { [editingMaxFor]: max });
+      await updateCachedMaxQuestions(selectedTopic, editingMaxFor, max);
+      setTopics((prev) =>
+        prev.map((t) =>
+          t.id === selectedTopic ? { ...t, maxQuestions: { ...t.maxQuestions, [editingMaxFor]: max } } : t,
+        ),
+      );
+      setEditingMaxFor(null);
+
+      await invalidateTopicCache();
+      Alert.alert("Success", `${getDifficultyLabel(editingMaxFor)} now shows ${max} questions per round`);
+    } catch (error) {
+      console.error("Error saving max display:", error);
+      Alert.alert("Error", "Failed to save the number of questions");
+    } finally {
+      setSavingMax(false);
+    }
   };
 
   // ─── Lock badge helper ────────────────────────────────────────────────────────
@@ -597,6 +629,12 @@ export default function PracticeManagement() {
       default: return { label: "✅ FREE", bg: "bg-green-100", text: "text-green-700" };
     }
   };
+
+  const currentTopic = topics.find((t) => t.id === selectedTopic);
+  const topicLabel = currentTopic?.name.trim() || "this topic";
+  const questionsOf = (difficulty: Difficulty) => questions.filter((q) => q.difficulty === difficulty);
+  const selectedCount = questionsOf(selectedDifficulty).length;
+  const isEmpty = selectedCount === 0;
 
   // ─── Loading ─────────────────────────────────────────────────────────────────
 
@@ -617,12 +655,12 @@ export default function PracticeManagement() {
       {/* Header */}
       <View className="bg-blue-600 pt-12 pb-6 px-6">
         <Text className="text-white text-3xl font-bold">Practice Management</Text>
-        <Text className="text-blue-100 mt-1">Manage topics, questions, timers & levels</Text>
+        <Text className="text-blue-100 mt-1">Manage topics, questions & timers</Text>
       </View>
 
       {/* Tab Bar */}
       <View className="flex-row bg-white dark:bg-dark-surface border-b border-gray-200 dark:border-dark-border">
-        {(["topics", "questions", "timers", "levels"] as TabType[]).map((tab) => (
+        {(["topics", "questions", "timers"] as TabType[]).map((tab) => (
           <TouchableOpacity
             key={tab}
             onPress={() => setActiveTab(tab)}
@@ -709,20 +747,21 @@ export default function PracticeManagement() {
           <View>
             <View className="mb-4">
               <Text className="text-sm font-semibold text-gray-700 dark:text-gray-200 mb-2">Select Topic:</Text>
-              <View className="bg-white dark:bg-dark-surface rounded-lg border border-gray-300 dark:border-dark-border">
+              <View className={PICKER_BOX_CLASS}>
                 <Picker
+                  mode="dropdown"
                   selectedValue={selectedTopic}
                   onValueChange={(value) => setSelectedTopic(value)}
                   style={{ height: 50, color: isDark ? "#F9FAFB" : "#000000" }}
                   dropdownIconColor={isDark ? "#9CA3AF" : "#6B7280"}
                 >
-                  <Picker.Item label="-- Select a Topic --" value={null} style={{ color: isDark ? "#9CA3AF" : "#6B7280" }} />
+                  <Picker.Item label="-- Select a Topic --" value={null} style={{ ...pickerItemStyle, color: isDark ? "#9CA3AF" : "#6B7280" }} />
                   {topics.map((topic) => (
                     <Picker.Item
                       key={topic.id}
                       label={`${topic.symbol} ${topic.name}`}
                       value={topic.id}
-                      style={{ color: isDark ? "#F9FAFB" : "#000000" }}
+                      style={pickerItemStyle}
                     />
                   ))}
                 </Picker>
@@ -736,7 +775,7 @@ export default function PracticeManagement() {
                 </Text>
                 <Text className="text-xs text-blue-800 mb-1">• Column A: Question (Required)</Text>
                 <Text className="text-xs text-blue-800 mb-1">• Column B: Answer (Required)</Text>
-                <Text className="text-xs text-blue-800">• Column C: Level (Required — e.g. 1, 2, 3)</Text>
+                <Text className="text-xs text-blue-800">• Column C: Difficulty (Optional — {DIFFICULTY_NAMES}). If empty, questions go to the button selected below: {getDifficultyLabel(selectedDifficulty)}</Text>
               </View>
             )}
 
@@ -762,37 +801,78 @@ export default function PracticeManagement() {
               </View>
             )}
 
-            {selectedTopic ? (
-              questions.length === 0 ? (
-                <View className="bg-white dark:bg-dark-surface rounded-xl p-8 items-center">
-                  <Text className="text-gray-500 dark:text-gray-400 dark:text-gray-400">No questions yet for this topic</Text>
-                </View>
-              ) : (
-                questions.map((q, index) => (
-                  <View key={q.id} className="bg-white dark:bg-dark-surface rounded-xl p-4 mb-3 border border-gray-200 dark:border-dark-border">
-                    <View className="flex-row justify-between items-start mb-2">
-                      <View className="flex-1">
-                        <Text className="text-sm font-bold text-gray-800 dark:text-gray-100 mb-1">
-                          Q{index + 1}: {q.question}
-                        </Text>
-                        <Text className="text-sm text-green-600">Answer: {q.answer}</Text>
-                      </View>
-                      <View className="bg-light-orange px-3 py-1 rounded-full ml-2">
-                        <Text className="text-xs font-bold text-orange-700">Level {q.level}</Text>
-                      </View>
-                    </View>
+            {selectedTopic && !questionsLoading && (
+              <View className="flex-row mb-4" style={{ gap: 8 }}>
+                {DIFFICULTIES.map((d) => {
+                  const active = selectedDifficulty === d.key;
+                  return (
                     <TouchableOpacity
-                      onPress={() => handleDeleteQuestion(q)}
-                      className="bg-red-500 rounded-lg py-2 mt-2"
+                      key={d.key}
+                      onPress={() => setSelectedDifficulty(d.key)}
+                      className={`flex-1 rounded-lg py-2 border ${active ? "bg-orange-500 border-orange-500" : "bg-white dark:bg-dark-surface border-gray-300 dark:border-dark-border"}`}
                     >
-                      <Text className="text-white text-center font-semibold">Delete</Text>
+                      <Text className={`text-center font-semibold ${active ? "text-white" : "text-gray-700 dark:text-gray-200"}`}>
+                        {d.label} ({questionsOf(d.key).length})
+                      </Text>
                     </TouchableOpacity>
-                  </View>
-                ))
-              )
-            ) : (
+                  );
+                })}
+              </View>
+            )}
+
+            {!selectedTopic ? (
               <View className="bg-white dark:bg-dark-surface rounded-xl p-8 items-center">
-                <Text className="text-gray-500 dark:text-gray-400 dark:text-gray-400">Please select a topic first</Text>
+                <Text className="text-gray-500 dark:text-gray-400">Please select a topic first</Text>
+              </View>
+            ) : questionsLoading ? (
+              <ActivityIndicator size="large" color="#F97316" style={{ marginVertical: 32 }} />
+            ) : (
+              <View className="bg-white dark:bg-dark-surface rounded-xl p-4 mb-4 border border-gray-200 dark:border-dark-border">
+                <Text className="text-base font-medium text-gray-800 dark:text-gray-100 mb-3">
+                  {topicLabel} • {getDifficultyLabel(selectedDifficulty)}
+                </Text>
+
+                <View className="bg-gray-50 dark:bg-gray-800 p-2 rounded mb-2">
+                  <Text className="text-gray-500 dark:text-gray-400 text-xs">Questions</Text>
+                  <Text className="font-medium text-sm text-gray-900 dark:text-gray-50">
+                    {isEmpty ? "0 (players see No Questions Available)" : selectedCount}
+                  </Text>
+                </View>
+                <View className="bg-gray-50 dark:bg-gray-800 p-2 rounded mb-3">
+                  <Text className="text-gray-500 dark:text-gray-400 text-xs">Max Display</Text>
+                  <Text className="font-medium text-sm text-gray-900 dark:text-gray-50">
+                    {getMaxQuestions(currentTopic?.maxQuestions, selectedDifficulty)}
+                  </Text>
+                </View>
+
+                <View className="flex-row" style={{ gap: 8 }}>
+                  <TouchableOpacity
+                    onPress={() => setViewingDifficulty(selectedDifficulty)}
+                    disabled={isEmpty}
+                    className="bg-primary rounded-lg flex-1 flex-row items-center justify-center"
+                    style={{ height: 42, gap: 6, opacity: isEmpty ? 0.4 : 1 }}
+                  >
+                    <Ionicons name="eye-outline" size={16} color="#fff" />
+                    <Text className="text-white text-sm font-semibold" numberOfLines={1}>View</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => openEditMax(selectedDifficulty)}
+                    className="bg-gray-500 dark:bg-gray-600 rounded-lg flex-1 flex-row items-center justify-center"
+                    style={{ height: 42, gap: 6 }}
+                  >
+                    <Ionicons name="create-outline" size={16} color="#fff" />
+                    <Text className="text-white text-sm font-semibold" numberOfLines={1}>Edit Max</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => handleDeleteAll(selectedDifficulty)}
+                    disabled={isEmpty}
+                    className="bg-red-500 rounded-lg flex-1 flex-row items-center justify-center"
+                    style={{ height: 42, gap: 6, opacity: isEmpty ? 0.4 : 1 }}
+                  >
+                    <Ionicons name="trash-outline" size={16} color="#fff" />
+                    <Text className="text-white text-sm font-semibold" numberOfLines={1}>Delete</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
             )}
           </View>
@@ -863,60 +943,6 @@ export default function PracticeManagement() {
           </View>
         )}
 
-        {/* ── Levels Tab ────────────────────────────────────────────────────── */}
-        {activeTab === "levels" && (
-          <View>
-            <View className="flex-row justify-between items-center mb-4">
-              <Text className="text-lg font-bold text-gray-800 dark:text-gray-100 dark:text-gray-100">
-                Level Settings ({levelSettings.length})
-              </Text>
-              <TouchableOpacity
-                onPress={handleAddLevelSettings}
-                className="bg-orange-500 rounded-lg px-4 py-2"
-              >
-                <Text className="text-white font-semibold">+ Add Level</Text>
-              </TouchableOpacity>
-            </View>
-
-            {levelSettings.length === 0 ? (
-              <View className="bg-white dark:bg-dark-surface rounded-xl p-8 items-center">
-                <Text className="text-gray-500 dark:text-gray-400 dark:text-gray-400">No level settings yet</Text>
-              </View>
-            ) : (
-              levelSettings.map((level) => (
-                <View key={level.level} className="bg-white dark:bg-dark-surface rounded-xl p-4 mb-3 border border-gray-200 dark:border-dark-border">
-                  <View className="flex-row items-center mb-2">
-                    <View className="flex-1">
-                      <Text className="text-lg font-bold text-gray-800 dark:text-gray-100 dark:text-gray-100">Level {level.level}</Text>
-                      <Text className="text-sm text-gray-500 dark:text-gray-400 dark:text-gray-400">
-                        Questions per level: {level.questionsPerLevel}
-                      </Text>
-                    </View>
-                    <Text className={`text-xs font-semibold ${level.enabled ? "text-green-600" : "text-red-600"}`}>
-                      {level.enabled ? "Enabled" : "Disabled"}
-                    </Text>
-                  </View>
-
-                  <View className="flex-row gap-2 mt-3">
-                    <TouchableOpacity
-                      onPress={() => handleEditLevelSettings(level)}
-                      className="flex-1 bg-blue-500 rounded-lg py-2"
-                    >
-                      <Text className="text-white text-center font-semibold">Edit</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      onPress={() => handleDeleteLevelSettings(level.level)}
-                      className="flex-1 bg-red-500 rounded-lg py-2"
-                    >
-                      <Text className="text-white text-center font-semibold">Delete</Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              ))
-            )}
-          </View>
-        )}
-
       </ScrollView>
 
       {/* ══ Topic Modal ═══════════════════════════════════════════════════════ */}
@@ -962,17 +988,18 @@ export default function PracticeManagement() {
               />
 
               <Text className="text-sm font-semibold text-gray-600 dark:text-gray-300 mb-1">Lock Type</Text>
-              <View className="bg-gray-100 dark:bg-gray-700 rounded-lg mb-3">
+              <View className={`${PICKER_BOX_CLASS} mb-3`}>
                 <Picker
+                  mode="dropdown"
                   selectedValue={topicLockType}
                   onValueChange={(value) =>
                     setTopicLockType(value as "free" | "ad" | "subscription")
                   }
                   style={{ height: 50, color: isDark ? "#F9FAFB" : "#000000" }}
                 >
-                  <Picker.Item label="✅ Free" value="free" style={{ color: isDark ? "#F9FAFB" : "#000000" }} />
-                  <Picker.Item label="📺 Watch Ad" value="ad" style={{ color: isDark ? "#F9FAFB" : "#000000" }} />
-                  <Picker.Item label="👑 Subscription" value="subscription" style={{ color: isDark ? "#F9FAFB" : "#000000" }} />
+                  <Picker.Item label="✅ Free" value="free" style={pickerItemStyle} />
+                  <Picker.Item label="📺 Watch Ad" value="ad" style={pickerItemStyle} />
+                  <Picker.Item label="👑 Subscription" value="subscription" style={pickerItemStyle} />
                 </Picker>
               </View>
 
@@ -1046,17 +1073,18 @@ export default function PracticeManagement() {
             />
 
             <Text className="text-sm font-semibold text-gray-600 dark:text-gray-300 mb-1">Lock Type</Text>
-            <View className="bg-gray-100 dark:bg-gray-700 rounded-lg mb-3">
+            <View className={`${PICKER_BOX_CLASS} mb-3`}>
               <Picker
+                mode="dropdown"
                 selectedValue={timerLockType}
                 onValueChange={(value) =>
                   setTimerLockType(value as "free" | "ad" | "premium")
                 }
                 style={{ height: 50, color: isDark ? "#F9FAFB" : "#000000" }}
               >
-                <Picker.Item label="✅ Free" value="free" style={{ color: isDark ? "#F9FAFB" : "#000000" }} />
-                <Picker.Item label="📺 Watch Ad" value="ad" style={{ color: isDark ? "#F9FAFB" : "#000000" }} />
-                <Picker.Item label="👑 Premium" value="premium" style={{ color: isDark ? "#F9FAFB" : "#000000" }} />
+                <Picker.Item label="✅ Free" value="free" style={pickerItemStyle} />
+                <Picker.Item label="📺 Watch Ad" value="ad" style={pickerItemStyle} />
+                <Picker.Item label="👑 Premium" value="premium" style={pickerItemStyle} />
               </Picker>
             </View>
 
@@ -1096,66 +1124,6 @@ export default function PracticeManagement() {
         </View>
       </Modal>
 
-      {/* ══ Level Settings Modal ══════════════════════════════════════════════ */}
-      <Modal
-        visible={showLevelSettingsModal}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setShowLevelSettingsModal(false)}
-      >
-        <View className="flex-1 bg-black/50 justify-center items-center px-6">
-          <View className="bg-white dark:bg-dark-surface rounded-2xl p-6 w-full">
-            <Text className="text-2xl font-bold text-gray-800 dark:text-gray-100 mb-4">
-              {editingLevel ? "Edit Level" : "Add Level"}
-            </Text>
-
-            <Text className="text-sm font-semibold text-gray-600 dark:text-gray-300 mb-1">Level Number</Text>
-            <TextInput
-              value={levelNumber}
-              onChangeText={setLevelNumber}
-              placeholder="e.g., 1"
-              placeholderTextColor="#6B7280"
-              keyboardType="numeric"
-              className="bg-gray-100 dark:bg-gray-700 rounded-lg px-4 py-3 mb-3" style={{ color: isDark ? "#F9FAFB" : "#000000" }}
-            />
-
-            <Text className="text-sm font-semibold text-gray-600 dark:text-gray-300 mb-1">Questions Per Level</Text>
-            <TextInput
-              value={levelQuestionsCount}
-              onChangeText={setLevelQuestionsCount}
-              placeholder="e.g., 10"
-              placeholderTextColor="#6B7280"
-              keyboardType="numeric"
-              className="bg-gray-100 dark:bg-gray-700 rounded-lg px-4 py-3 mb-3" style={{ color: isDark ? "#F9FAFB" : "#000000" }}
-            />
-
-            <View className="flex-row items-center justify-between mb-5">
-              <Text className="text-sm font-semibold text-gray-700 dark:text-gray-200">Enabled</Text>
-              <Switch
-                value={levelEnabled}
-                onValueChange={setLevelEnabled}
-                trackColor={{ false: "#D1D5DB", true: "#F97316" }}
-              />
-            </View>
-
-            <View className="flex-row gap-3">
-              <TouchableOpacity
-                onPress={() => setShowLevelSettingsModal(false)}
-                className="flex-1 bg-gray-200 rounded-lg py-3"
-              >
-                <Text className="text-gray-700 font-semibold text-center">Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={handleSaveLevelSettings}
-                className="flex-1 bg-orange-500 rounded-lg py-3"
-              >
-                <Text className="text-white font-semibold text-center">Save</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
-
       {/* ══ Question Modal ════════════════════════════════════════════════════ */}
       <Modal
         visible={showQuestionModal}
@@ -1183,14 +1151,23 @@ export default function PracticeManagement() {
               className="bg-gray-100 dark:bg-gray-700 rounded-lg px-4 py-3 mb-3" style={{ color: isDark ? "#F9FAFB" : "#000000" }}
             />
 
-            <Text className="text-sm font-semibold text-gray-600 dark:text-gray-300 mb-1">Level</Text>
-            <TextInput
-              value={questionLevel}
-              onChangeText={setQuestionLevel}
-              placeholder="e.g., 1"
-              keyboardType="numeric"
-              className="bg-gray-100 dark:bg-gray-700 rounded-lg px-4 py-3 mb-3" style={{ color: isDark ? "#F9FAFB" : "#000000" }}
-            />
+            <Text className="text-sm font-semibold text-gray-600 dark:text-gray-300 mb-1">Difficulty</Text>
+            <View className="flex-row mb-4" style={{ gap: 8 }}>
+              {DIFFICULTIES.map((d) => {
+                const active = questionDifficulty === d.key;
+                return (
+                  <TouchableOpacity
+                    key={d.key}
+                    onPress={() => setQuestionDifficulty(d.key)}
+                    className={`flex-1 rounded-lg py-3 border ${active ? "bg-orange-500 border-orange-500" : "bg-gray-100 dark:bg-gray-700 border-gray-200 dark:border-dark-border"}`}
+                  >
+                    <Text className={`text-center font-semibold ${active ? "text-white" : "text-gray-700 dark:text-gray-200"}`}>
+                      {d.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
 
             <View className="flex-row gap-3">
               <TouchableOpacity
@@ -1204,6 +1181,109 @@ export default function PracticeManagement() {
                 className="flex-1 bg-orange-500 rounded-lg py-3"
               >
                 <Text className="text-white font-semibold text-center">Add</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* ══ View Questions Modal ══════════════════════════════════════════════ */}
+      <Modal
+        visible={viewingDifficulty !== null}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setViewingDifficulty(null)}
+      >
+        <View className="flex-1 bg-black/50 justify-center p-5">
+          {viewingDifficulty && (
+            <View className="bg-white dark:bg-dark-surface rounded-xl p-5 max-h-[80%]">
+              <View className="flex-row justify-between items-center mb-4">
+                <Text className="flex-1 text-lg font-bold text-gray-900 dark:text-gray-50">
+                  {topicLabel} • {getDifficultyLabel(viewingDifficulty)} ({questionsOf(viewingDifficulty).length})
+                </Text>
+                <TouchableOpacity onPress={() => setViewingDifficulty(null)} hitSlop={12}>
+                  <Ionicons name="close" size={24} color={isDark ? "#9CA3AF" : "#6B7280"} />
+                </TouchableOpacity>
+              </View>
+
+              <FlatList
+                data={questionsOf(viewingDifficulty)}
+                keyExtractor={(q, i) => q.id ?? i.toString()}
+                initialNumToRender={20}
+                windowSize={5}
+                ListEmptyComponent={
+                  <Text className="text-gray-500 dark:text-gray-400 text-center py-6">No questions left.</Text>
+                }
+                renderItem={({ item, index }) => (
+                  <View className="flex-row items-center py-3 border-b border-gray-100 dark:border-dark-border">
+                    <View className="flex-1">
+                      <Text className="font-medium text-gray-900 dark:text-gray-50">{index + 1}. {item.question}</Text>
+                      <Text className="text-sm text-green-600 dark:text-green-400">Answer: {item.answer}</Text>
+                    </View>
+                    <TouchableOpacity onPress={() => handleDeleteQuestion(item)} hitSlop={8} className="p-2 ml-2">
+                      <Ionicons name="trash-outline" size={20} color="#EF4444" />
+                    </TouchableOpacity>
+                  </View>
+                )}
+              />
+            </View>
+          )}
+        </View>
+      </Modal>
+
+      {/* ══ Edit Max Modal ════════════════════════════════════════════════════ */}
+      <Modal
+        visible={editingMaxFor !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setEditingMaxFor(null)}
+      >
+        <View className="flex-1 bg-black/50 justify-center items-center p-5">
+          <View className="bg-white dark:bg-dark-surface rounded-xl p-5 w-full">
+            <Text className="text-lg font-bold mb-2 text-center text-gray-900 dark:text-gray-50">
+              {editingMaxFor ? `${topicLabel} • ${getDifficultyLabel(editingMaxFor)}` : ""}
+            </Text>
+            <Text className="text-sm text-gray-600 dark:text-gray-300 mb-3">
+              How many questions to show in one round. A new round starts until the time ends.
+            </Text>
+
+            <View className="flex-row mb-3" style={{ gap: 8 }}>
+              {MAX_QUESTIONS_OPTIONS.map((option) => {
+                const active = maxInput === option.toString();
+                return (
+                  <TouchableOpacity
+                    key={option}
+                    onPress={() => setMaxInput(option.toString())}
+                    className={`flex-1 rounded-lg py-3 border ${active ? "bg-orange-500 border-orange-500" : "bg-gray-100 dark:bg-gray-700 border-gray-200 dark:border-dark-border"}`}
+                  >
+                    <Text className={`text-center font-semibold ${active ? "text-white" : "text-gray-700 dark:text-gray-200"}`}>
+                      {option}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <TextInput
+              value={maxInput}
+              onChangeText={setMaxInput}
+              keyboardType="numeric"
+              placeholder={`Or type a number up to ${MAX_QUESTIONS_LIMIT}`}
+              placeholderTextColor="#6B7280"
+              className="bg-gray-100 dark:bg-gray-700 rounded-lg px-4 py-3 mb-4"
+              style={{ color: isDark ? "#F9FAFB" : "#000000" }}
+            />
+
+            <View className="flex-row gap-3">
+              <TouchableOpacity onPress={() => setEditingMaxFor(null)} className="flex-1 bg-gray-200 rounded-lg py-3">
+                <Text className="text-gray-700 font-semibold text-center">Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={handleSaveMax}
+                disabled={savingMax}
+                className={`flex-1 rounded-lg py-3 ${savingMax ? "bg-gray-400" : "bg-orange-500"}`}
+              >
+                <Text className="text-white font-semibold text-center">{savingMax ? "Saving..." : "Save"}</Text>
               </TouchableOpacity>
             </View>
           </View>

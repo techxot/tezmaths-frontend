@@ -25,8 +25,7 @@ import {
 import { ThemeProvider } from "../contexts/ThemeContext";
 import { GuestModeProvider } from "../utils/GuestModeContext";
 
-// Screens that are not visible are "frozen": they skip re-rendering (e.g. on a
-// light/dark theme switch) until the user comes back to them.
+// Hidden screens skip re-rendering until the user comes back to them.
 enableFreeze(true);
 
 // Disable debug logs in production to optimize performance, while keeping warnings and errors.

@@ -19,6 +19,8 @@ import { useTheme } from "../../contexts/ThemeContext";
 import { auth } from "../../firebase/firebaseConfig";
 import { useAds } from "../../utils/adContext";
 import { adService } from "../../utils/adService";
+import type { MaxQuestions } from "../../utils/practiceDifficulty";
+import { TOPICS_CACHE_KEY, TOPICS_CACHE_TIME_KEY } from "../../utils/practiceTopicCache";
 import { checkPremiumStatus } from "../../utils/subscriptionUtils";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -32,12 +34,11 @@ interface PracticeTopic {
   enabled: boolean;
   lockType: "free" | "ad" | "subscription";
   lockIcon?: string;
+  maxQuestions?: MaxQuestions;
 }
 
 // ─── Cache config ─────────────────────────────────────────────────────────────
 
-const TOPICS_CACHE_KEY = "practiceTopicsCache";
-const TOPICS_CACHE_TIME_KEY = "practiceTopicsCacheTime";
 const TOPICS_CACHE_DURATION = 24 * 60 * 60 * 1000;
 
 // ─── Topic descriptions ───────────────────────────────────────────────────────
@@ -122,6 +123,7 @@ export default function PracticeModeSelection() {
             enabled: topicData.enabled !== false,
             lockType: topicData.lockType ?? "free",
             lockIcon: topicData.lockIcon,
+            maxQuestions: topicData.maxQuestions,
           }))
           .filter((t) => t.enabled)
           .sort((a, b) => a.order - b.order);

@@ -46,6 +46,16 @@ const shareConfig = {
     "#TezMaths #MathQuiz #BrainTraining #Education #MathSkills #LearningApp #FreeApp",
 };
 
+const WHATSAPP_CHANNEL_ID = "0029VbB2IgH4inoh6HrLao13";
+
+const SOCIAL_LINKS = {
+  instagram: "https://www.instagram.com/tez_maths",
+  telegram: "https://t.me/tezmathscalculation",
+  facebook: "https://www.facebook.com/profile.php?id=61575655602905",
+  whatsappApp: `whatsapp://channel/${WHATSAPP_CHANNEL_ID}`,
+  whatsappWeb: `https://www.whatsapp.com/channel/${WHATSAPP_CHANNEL_ID}`,
+};
+
 const avatarOptions = [
   { id: 0, source: require("../../assets/avatars/avatar1.jpg") },
   { id: 1, source: require("../../assets/avatars/avatar2.jpg") },
@@ -62,6 +72,13 @@ const formatNumber = (num: number): string => {
   if (num >= 1000) return (num / 1000).toFixed(1).replace(/\.0$/, "") + "K";
   return num.toString();
 };
+
+const openLink = (url: string) =>
+  Linking.openURL(url).catch((error) => console.warn("Could not open link:", error));
+
+// Opens the channel in the WhatsApp app, or on the website when WhatsApp is not installed.
+const openWhatsAppChannel = () =>
+  Linking.openURL(SOCIAL_LINKS.whatsappApp).catch(() => openLink(SOCIAL_LINKS.whatsappWeb));
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
@@ -783,25 +800,25 @@ ${shareConfig.hashtags}`;
             </Text>
             <View className="flex-row justify-around">
               <TouchableOpacity
-                onPress={() => Linking.openURL("https://www.instagram.com/tez_maths")}
+                onPress={() => openLink(SOCIAL_LINKS.instagram)}
                 activeOpacity={0.7}
               >
                 <Image source={require("../../assets/social/instagram.png")} style={{ width: 48, height: 48 }} />
               </TouchableOpacity>
               <TouchableOpacity
-                onPress={() => Linking.openURL("https://t.me/tezmathscalculation")}
+                onPress={() => openLink(SOCIAL_LINKS.telegram)}
                 activeOpacity={0.7}
               >
                 <Image source={require("../../assets/social/telegram.png")} style={{ width: 48, height: 48 }} />
               </TouchableOpacity>
               <TouchableOpacity
-                onPress={() => Linking.openURL("https://whatsapp.com/channel/0029VbB2IgH4inoh6HrLao13")}
+                onPress={openWhatsAppChannel}
                 activeOpacity={0.7}
               >
                 <Image source={require("../../assets/social/whatsapp.png")} style={{ width: 48, height: 48 }} />
               </TouchableOpacity>
               <TouchableOpacity
-                onPress={() => Linking.openURL("https://www.facebook.com/profile.php?id=61575655602905")}
+                onPress={() => openLink(SOCIAL_LINKS.facebook)}
                 activeOpacity={0.7}
               >
                 <Image source={require("../../assets/social/facebook.png")} style={{ width: 48, height: 48 }} />

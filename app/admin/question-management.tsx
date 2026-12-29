@@ -70,8 +70,7 @@ export default function QuestionManagement() {
   const [autoGenLevel, setAutoGenLevel] = useState("");
   const [autoGenCount, setAutoGenCount] = useState("");
 
-  // Existing tab: render quizzes in pages — drawing all ~190 cards at once made
-  // opening the tab and switching light/dark mode take several seconds.
+  // Quizzes are drawn in pages, because drawing them all at once is slow.
   const EXISTING_PAGE_SIZE = 15;
   const [visibleQuizCount, setVisibleQuizCount] = useState(EXISTING_PAGE_SIZE);
 
@@ -127,9 +126,7 @@ export default function QuestionManagement() {
       const quizLevelsSnap = await get(ref(database, "quizLevels"));
       let levels: number[] = [];
       if (quizLevelsSnap.exists()) {
-        // quizLevels is stored as { "1": true, "2": true, ... }. Firebase returns
-        // sequential numeric keys as an ARRAY ([empty, true, true, ...]), so the
-        // level numbers are the KEYS/indices, never the values.
+        // Firebase may return numeric keys as an array, so read level numbers from the keys.
         const levelsData = quizLevelsSnap.val();
         if (levelsData && typeof levelsData === "object") {
           levels = Object.keys(levelsData)
@@ -187,10 +184,7 @@ export default function QuestionManagement() {
     }
   };
 
-  // After any admin change to a level: make sure the level is listed in
-  // /quizLevels (so users can see it) and clear the server caches so users
-  // get the new questions immediately instead of a 7-day-old copy.
-  // registerLevel = true only right after a quiz was ADDED (no extra read needed).
+  // Clears the level's caches, and lists the level for users when a quiz was just added.
   const syncLevelAfterChange = async (levelNum: number, registerLevel = false) => {
     if (!levelNum || isNaN(levelNum)) return;
     if (registerLevel) {
@@ -297,9 +291,7 @@ export default function QuestionManagement() {
   const randInt = (min: number, max: number) =>
     Math.floor(Math.random() * (Math.max(max, min) - min + 1)) + min;
 
-  // Generates one question. Operations are picked from a rotating, shuffled
-  // list (so a set is evenly spread across + - × ÷), and operand sizes vary
-  // between small / medium / large instead of always "big + big".
+  // Generates one question, mixing small, medium and large numbers for variety.
   const generateMathQuestion = (level: number, forcedOp?: string): Question => {
     const operations = ["+", "-", "*", "/"];
     const operation = forcedOp || operations[randInt(0, operations.length - 1)];

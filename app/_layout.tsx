@@ -278,8 +278,9 @@ export default function RootLayout() {
   }
 
   if (updateRequired) {
+    // The key stops React reusing the loading view, whose leftover flex values collapse this screen.
     return (
-      <View style={styles.container}>
+      <View key="update-required" style={styles.container}>
         <View style={styles.card}>
           <Text style={styles.emoji}>🚀</Text>
           <Text style={styles.title}>Update Required</Text>

@@ -16,6 +16,7 @@ import Share from "react-native-share";
 import ViewShot from "react-native-view-shot";
 import SoundManager from "../../components/soundManager";
 import { updateUserScore } from "../../utils/firebaseService";
+import UserListenerService from "../../utils/UserListenerService";
 import { auth } from "../../firebase/firebaseConfig";
 import { useTheme } from "../../contexts/ThemeContext";
 import { useGuestMode } from "../../utils/GuestModeContext";
@@ -58,6 +59,13 @@ export default function ResultsScreen() {
       Array.isArray(params.quizScore)
         ? params.quizScore[0]
         : params.quizScore || "0"
+    ) || 0;
+  // Points not yet added to totalPoints (quizScore also includes completed levels)
+  const unsavedPoints =
+    Number.parseInt(
+      Array.isArray(params.unsavedPoints)
+        ? params.unsavedPoints[0]
+        : params.unsavedPoints || "0"
     ) || 0;
   const correctAnswers =
     Number.parseInt(
@@ -109,15 +117,17 @@ export default function ResultsScreen() {
           return;
         }
         const userId = auth.currentUser?.uid;
-        if (userId && quizScore > 0) {
-          await updateUserScore(userId, quizScore);
+        if (userId && unsavedPoints > 0) {
+          const saved = await updateUserScore(userId, unsavedPoints);
+          // Read the saved total back so Profile and Home show it without an app restart
+          if (saved?.success) await UserListenerService.getInstance().refresh();
         }
       } catch (error) {
         console.error("Error updating score:", error);
       }
     };
     updateScore();
-  }, [quizScore, isGuest]);
+  }, [unsavedPoints, isGuest]);
 
   useEffect(() => {
     const loadUserData = async () => {

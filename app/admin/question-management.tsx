@@ -12,6 +12,18 @@ import {
   update,
 } from "firebase/database";
 import { API_URL } from "../../utils/apiConfig";
+import {
+  formatLevels,
+  parseLevelRange,
+  QuestionBank,
+  questionBankApi,
+} from "../../utils/questionBankApi";
+import {
+  checkSheetSize,
+  MAX_SHEET_MB,
+  MAX_SHEET_QUESTIONS,
+  parseQuestionSheet,
+} from "../../utils/questionSheet";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -25,7 +37,6 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import * as XLSX from "xlsx";
 import { auth, database } from "../../firebase/firebaseConfig";
 import { useTheme } from "../../contexts/ThemeContext";
 
@@ -46,6 +57,10 @@ interface QuizConfig {
 export default function QuestionManagement() {
   const { isDark } = useTheme();
   const [level, setLevel] = useState("");
+  const [toLevel, setToLevel] = useState("");
+  const [sharedBanks, setSharedBanks] = useState<QuestionBank[]>([]);
+  const [sharedBanksError, setSharedBanksError] = useState("");
+  const [editingBankId, setEditingBankId] = useState("");
   const [questions, setQuestions] = useState<Question[]>([]);
   const [loading, setLoading] = useState(false);
   const [existingQuizzes, setExistingQuizzes] = useState<any[]>([]);
@@ -74,11 +89,21 @@ export default function QuestionManagement() {
   const EXISTING_PAGE_SIZE = 15;
   const [visibleQuizCount, setVisibleQuizCount] = useState(EXISTING_PAGE_SIZE);
 
-  const instructionsText = `Upload an Excel file with these columns:
+  // Create tab: draw one page of question cards at a time. Drawing a whole
+  // imported sheet (4 inputs per question) froze the app.
+  const QUESTIONS_PER_PAGE = 10;
+  const [questionPage, setQuestionPage] = useState(0);
+  const lastQuestionPage = Math.max(0, Math.ceil(questions.length / QUESTIONS_PER_PAGE) - 1);
+  const currentQuestionPage = Math.min(questionPage, lastQuestionPage);
+  const firstQuestionIndex = currentQuestionPage * QUESTIONS_PER_PAGE;
+
+  const instructionsText = `The Excel file needs these columns:
 • Question Text
 • Correct Answer
 • Explanation (optional)
-• Time Limit (optional)`;
+• Time Limit (optional)
+
+Limit: ${MAX_SHEET_MB} MB and ${MAX_SHEET_QUESTIONS} questions per file.`;
 
   // Authentication state listener
   useEffect(() => {
@@ -98,6 +123,7 @@ export default function QuestionManagement() {
   useEffect(() => {
     if (isAdmin) {
       fetchExistingQuizzes();
+      fetchSharedBanks();
     }
   }, [isAdmin]);
 
@@ -184,6 +210,42 @@ export default function QuestionManagement() {
     }
   };
 
+  const fetchSharedBanks = async () => {
+    try {
+      setSharedBanks(await questionBankApi.list());
+      setSharedBanksError("");
+    } catch (error: any) {
+      setSharedBanksError(`Could not load question sheets: ${error.message}`);
+    }
+  };
+
+  const confirmAction = (title: string, message: string, confirmText: string) =>
+    new Promise<boolean>((resolve) => {
+      Alert.alert(
+        title,
+        message,
+        [
+          { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
+          { text: confirmText, onPress: () => resolve(true) },
+        ],
+        { cancelable: true, onDismiss: () => resolve(false) }
+      );
+    });
+
+  // A level on a shared sheet ignores its own quizzes, so giving it one means
+  // disconnecting it first. Checks the server, since the list on screen may be old.
+  const checkSharedLevel = async (levelNum: number, message: string) => {
+    const bank = (await questionBankApi.list()).find((b) => b.levels.includes(levelNum));
+    if (!bank) return { proceed: true, linked: false };
+    const proceed = await confirmAction(
+      "Level Uses a Question Sheet",
+      `Level ${levelNum} uses the sheet shared by Levels ${formatLevels(bank.levels)}. ` +
+      `Continuing disconnects only Level ${levelNum} from it. ${message}`,
+      "Continue"
+    );
+    return { proceed, linked: true };
+  };
+
   // Clears the level's caches, and lists the level for users when a quiz was just added.
   const syncLevelAfterChange = async (levelNum: number, registerLevel = false) => {
     if (!levelNum || isNaN(levelNum)) return;
@@ -205,7 +267,7 @@ export default function QuestionManagement() {
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    fetchExistingQuizzes().finally(() => setRefreshing(false));
+    Promise.all([fetchExistingQuizzes(), fetchSharedBanks()]).finally(() => setRefreshing(false));
   }, []);
 
   const handleAutoGenerate = async () => {
@@ -219,6 +281,12 @@ export default function QuestionManagement() {
 
     setLoading(true);
     try {
+      const shared = await checkSharedLevel(
+        levelNum,
+        "It will use only the newly generated questions."
+      );
+      if (!shared.proceed) return;
+
       // Read only quizzes for this level (level-keyed structure: /quizzes/{level}/{quizId})
       const levelSnap = await get(ref(database, `quizzes/${levelNum}`));
 
@@ -264,6 +332,7 @@ export default function QuestionManagement() {
 
       // Register level + invalidate server caches for this level
       await syncLevelAfterChange(levelNum, true);
+      if (shared.linked) await questionBankApi.unlinkLevel(levelNum);
 
       Alert.alert(
         "Success",
@@ -273,6 +342,7 @@ export default function QuestionManagement() {
       setAutoGenLevel("");
       setAutoGenCount("");
       fetchExistingQuizzes();
+      fetchSharedBanks();
     } catch (error: any) {
       // console.error("Error generating questions:", error);
       Alert.alert("Error", `Failed to generate questions: ${error.message}`);
@@ -433,6 +503,11 @@ export default function QuestionManagement() {
 
       if (!res.canceled && res.assets && res.assets.length > 0) {
         const file = res.assets[0];
+        const sizeError = checkSheetSize(file.size);
+        if (sizeError) {
+          Alert.alert("File Too Large", sizeError);
+          return;
+        }
         await parseExcelFile(file.uri);
       }
     } catch (err) {
@@ -451,111 +526,13 @@ export default function QuestionManagement() {
         throw new Error("File content is empty");
       }
 
-      const workbook = XLSX.read(fileContent, {
-        type: "base64",
-        cellDates: true,
-        cellNF: false,
-        cellText: false,
-      });
+      const newQuestions: Question[] = parseQuestionSheet(fileContent).map((q) => ({
+        ...q,
+        points: 0,
+        answerType: "manual",
+      }));
 
-      if (workbook.SheetNames.length === 0) {
-        throw new Error("No sheets found in the Excel file");
-      }
-
-      const sheetName = workbook.SheetNames[0];
-      const worksheet = workbook.Sheets[sheetName];
-
-      const jsonData = XLSX.utils.sheet_to_json(worksheet, {
-        header: 1,
-        defval: "",
-      });
-
-      if (jsonData.length < 2) {
-        throw new Error(
-          "Excel file must contain at least a header row and one data row"
-        );
-      }
-
-      const headers = jsonData[0] as string[];
-      const expectedHeaders = [
-        "question text",
-        "correct answer",
-        "explanation",
-        "time limit",
-      ];
-
-      const headerMap: { [key: string]: number } = {};
-      expectedHeaders.forEach((expectedHeader) => {
-        const matchingIndex = headers.findIndex(
-          (header) =>
-            header.toLowerCase().trim() === expectedHeader.toLowerCase()
-        );
-        if (matchingIndex !== -1) {
-          headerMap[expectedHeader] = matchingIndex;
-        }
-      });
-
-      const requiredHeaders = ["question text", "correct answer"];
-      const missingHeaders = requiredHeaders.filter(
-        (header) => !(header in headerMap)
-      );
-
-      if (missingHeaders.length > 0) {
-        throw new Error(
-          `Missing required columns: ${missingHeaders.join(", ")}\n\n` +
-          `Expected columns: ${expectedHeaders.join(", ")}\n` +
-          `Found columns: ${headers.join(", ")}`
-        );
-      }
-
-      const dataRows = jsonData.slice(1) as any[][];
-      const newQuestions: Question[] = [];
-
-      dataRows.forEach((row, index) => {
-        try {
-          if (
-            !row ||
-            row.every((cell) => !cell || cell.toString().trim() === "")
-          ) {
-            return;
-          }
-
-          const questionText =
-            row[headerMap["question text"]]?.toString().trim() || "";
-          const correctAnswer =
-            row[headerMap["correct answer"]]?.toString().trim() || "";
-
-          if (!questionText || !correctAnswer) {
-            return;
-          }
-
-          const explanation =
-            row[headerMap["explanation"]]?.toString().trim() || "";
-          const timeLimit = parseInt(
-            row[headerMap["time limit"]]?.toString() || "30"
-          );
-
-          const question: Question = {
-            questionText,
-            points: 0,
-            correctAnswer,
-            answerType: "manual",
-            explanation,
-            timeLimit: isNaN(timeLimit) ? 30 : Math.max(1, timeLimit),
-          };
-
-          newQuestions.push(question);
-        } catch (rowError) {
-          // console.error(`Error processing row ${index + 2}:`, rowError);
-        }
-      });
-
-      if (newQuestions.length === 0) {
-        throw new Error(
-          "No valid questions found in the Excel file. Please check your data format."
-        );
-      }
-
+      setQuestionPage(0);
       setQuestions((prev) => [...prev, ...newQuestions]);
 
       Alert.alert(
@@ -586,6 +563,7 @@ export default function QuestionManagement() {
       timeLimit: 30,
     };
     setQuestions((prevQuestions) => [...prevQuestions, newQuestion]);
+    setQuestionPage(Math.floor(questions.length / QUESTIONS_PER_PAGE));
   };
 
   const updateQuestion = (index: number, field: keyof Question, value: any) => {
@@ -685,17 +663,41 @@ export default function QuestionManagement() {
     );
   };
 
+  const handleClearQuestions = async () => {
+    const proceed = await confirmAction(
+      "Clear Questions",
+      "Remove all questions from this form? Saved quizzes are not affected.",
+      "Clear"
+    );
+    if (proceed) setQuestions([]);
+  };
+
   const handleAddQuiz = async () => {
     if (!currentUser || !isAdmin) {
       Alert.alert("Error", "Admin authentication required");
       return;
     }
 
-    if (!areQuizFieldsValid() || !areQuestionsValid()) return;
+    const range = parseLevelRange(level, toLevel);
+    if ("error" in range) {
+      Alert.alert("Validation Error", range.error);
+      return;
+    }
+    if (!areQuestionsValid()) return;
+    if (range.to > range.from) {
+      await handleAddSharedSheet(range.from, range.to);
+      return;
+    }
 
     setLoading(true);
     try {
-      const levelNum = Number(level);
+      const levelNum = range.from;
+      const shared = await checkSharedLevel(
+        levelNum,
+        "It will use this quiz plus any quizzes it had before."
+      );
+      if (!shared.proceed) return;
+
       const pointsPerQuestion = levelNum;
       const totalPoints = questions.length * pointsPerQuestion;
 
@@ -722,6 +724,7 @@ export default function QuestionManagement() {
 
       // Register level + invalidate server caches so users see it right away
       await syncLevelAfterChange(levelNum, true);
+      if (shared.linked) await questionBankApi.unlinkLevel(levelNum);
 
       Alert.alert(
         "Success",
@@ -729,6 +732,7 @@ export default function QuestionManagement() {
       );
       resetForm();
       fetchExistingQuizzes();
+      fetchSharedBanks();
     } catch (error: any) {
       // console.error("Error saving quiz:", error);
       Alert.alert("Error", `Failed to save quiz: ${error.message}`);
@@ -737,17 +741,68 @@ export default function QuestionManagement() {
     }
   };
 
-  const areQuizFieldsValid = () => {
-    if (!level) {
-      Alert.alert("Validation Error", "Level is required");
-      return false;
+  // Saves the sheet once and links every level in the range to it.
+  const handleAddSharedSheet = async (from: number, to: number) => {
+    const proceed = await confirmAction(
+      "Save Question Sheet",
+      `Levels ${from}–${to} will all use these ${questions.length} questions ` +
+      "instead of their current ones.",
+      "Save"
+    );
+    if (!proceed) return;
+
+    setLoading(true);
+    try {
+      const bank = await questionBankApi.create({
+        fromLevel: from,
+        toLevel: to,
+        maxDisplayQuestions: parseInt(maxDisplayQuestions) || 20,
+        questions: questions.map((q) => ({
+          questionText: q.questionText,
+          correctAnswer: q.correctAnswer,
+          explanation: q.explanation || "",
+          timeLimit: q.timeLimit || 30,
+        })),
+      });
+      Alert.alert(
+        "Success",
+        `Sheet saved for Levels ${formatLevels(bank.levels)}.\nQuestions: ${bank.questionCount}`
+      );
+      resetForm();
+      fetchSharedBanks();
+    } catch (error: any) {
+      Alert.alert("Error", `Failed to save sheet: ${error.message}`);
+    } finally {
+      setLoading(false);
     }
-    const levelNum = Number(level);
-    if (isNaN(levelNum)) {
-      Alert.alert("Validation Error", "Level must be a number");
-      return false;
+  };
+
+  const handleViewSharedSheet = async (bankId: string) => {
+    try {
+      const bankQuestions = await questionBankApi.getQuestions(bankId);
+      handleViewQuestions(
+        bankQuestions.map((q) => ({ ...q, points: 0, answerType: "manual" as const }))
+      );
+    } catch (error: any) {
+      Alert.alert("Error", `Failed to load questions: ${error.message}`);
     }
-    return true;
+  };
+
+  const handleDeleteSharedSheet = async (bank: QuestionBank) => {
+    const proceed = await confirmAction(
+      "Delete Question Sheet",
+      `Levels ${formatLevels(bank.levels)} will go back to their own quizzes. ` +
+      "Any of them without its own quiz will have no questions. This cannot be undone.",
+      "Delete"
+    );
+    if (!proceed) return;
+    try {
+      await questionBankApi.remove(bank.id);
+      Alert.alert("Success", "Question sheet deleted");
+    } catch (error: any) {
+      Alert.alert("Error", `Failed to delete question sheet: ${error.message}`);
+    }
+    fetchSharedBanks();
   };
 
   const validateQuestionFields = (question: Question) => {
@@ -767,6 +822,7 @@ export default function QuestionManagement() {
     }
     for (let i = 0; i < questions.length; i++) {
       if (!validateQuestionFields(questions[i])) {
+        setQuestionPage(Math.floor(i / QUESTIONS_PER_PAGE));
         Alert.alert(
           "Validation Error",
           `Please check Question ${i + 1}:\n` +
@@ -781,6 +837,7 @@ export default function QuestionManagement() {
 
   const resetForm = () => {
     setLevel("");
+    setToLevel("");
     setQuestions([]);
   };
 
@@ -798,15 +855,20 @@ export default function QuestionManagement() {
 
     setLoading(true);
     try {
-      const quizRef = ref(database, `quizzes/${currentQuizId}`);
-      await update(quizRef, {
-        maxDisplayQuestions: displayNum,
-        updatedAt: serverTimestamp(),
-      });
-      await syncLevelAfterChange(Number(currentQuizId.split("/")[0]));
+      if (editingBankId) {
+        await questionBankApi.updateMaxDisplay(editingBankId, displayNum);
+        fetchSharedBanks();
+      } else {
+        const quizRef = ref(database, `quizzes/${currentQuizId}`);
+        await update(quizRef, {
+          maxDisplayQuestions: displayNum,
+          updatedAt: serverTimestamp(),
+        });
+        await syncLevelAfterChange(Number(currentQuizId.split("/")[0]));
+        fetchExistingQuizzes();
+      }
 
       Alert.alert("Success", `Max display questions updated to ${displayNum}`);
-      fetchExistingQuizzes();
       setEditMaxDisplayModal(false);
     } catch (error) {
       // console.error("Error updating max display:", error);
@@ -817,10 +879,42 @@ export default function QuestionManagement() {
   };
 
   const openEditMaxDisplay = (quizId: string, currentValue: number) => {
+    setEditingBankId("");
     setCurrentQuizId(quizId);
     setNewMaxDisplay(currentValue.toString());
     setEditMaxDisplayModal(true);
   };
+
+  const openEditBankMaxDisplay = (bank: QuestionBank) => {
+    setEditingBankId(bank.id);
+    setNewMaxDisplay(bank.maxDisplayQuestions.toString());
+    setEditMaxDisplayModal(true);
+  };
+
+  // Points per question = level, so one sheet is worth a different total on each level.
+  const sharedSheetStats = (bank: QuestionBank): [string, string | number][] => {
+    const low = Math.min(...bank.levels);
+    const high = Math.max(...bank.levels);
+    const span = (perLevel: number) =>
+      low === high ? `${low * perLevel}` : `${low * perLevel}–${high * perLevel} (by level)`;
+    return [
+      ["Total Points", span(bank.questionCount)],
+      ["Questions", bank.questionCount],
+      ["Points per Q", span(1)],
+      ["Max Display", bank.maxDisplayQuestions],
+    ];
+  };
+
+  const formRange = parseLevelRange(level, toLevel);
+  const isRangeUpload = !("error" in formRange) && formRange.to > formRange.from;
+  const saveTarget =
+    "error" in formRange
+      ? ""
+      : isRangeUpload
+        ? ` to Levels ${formRange.from}–${formRange.to}`
+        : ` to Level ${formRange.from}`;
+  const saveLabel = `Save ${questions.length} Question${questions.length === 1 ? "" : "s"}${saveTarget}`;
+  const sharedLevels = new Set(sharedBanks.flatMap((b) => b.levels));
 
   if (!currentUser) {
     return (
@@ -917,17 +1011,35 @@ export default function QuestionManagement() {
               <View className="space-y-4">
                 {/* Level Input */}
                 <View>
-                  <Text className="text-sm text-gray-600 dark:text-gray-300 mb-1">Level</Text>
-                  <TextInput
-                    placeholderTextColor="#6B7280"
-                    className="bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-dark-border rounded-lg p-3 text-gray-800 dark:text-gray-100"
-                    placeholder="Enter level"
-                    value={level}
-                    onChangeText={setLevel}
-                    keyboardType="numeric"
-                  />
+                  <View className="flex-row" style={{ gap: 12 }}>
+                    <View className="flex-1">
+                      <Text className="text-sm text-gray-600 dark:text-gray-300 mb-1">From Level</Text>
+                      <TextInput
+                        placeholderTextColor="#6B7280"
+                        className="bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-dark-border rounded-lg p-3 text-gray-800 dark:text-gray-100"
+                        placeholder="e.g. 1"
+                        value={level}
+                        onChangeText={setLevel}
+                        keyboardType="numeric"
+                      />
+                    </View>
+                    <View className="flex-1">
+                      <Text className="text-sm text-gray-600 dark:text-gray-300 mb-1">To Level (optional)</Text>
+                      <TextInput
+                        placeholderTextColor="#6B7280"
+                        className="bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-dark-border rounded-lg p-3 text-gray-800 dark:text-gray-100"
+                        placeholder="e.g. 5"
+                        value={toLevel}
+                        onChangeText={setToLevel}
+                        keyboardType="numeric"
+                      />
+                    </View>
+                  </View>
                   <Text className="text-gray-500 dark:text-gray-400 text-xs mt-1">
-                    Points per question = level value
+                    {isRangeUpload
+                      ? "All levels in this range will share one sheet. Save the same range again to replace it."
+                      : "Leave To Level empty to add a quiz to one level only."}
+                    {" "}Points per question = level value.
                   </Text>
                 </View>
 
@@ -960,15 +1072,17 @@ export default function QuestionManagement() {
                   <View className="flex-row justify-between mb-1">
                     <Text className="text-primary">Level:</Text>
                     <Text className="text-primary font-medium">
-                      {level || "0"}
+                      {isRangeUpload ? `${formRange.from}–${formRange.to}` : level || "0"}
                     </Text>
                   </View>
-                  <View className="flex-row justify-between">
-                    <Text className="text-primary">Total Points:</Text>
-                    <Text className="text-primary font-medium">
-                      {questions.length * (level ? parseInt(level) : 0)}
-                    </Text>
-                  </View>
+                  {!isRangeUpload && (
+                    <View className="flex-row justify-between">
+                      <Text className="text-primary">Total Points:</Text>
+                      <Text className="text-primary font-medium">
+                        {questions.length * (level ? parseInt(level) : 0)}
+                      </Text>
+                    </View>
+                  )}
                 </View>
               </View>
             </View>
@@ -979,16 +1093,50 @@ export default function QuestionManagement() {
                 <Text className="text-base font-medium text-gray-800 dark:text-gray-100">
                   Questions ({questions.length})
                 </Text>
-                <TouchableOpacity
-                  className="bg-primary py-2 px-3 rounded-lg"
-                  onPress={addNewQuestion}
-                >
-                  <Text className="text-white font-medium">+ Add Question</Text>
-                </TouchableOpacity>
+                <View className="flex-row items-center">
+                  {questions.length > 0 && (
+                    <TouchableOpacity
+                      className="py-2 px-3 mr-1"
+                      onPress={handleClearQuestions}
+                      disabled={loading}
+                    >
+                      <Text className="text-red-500 font-medium">Clear</Text>
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity
+                    className="bg-primary py-2 px-3 rounded-lg"
+                    onPress={addNewQuestion}
+                  >
+                    <Text className="text-white font-medium">+ Add Question</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
 
-              {questions.map((question, index) =>
-                renderQuestionCard(question, index)
+              {questions
+                .slice(firstQuestionIndex, firstQuestionIndex + QUESTIONS_PER_PAGE)
+                .map((question, i) => renderQuestionCard(question, firstQuestionIndex + i))}
+
+              {lastQuestionPage > 0 && (
+                <View className="flex-row justify-between items-center">
+                  <TouchableOpacity
+                    className={`w-28 bg-white dark:bg-dark-surface border border-primary rounded-xl py-3 ${currentQuestionPage === 0 ? "opacity-40" : ""}`}
+                    onPress={() => setQuestionPage(currentQuestionPage - 1)}
+                    disabled={currentQuestionPage === 0}
+                  >
+                    <Text className="text-primary text-center font-medium">Previous</Text>
+                  </TouchableOpacity>
+                  <Text className="text-sm text-gray-600 dark:text-gray-300">
+                    {firstQuestionIndex + 1}–
+                    {Math.min(firstQuestionIndex + QUESTIONS_PER_PAGE, questions.length)} of {questions.length}
+                  </Text>
+                  <TouchableOpacity
+                    className={`w-28 bg-white dark:bg-dark-surface border border-primary rounded-xl py-3 ${currentQuestionPage === lastQuestionPage ? "opacity-40" : ""}`}
+                    onPress={() => setQuestionPage(currentQuestionPage + 1)}
+                    disabled={currentQuestionPage === lastQuestionPage}
+                  >
+                    <Text className="text-primary text-center font-medium">Next</Text>
+                  </TouchableOpacity>
+                </View>
               )}
 
               {questions.length === 0 && (
@@ -1003,36 +1151,37 @@ export default function QuestionManagement() {
               )}
             </View>
 
-            {/* Import Section */}
-            <View className="bg-primary/5 rounded-xl p-4 mb-4">
-              <Text className="text-xs text-gray-600 dark:text-gray-300 mb-2">
-                {instructionsText}
-              </Text>
+            {/* One main action at a time: pick a file, then save */}
+            {questions.length === 0 ? (
+              <View className="bg-primary/5 rounded-xl p-4 mb-4">
+                <Text className="text-xs text-gray-600 dark:text-gray-300 mb-2">
+                  {instructionsText}
+                </Text>
+                <TouchableOpacity
+                  className="bg-primary py-3 rounded-lg items-center"
+                  onPress={pickFile}
+                >
+                  <Text className="text-white font-medium">
+                    Choose Excel File
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
               <TouchableOpacity
-                className="bg-primary py-3 rounded-lg items-center"
-                onPress={pickFile}
+                className={`py-3 rounded-xl mb-4 items-center ${loading ? "bg-gray-400" : "bg-primary"
+                  }`}
+                onPress={handleAddQuiz}
+                disabled={loading}
               >
-                <Text className="text-white font-medium">
-                  Import Questions from Excel
-                </Text>
+                {loading ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <Text className="text-white font-medium text-base">
+                    {saveLabel}
+                  </Text>
+                )}
               </TouchableOpacity>
-            </View>
-
-            {/* Submit Button */}
-            <TouchableOpacity
-              className={`py-3 rounded-lg items-center ${loading ? "bg-gray-400" : "bg-green-500"
-                }`}
-              onPress={handleAddQuiz}
-              disabled={loading}
-            >
-              {loading ? (
-                <ActivityIndicator size="small" color="#fff" />
-              ) : (
-                <Text className="text-white font-medium text-base">
-                  Submit Quiz
-                </Text>
-              )}
-            </TouchableOpacity>
+            )}
           </View>
         )}
 
@@ -1129,6 +1278,63 @@ export default function QuestionManagement() {
         {activeTab === "existing" && (
           <View className="mb-8">
             <Text className="text-base font-medium text-gray-800 dark:text-gray-100 mb-3">
+              Question Sheets (Multiple Levels): {sharedBanks.length}
+            </Text>
+            {sharedBanksError ? (
+              <Text className="text-red-500 text-sm mb-3">{sharedBanksError}</Text>
+            ) : null}
+            {sharedBanks.map((bank) => (
+              <View
+                key={bank.id}
+                className="bg-white dark:bg-dark-surface rounded-xl p-4 mb-4 border border-primary"
+              >
+                <Text className="text-base font-medium text-gray-800 dark:text-gray-100">
+                  Levels {formatLevels(bank.levels)}
+                </Text>
+                <Text className="text-gray-500 dark:text-gray-400 text-xs mb-3">
+                  Uploaded: {new Date(bank.createdAt).toLocaleDateString()}
+                </Text>
+                <View className="grid grid-cols-2 gap-2 mb-3">
+                  {sharedSheetStats(bank).map(([label, value]) => (
+                    <View key={label} className="bg-gray-50 dark:bg-gray-800 p-2 rounded">
+                      <Text className="text-gray-500 dark:text-gray-400 text-xs">{label}</Text>
+                      <Text className="font-medium text-sm text-gray-900 dark:text-gray-50">{value}</Text>
+                    </View>
+                  ))}
+                </View>
+                <View className="flex-row" style={{ gap: 8 }}>
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    className="bg-primary rounded-lg flex-1 flex-row items-center justify-center"
+                    style={{ height: 42, gap: 6 }}
+                    onPress={() => handleViewSharedSheet(bank.id)}
+                  >
+                    <Ionicons name="eye-outline" size={16} color="#fff" />
+                    <Text className="text-white text-sm font-semibold" numberOfLines={1}>View</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    className="bg-gray-500 dark:bg-gray-600 rounded-lg flex-1 flex-row items-center justify-center"
+                    style={{ height: 42, gap: 6 }}
+                    onPress={() => openEditBankMaxDisplay(bank)}
+                  >
+                    <Ionicons name="create-outline" size={16} color="#fff" />
+                    <Text className="text-white text-sm font-semibold" numberOfLines={1}>Edit Max</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    className="bg-red-500 rounded-lg flex-1 flex-row items-center justify-center"
+                    style={{ height: 42, gap: 6 }}
+                    onPress={() => handleDeleteSharedSheet(bank)}
+                  >
+                    <Ionicons name="trash-outline" size={16} color="#fff" />
+                    <Text className="text-white text-sm font-semibold" numberOfLines={1}>Delete</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ))}
+
+            <Text className="text-base font-medium text-gray-800 dark:text-gray-100 mb-3">
               Existing Quizzes ({existingQuizzes.length})
             </Text>
 
@@ -1158,6 +1364,11 @@ export default function QuestionManagement() {
                       <Text className="text-gray-500 dark:text-gray-400 text-xs">
                         Created: {new Date(quiz.createdAt).toLocaleDateString()}
                       </Text>
+                      {sharedLevels.has(quiz.level) && (
+                        <Text className="text-orange-500 text-xs mt-1">
+                          Not in use: this level uses a question sheet
+                        </Text>
+                      )}
                     </View>
                   </View>
 

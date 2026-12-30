@@ -232,6 +232,7 @@ const generateFallbackQuestions = (count = FIXED_NUMBER_OF_QUESTIONS) => {
 const processQuizData = (quizzesData, startLevel, maxLevels) => {
     const questionsByLevel = {};
     const levelSettings = {};
+    const seen = new Set(); // levels sharing a sheet contain the same questions
 
     Object.values(quizzesData).forEach((quiz) => {
         const level = quiz.level || 1;
@@ -245,7 +246,9 @@ const processQuizData = (quizzesData, startLevel, maxLevels) => {
                     ? quiz.questions
                     : Object.values(quiz.questions);
                 questions.forEach((q) => {
-                    if (q.questionText && q.correctAnswer !== undefined) {
+                    const key = String(q.questionText).replace(/\s+/g, "").toLowerCase();
+                    if (q.questionText && q.correctAnswer !== undefined && !seen.has(key)) {
+                        seen.add(key);
                         if (!questionsByLevel[level]) questionsByLevel[level] = [];
                         questionsByLevel[level].push({
                             question: q.questionText,

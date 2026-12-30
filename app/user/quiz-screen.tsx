@@ -773,7 +773,10 @@ export default function QuizScreen() {
     async (
       finalScore?: number,
       finalCorrectAnswers?: number,
-      isGameComplete = false
+      isGameComplete = false,
+      // Completed levels are already added to totalPoints in handleLevelComplete,
+      // so the results screen must only add the points of an unfinished level.
+      unsavedPoints = isGameComplete ? 0 : quizScore
     ) => {
       setIsQuizActive(false);
       cleanupQuiz();
@@ -854,6 +857,7 @@ export default function QuizScreen() {
         pathname: "/user/results",
         params: {
           quizScore: totalScore.toString(),
+          unsavedPoints: unsavedPoints.toString(),
           correctAnswers: totalCorrect.toString(),
           totalQuestions: questions.length.toString(),
           currentLevel: currentLevel.toString(),
@@ -887,6 +891,7 @@ export default function QuizScreen() {
 
   const handleLevelComplete = useCallback(
     async (levelScore: number, levelCorrectAnswers: number) => {
+      let pointsSaved = false;
       try {
         const userId = auth.currentUser?.uid;
         if (!userId) {
@@ -984,7 +989,9 @@ export default function QuizScreen() {
         // Write stats and progress in parallel
         const progressRef = ref(database, `users/${userId}/progress`);
         await Promise.all([
-          update(userRef, statsUpdates),
+          update(userRef, statsUpdates).then(() => {
+            pointsSaved = true;
+          }),
           update(progressRef, { [`completedLevels/${currentLevel}`]: true }),
         ]);
         // Optimistically update local cache — 0 Firebase re-reads!
@@ -1032,7 +1039,12 @@ export default function QuizScreen() {
         }
       } catch (error) {
         console.error("Error handling level completion:", error);
-        handleGameEnd();
+        handleGameEnd(
+          accumulatedScore + levelScore,
+          levelCorrectAnswers,
+          false,
+          pointsSaved ? 0 : levelScore
+        );
       }
     },
     [currentLevel, accumulatedScore, gameStartTime, questions.length, handleGameEnd, isGuest, showRegistrationPrompt, preloadNextLevel]

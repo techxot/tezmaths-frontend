@@ -1,5 +1,4 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-  <!-- Android 15+ can hide the last word of a React Native text without this. -->
   <style name="Widget.App.TextView" parent="Widget.AppCompat.TextView">
     <item name="android:useBoundsForWidth" tools:targetApi="35">false</item>
   </style>
